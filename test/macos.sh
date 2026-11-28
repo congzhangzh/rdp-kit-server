@@ -35,9 +35,14 @@ snapshot() {
             [ -e "$p" ] && echo "path $p"
         done
         sudo find /var/root/.config /var/root/Library/Application\ Support "/Library/Application Support" \
+            "$HOME/.config" "$HOME/Library/Application Support" "$HOME/Library/Preferences" \
             -maxdepth 3 -iname '*freerdp*' 2> /dev/null | sed 's/^/path /'
-        sudo launchctl print system 2> /dev/null | grep -o 'org\.freerdp[A-Za-z.]*' | sed 's/^/system /'
-        launchctl print "gui/$ME" 2> /dev/null | grep -o 'org\.freerdp[A-Za-z.]*' | sed 's/^/gui /'
+        # what launchd has loaded; its "enabled"/"disabled" override lines ("label" => enabled)
+        # are launchd's own database, kept apart below (launchctl has no way to drop one)
+        sudo launchctl print system 2> /dev/null | grep 'org\.freerdp' | grep -v '=>' |
+            grep -o 'org\.freerdp[A-Za-z.]*' | sed 's/^/system /'
+        launchctl print "gui/$ME" 2> /dev/null | grep 'org\.freerdp' | grep -v '=>' |
+            grep -o 'org\.freerdp[A-Za-z.]*' | sed 's/^/gui /'
         lsof -nP -iTCP:3388 -sTCP:LISTEN 2> /dev/null | awk 'NR > 1 {print "listen " $9}'
         pgrep -fl 'FreeRDP-Shadow|freerdp-shadow' 2> /dev/null | awk '{print "process " $2}'
         dscl . -list /Users | grep -v '^_' | sed 's/^/user /'
@@ -120,6 +125,13 @@ code=$?
 check "doctor after uninstall: not installed (exit 2)" \
     "$(ok '[ $code = 2 ] && grep -q "\"installed\": false" "$OUT/doctor-after.json"')" "exit $code"
 snapshot > "$OUT/after.txt"
+overrides() {
+    { sudo launchctl print system; launchctl print "gui/$ME"; } 2> /dev/null | grep 'org\.freerdp' | grep '=>'
+}
+overrides > "$OUT/launchd-overrides.txt"
+[ -s "$OUT/launchd-overrides.txt" ] &&
+    info "launchd keeps its override lines (the kit's install-daemon.sh runs launchctl enable; nothing loaded)" \
+        "$(tr -s ' \t' ' ' < "$OUT/launchd-overrides.txt" | paste -sd ';' -)"
 diff "$OUT/before.txt" "$OUT/after.txt" > "$OUT/left.diff"
 check "nothing left behind: app, plists, logs, launchd, ports, processes" "$(ok '[ ! -s "$OUT/left.diff" ]')" \
     "$(grep -c '^[<>]' "$OUT/left.diff") lines differ"

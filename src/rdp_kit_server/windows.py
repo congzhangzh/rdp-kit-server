@@ -62,6 +62,12 @@ def service_state() -> str:
     return "unknown"
 
 
+def system_roaming() -> Path:
+    """SYSTEM's %APPDATA%, where the service's server keeps its TLS certificate."""
+    windir = os.environ.get("SystemRoot") or os.environ.get("WINDIR") or r"C:\Windows"
+    return Path(windir) / "System32" / "config" / "systemprofile" / "AppData" / "Roaming"
+
+
 def install(mode: str, port: int, server: Server, headless_user: str | None = None,
             for_user: str | None = None) -> rec.Record:
     folder = record_dir(mode)
@@ -104,6 +110,10 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
     logs_dir().mkdir(parents=True, exist_ok=True)
     done("logs", path=str(logs_dir()))
 
+    # the service runs as SYSTEM: the server makes its certificate in SYSTEM's own profile
+    for kind, path in rec.state_items(system_roaming(), system_roaming() / "FreeRDP" / "shadow"):
+        done(kind, path=path)
+
     say(f"== the service {SERVICE}")
     record.add("service", name=SERVICE, exe=str(target / "freerdp-shadow-service.exe"))
     run([str(target / "freerdp-shadow-service.exe"), "install", "--log", str(logs_dir()),
@@ -131,11 +141,9 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
     elif kind == "logs":
         import shutil
         shutil.rmtree(item["path"], ignore_errors=True)
-    elif kind == "emptydir":
-        try:
-            Path(item["path"]).rmdir()
-        except OSError:
-            pass
+    elif kind in ("emptydir", "state"):
+        if rec.remove_state(kind, Path(item["path"])) and kind == "state":
+            say(f"== removed {item['path']} (the server's own certificate)")
     else:
         say(f"   (unknown item {kind}: left alone)")
 

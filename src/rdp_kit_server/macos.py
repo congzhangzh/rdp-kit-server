@@ -55,6 +55,13 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
         record = rec.new(folder, mode=mode, port=port, server_version=server.version,
                          kit_release=server.kit_release)
         record.save()
+        # the daemon's server runs as root and makes its certificate in root's home; recorded
+        # before the daemon, so uninstall removes it once the daemon is stopped
+        import pwd
+
+        root_home = Path(pwd.getpwuid(0).pw_dir)
+        for kind, path in rec.state_items(root_home, root_home / ".config" / "freerdp" / "shadow"):
+            record.add(kind, path=path)
         record.add("daemon", app=str(APP), logs_were_there=LOGS.exists())
     else:
         record = old
@@ -70,6 +77,10 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
 
 
 def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
+    if item["kind"] in ("emptydir", "state"):
+        if rec.remove_state(item["kind"], Path(item["path"])) and item["kind"] == "state":
+            say(f"== removed {item['path']} (the server's own certificate)")
+        return
     if item["kind"] != "daemon":
         say(f"   (unknown item {item['kind']}: left alone)")
         return

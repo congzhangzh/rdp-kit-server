@@ -2,6 +2,7 @@
 
 import json
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -91,3 +92,22 @@ def test_the_units_take_another_port():
     from rdp_kit_server.linux import with_port
     assert "--port 4000 " in with_port("sesman --bind 127.0.0.1 --port 3388 --headless", 4000)
     assert "/port:4000 " in with_port("cli /bind-address:127.0.0.1 /port:3388 /sec:tls", 4000)
+
+
+def test_state_items_and_their_removal(tmp_path):
+    from rdp_kit_server import record as rec
+
+    home = tmp_path / "home"
+    home.mkdir()
+    state = home / ".config" / "freerdp" / "shadow"
+    items = rec.state_items(home, state)
+    assert items == [("emptydir", str(home / ".config")), ("emptydir", str(home / ".config" / "freerdp")),
+                     ("state", str(state))]
+    state.mkdir(parents=True)
+    (state / "shadow.key").write_text("k", encoding="utf-8")
+    assert rec.state_items(home, state) == []  # there already: not ours
+    (home / ".config" / "other").mkdir()  # something else of the user's beside it
+    for kind, path in reversed(items):
+        rec.remove_state(kind, Path(path))
+    assert not state.exists() and not (home / ".config" / "freerdp").exists()
+    assert (home / ".config" / "other").exists()

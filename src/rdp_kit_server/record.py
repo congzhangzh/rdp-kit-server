@@ -101,3 +101,30 @@ def find() -> list[Record]:
         if record:
             found.append(record)
     return found
+
+
+def state_items(base: Path, state: Path) -> list[tuple[str, str]]:
+    """The items for a folder the server makes itself on its first start (its TLS certificate):
+    the folders under `base` above it that are not there yet ("emptydir", removed only when
+    empty) and the folder itself ("state", removed with what is in it). Nothing when it is
+    there already: then it was not ours to remove. Recorded before the service, so uninstall,
+    in reverse order, removes it once the server is stopped."""
+    if state.exists():
+        return []
+    items = [("emptydir", str(p)) for p in reversed(state.parents) if base in p.parents and not p.exists()]
+    return [*items, ("state", str(state))]
+
+
+def remove_state(kind: str, path: Path) -> bool:
+    """Undo an "emptydir" or "state" item; True when the folder is gone."""
+    import shutil
+
+    if kind == "state" and path.exists():
+        shutil.rmtree(path)
+    try:
+        path.rmdir()
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return False
+    return True

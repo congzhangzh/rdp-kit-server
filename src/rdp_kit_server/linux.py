@@ -120,11 +120,8 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
     # folders above it that were not there either (~/.config/freerdp), when they are empty.
     home = Path.home() if mode == "user-unit" else _home(for_user)
     if home:
-        state = home / ".config" / "freerdp" / "shadow"
-        if not state.exists() and not any(i.get("path") == str(state) for i in record.items):
-            for parent in [p for p in reversed(state.parents) if home in p.parents and not p.exists()]:
-                done("emptydir", path=str(parent))
-            done("state", path=str(state))
+        for kind, path in rec.state_items(home, home / ".config" / "freerdp" / "shadow"):
+            done(kind, path=path)
 
     say(f"== {opt}")
     created_parents = [p for p in reversed(opt.parents) if not p.exists()]
@@ -213,14 +210,8 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
         if remove_tree(Path(item["path"])):
             say(f"== removed {item['path']}")
     elif kind in ("emptydir", "state"):
-        path = Path(item["path"])
-        if kind == "state" and path.exists():
-            shutil.rmtree(path)
-            say(f"== removed {path} (the server's own certificate)")
-        try:
-            path.rmdir()
-        except OSError:
-            pass
+        if rec.remove_state(kind, Path(item["path"])) and kind == "state":
+            say(f"== removed {item['path']} (the server's own certificate)")
     elif kind == "member":
         run(["gpasswd", "-d", item["user"], item["group"]], check=False)
         say(f"== {item['user']} is out of {item['group']} again")
