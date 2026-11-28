@@ -1,0 +1,93 @@
+"""The record, and the commands when nothing is installed (no system changes)."""
+
+import json
+import sys
+
+import pytest
+
+from rdp_kit_server import bundle, cli
+from rdp_kit_server import record as rec
+from rdp_kit_server.util import MARKER, Stop, copy_server, remove_tree
+
+
+@pytest.fixture
+def nowhere(tmp_path, monkeypatch):
+    """Both record folders in tmp_path: nothing is installed."""
+    monkeypatch.setattr(rec, "system_dir", lambda: tmp_path / "system")
+    monkeypatch.setattr(rec, "user_dir", lambda: tmp_path / "user")
+    return tmp_path
+
+
+def test_the_record_is_saved_at_each_step_and_read_back(nowhere):
+    r = rec.new(nowhere / "system", mode="sesman", port=3388, server_version="20261128.2",
+                kit_release="20261128.1")
+    r.save()
+    r.add("dir", path="/opt/freerdp-host")
+    r.add("unit", name="freerdp-shadow-sesman.service", scope="system")
+    back = rec.load(nowhere / "system")
+    assert back.items == r.items and back.mode == "sesman" and back.port == 3388
+    assert json.loads((nowhere / "system" / "install.json").read_text(encoding="utf-8"))["kit_release"] == "20261128.1"
+    assert [x.mode for x in rec.find()] == ["sesman"]
+    rec.remove(back)
+    assert not (nowhere / "system").exists() and rec.find() == []
+
+
+def test_a_broken_record_says_where_it_is(nowhere):
+    (nowhere / "system").mkdir()
+    (nowhere / "system" / "install.json").write_text("{", encoding="utf-8")
+    with pytest.raises(SystemExit, match="install.json"):
+        rec.load(nowhere / "system")
+
+
+def test_doctor_says_not_installed(nowhere, capsys):
+    assert cli.main(["doctor"]) == 2
+    assert "not installed" in capsys.readouterr().out
+    assert cli.main(["doctor", "--json"]) == 2
+    data = json.loads(capsys.readouterr().out)
+    assert data["installed"] is False and data["checks"][0]["status"] == "off"
+
+
+def test_uninstall_with_nothing_installed_changes_nothing(nowhere, capsys):
+    assert cli.main(["uninstall"]) == 0
+    assert "installed nothing" in capsys.readouterr().out
+
+
+def test_install_refuses_3389(nowhere, capsys, tmp_path, monkeypatch):
+    server = tmp_path / "server"
+    server.mkdir()
+    (server / "MANIFEST").write_text("FreeRDP's shadow server for Linux 20261128.2\n", encoding="utf-8")
+    monkeypatch.setattr(bundle, "SERVER", server)
+    if not sys.platform.startswith(("linux", "win32", "darwin")):
+        pytest.skip("no platform module")
+    assert cli.main(["install", "--port", "3389"]) == 2
+    assert "3389 stays free" in capsys.readouterr().out
+
+
+def test_the_plain_wheel_says_it_has_no_server(nowhere, capsys, tmp_path, monkeypatch):
+    monkeypatch.setattr(bundle, "SERVER", tmp_path / "none")
+    assert cli.main(["install"]) == 2
+    assert "carries no server" in capsys.readouterr().out
+
+
+def test_a_folder_is_removed_only_with_the_marker(tmp_path):
+    source = tmp_path / "src"
+    (source / "bin").mkdir(parents=True)
+    (source / "bin" / "x").write_text("x", encoding="utf-8")
+    target = tmp_path / "opt" / "freerdp-host"
+    target.parent.mkdir()
+    copy_server(source, target)
+    assert (target / MARKER).exists() and (target / "bin" / "x").exists()
+    copy_server(source, target)  # again: an update replaces it
+    assert remove_tree(target) and not target.exists()
+    hand = tmp_path / "hand"
+    hand.mkdir()
+    assert not remove_tree(hand) and hand.exists()
+    with pytest.raises(Stop, match="did not put it there"):
+        copy_server(source, hand)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux units")
+def test_the_units_take_another_port():
+    from rdp_kit_server.linux import with_port
+    assert "--port 4000 " in with_port("sesman --bind 127.0.0.1 --port 3388 --headless", 4000)
+    assert "/port:4000 " in with_port("cli /bind-address:127.0.0.1 /port:3388 /sec:tls", 4000)

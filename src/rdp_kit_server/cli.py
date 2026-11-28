@@ -1,0 +1,294 @@
+"""rdp-kit-server install | uninstall | doctor."""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import os
+import platform
+import shutil
+import sys
+from dataclasses import asdict
+
+from rdp_kit_server import DEFAULT_PORT, __version__, bundle
+from rdp_kit_server import record as rec
+from rdp_kit_server.checks import FIX, INFO, OFF, OK, Check
+from rdp_kit_server.util import Stop, is_admin, listens, run_as_admin, say
+
+KIT_PLATFORMS = ("Windows x64 and arm64, Linux x86_64 and aarch64 (glibc 2.34 or newer), "
+                 "macOS on Apple Silicon (13 or newer)")
+
+
+def plat():
+    if sys.platform == "win32":
+        from rdp_kit_server import windows as p
+    elif sys.platform == "darwin":
+        from rdp_kit_server import macos as p
+    elif sys.platform.startswith("linux"):
+        from rdp_kit_server import linux as p
+    else:
+        raise Stop(f"no server for {sys.platform}: the kit builds it for {KIT_PLATFORMS}")
+    return p
+
+
+def pick_mode(asked: str | None) -> tuple[str, bool, str]:
+    """(mode, headless, why): Windows and macOS have one way; Linux picks by the desktop
+    (the PO's decision, 2026-11-28: beginners never choose), --mode overrides."""
+    if sys.platform == "win32":
+        return "service", False, ""
+    if sys.platform == "darwin":
+        return "daemon", False, ""
+    if asked == "headless":
+        return "sesman", True, "mode: session manager, with a headless GNOME of your own (--mode headless)"
+    if asked == "sesman":
+        return "sesman", False, "mode: session manager (--mode sesman)"
+    if asked == "user-unit":
+        return "user-unit", False, "mode: your own desktop (--mode user-unit)"
+    desktop = _desktop()
+    if "GNOME" in desktop.upper() or (not desktop and shutil.which("gnome-shell")):
+        return "sesman", False, "mode: session manager (GNOME sessions, also before anyone logs in)"
+    if desktop:
+        return "user-unit", False, (f"mode: your own desktop (this desktop is {desktop}; "
+                                    "the session manager serves GNOME only)")
+    return "user-unit", False, ("mode: your own desktop (no desktop session here now and no GNOME: "
+                                "it starts with your desktop)")
+
+
+def need_server() -> bundle.Server:
+    server = bundle.bundled()
+    if not server:
+        raise Stop(f"this rdp-kit-server carries no server for {platform.system()} "
+                   f"{platform.machine()}: the kit builds it for {KIT_PLATFORMS}")
+    return server
+
+
+# --- install -----------------------------------------------------------------------------
+
+
+def cmd_install(args) -> int:
+    p = plat()
+    server = need_server()
+    if args.port == 3389 or not 1 <= args.port <= 65535:
+        raise Stop("--port: 3389 stays free for the system's own RDP servers; choose another (3388 is the kit's)")
+    if args.mode and sys.platform != "linux":
+        raise Stop("--mode is for Linux")
+    mode, headless, why = pick_mode(args.mode)
+    headless_user = getpass.getuser() if headless else None
+    say(f"rdp-kit-server {__version__}: the FreeRDP shadow server {server.version} "
+        f"(rdp-release-kit {server.kit_release})")
+    if why:
+        say(why)
+    inner = ["_do", "install", "--mode", mode, "--port", str(args.port), "--bundle", str(server.path),
+             "--for-user", getpass.getuser()]
+    if headless_user:
+        inner += ["--headless-user", headless_user]
+    if p.needs_admin(mode) and not is_admin():
+        code = run_as_admin(inner, p.why_admin(mode, args.port, headless_user))
+    else:
+        code = _do(_inner_parser().parse_args(inner[1:]))
+    if code != 0:
+        return code
+    record = rec.load(p.record_dir(mode))
+    say()
+    say(f"Installed: the FreeRDP shadow server {server.version} ({mode}), listening on 127.0.0.1:{args.port}.")
+    if record:
+        for line in p.connect_lines(record):
+            say(line)
+    say("Check it any time: rdp-kit-server doctor")
+    return 0
+
+
+def _desktop() -> str:
+    return os.environ.get("XDG_CURRENT_DESKTOP", "")
+
+
+# --- uninstall ---------------------------------------------------------------------------
+
+
+def cmd_uninstall(args) -> int:
+    p = plat()
+    records = rec.find()
+    if not records:
+        say("rdp-kit-server installed nothing here: nothing to remove.")
+        return 0
+    worst = 0
+    for record in records:
+        system = record.path and record.path.parent == rec.system_dir()
+        inner = ["_do", "uninstall", "--mode", record.mode]
+        if args.end_sessions:
+            inner.append("--end-sessions")
+        if p.needs_admin(record.mode) and system and not is_admin():
+            why = [f"remove what its install put here ({record.mode}): "
+                   + ", ".join(_item_text(i) for i in record.items)]
+            code = run_as_admin(inner, why)
+        else:
+            code = _do(_inner_parser().parse_args(inner[1:]))
+        worst = max(worst, code)
+    return worst
+
+
+def _item_text(item: dict) -> str:
+    return item.get("path") or item.get("name") or item.get("app") or item["kind"]
+
+
+# --- the part that runs with the rights ----------------------------------------------------
+
+
+def _do(args) -> int:
+    if args.log_to:  # Windows' elevated process: its output goes back through this file
+        out = open(args.log_to, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+        sys.stdout = sys.stderr = out
+    if args.bundle:
+        from pathlib import Path
+        bundle.SERVER = Path(args.bundle)
+    p = plat()
+    try:
+        if args.action == "install":
+            server = need_server()
+            p.install(args.mode, args.port, server, args.headless_user, args.for_user)
+            return 0
+        record = rec.load(p.record_dir(args.mode))
+        if not record:
+            say("rdp-kit-server installed nothing here: nothing to remove.")
+            return 0
+        failed = []
+        for item in reversed(record.items):
+            try:
+                p.undo(item, record, args.end_sessions)
+            except Exception as e:  # one item that fails keeps its place in the record
+                failed.append(item)
+                say(f"   could not undo {_item_text(item)}: {e}")
+        if failed:
+            record.items = [i for i in record.items if i in failed]
+            record.save()
+            say(f"rdp-kit-server: {len(failed)} of its items are still here; its record "
+                f"{record.path} keeps them: run rdp-kit-server uninstall again")
+            return 1
+        rec.remove(record)
+        say(f"Removed: everything rdp-kit-server installed ({record.mode}).")
+        return 0
+    except Stop as e:
+        say(f"rdp-kit-server: {e}")
+        if args.action == "install":
+            left = rec.load(p.record_dir(args.mode))
+            if left and left.items:
+                say("What it did put here is in its record: rdp-kit-server uninstall removes it.")
+            elif left:
+                rec.remove(left)
+        return 2
+    finally:
+        if args.log_to:
+            sys.stdout.flush()
+
+
+def _inner_parser() -> argparse.ArgumentParser:
+    inner = argparse.ArgumentParser(prog="rdp-kit-server _do")
+    inner.add_argument("action", choices=["install", "uninstall"])
+    inner.add_argument("--mode", required=True)
+    inner.add_argument("--port", type=int, default=DEFAULT_PORT)
+    inner.add_argument("--bundle")
+    inner.add_argument("--headless-user")
+    inner.add_argument("--for-user")
+    inner.add_argument("--end-sessions", action="store_true")
+    inner.add_argument("--log-to")
+    return inner
+
+
+# --- doctor ------------------------------------------------------------------------------
+
+
+def doctor_checks() -> tuple[list[Check], bundle.Server | None]:
+    p = plat()
+    server = bundle.bundled()
+    records = rec.find()
+    checks: list[Check] = []
+    if not records:
+        checks.append(Check("installed", OFF, "not installed", "rdp-kit-server install"))
+        return checks, server
+    for record in records:
+        checks.append(Check("installed", OK, f"installed ({record.mode}): server {record.server_version} "
+                            f"from kit {record.kit_release}, by rdp-kit-server {record.tool_version}, "
+                            f"{record.installed}"))
+        if listens(record.port):
+            checks.append(Check("port", OK, f"listening on 127.0.0.1:{record.port}"))
+        else:
+            checks.append(Check("port", FIX, f"nothing listens on 127.0.0.1:{record.port}",
+                                "see the line on it running"))
+        checks.extend(p.doctor(record, server))
+        checks.append(Check("firewall", OK, "firewall: nothing to open (the server listens on 127.0.0.1 "
+                            "only; clients come in over SSH)"))
+    return checks, server
+
+
+MARK = {OK: "ok  ", FIX: "FIX ", INFO: "info", OFF: "--  "}
+
+
+def cmd_doctor(args) -> int:
+    checks, server = doctor_checks()
+    installed = not any(c.id == "installed" and c.status == OFF for c in checks)
+    code = 2 if not installed else (1 if any(c.status == FIX for c in checks) else 0)
+    if args.json:
+        print(json.dumps({"tool": __version__,
+                          "bundled": asdict(server) | {"path": str(server.path)} if server else None,
+                          "installed": installed, "checks": [asdict(c) for c in checks]},
+                         indent=2, ensure_ascii=False))
+        return code
+    carries = (f"carries the server {server.version} (kit {server.kit_release})" if server
+               else "carries no server for this platform")
+    say(f"rdp-kit-server {__version__} doctor ({carries}); read-only, no administrator rights")
+    for c in checks:
+        say(f"  {MARK[c.status]}  {c.text}")
+        if c.fix and c.status != OK:
+            say(f"        -> {c.fix}")
+    return code
+
+
+# --- main --------------------------------------------------------------------------------
+
+
+def parser() -> argparse.ArgumentParser:
+    top = argparse.ArgumentParser(
+        prog="rdp-kit-server",
+        description="Install, check and remove rdp-release-kit's FreeRDP shadow server: "
+                    "this computer's own screen over RDP, on 127.0.0.1:3388.")
+    top.add_argument("--version", action="version", version=f"rdp-kit-server {__version__}")
+    sub = top.add_subparsers(dest="command", required=True)
+    i = sub.add_parser("install", help="install the server the platform's way (asks for admin rights once)")
+    i.add_argument("--port", type=int, default=DEFAULT_PORT, help="its port on 127.0.0.1 (3388)")
+    i.add_argument("--mode", choices=["sesman", "user-unit", "headless"],
+                   help="Linux only; install picks it by your desktop: sesman (the session manager: GNOME, "
+                        "every user), user-unit (your own desktop session, no root: any X11 desktop or "
+                        "GNOME), headless (the session manager, and you get a headless GNOME)")
+    i.set_defaults(run=cmd_install)
+    u = sub.add_parser("uninstall", help="remove exactly what install put here")
+    u.add_argument("--end-sessions", action="store_true",
+                   help="Linux session manager: also end the headless GNOME sessions it started")
+    u.set_defaults(run=cmd_uninstall)
+    d = sub.add_parser("doctor", help="check it, read-only, with a fix for each problem")
+    d.add_argument("--json", action="store_true")
+    d.set_defaults(run=cmd_doctor)
+    return top
+
+
+def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    argv = sys.argv[1:] if argv is None else argv
+    try:
+        if argv[:1] == ["_do"]:
+            return _do(_inner_parser().parse_args(argv[1:]))
+        args = parser().parse_args(argv)
+        return args.run(args)
+    except Stop as e:
+        say(f"rdp-kit-server: {e}")
+        return 2
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

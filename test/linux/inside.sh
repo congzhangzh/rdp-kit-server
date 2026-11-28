@@ -1,0 +1,140 @@
+#!/bin/bash
+# rdp-kit-server on Linux, inside its test bed (test/linux/Dockerfile, systemd as PID 1), as root:
+#
+#   inside.sh
+#
+# Mounted by test/linux.sh: /wheels (the wheels), /client.tar.xz (the kit's Linux client),
+# /out (logs). The user tester installs the wheel into a venv of its own, as uvx would, and
+# runs it the way a beginner would: install (sudo once), doctor, a client session through the
+# session manager (a headless GNOME of tester's own), install again (the update path),
+# uninstall, doctor says "not installed", and nothing it put here is left: files, units,
+# users, groups, listening ports, processes.
+# shellcheck disable=SC2016,SC2034
+set -u
+OUT=/out
+PW=kit-test-pw
+RUN=/run/user/1000
+chmod 777 "$OUT"
+pass=0
+fail=0
+check() {  # check <name> <condition> [detail]
+    if eval "$2"; then
+        echo "PASS  $1${3:+  ($3)}"; pass=$((pass + 1))
+    else
+        echo "FAIL  $1${3:+  ($3)}"; fail=$((fail + 1))
+    fi
+}
+echo "tester:$PW" | chpasswd
+for _ in $(seq 60); do [ "$(systemctl is-system-running 2> /dev/null)" != starting ] && break; sleep 1; done
+
+# what rdp-kit-server could leave behind, before and after
+snapshot() {
+    {
+        find /opt /etc /usr/local /var/lib/rdp-kit-server /run/freerdp-sesman /home/tester/.config/freerdp \
+            /home/tester/.local/opt /home/tester/.local/state/rdp-kit-server 2> /dev/null |
+            grep -vE '^/etc/(ld\.so\.cache|machine-id|\.pwd\.lock|shadow-|gshadow-|passwd-|group-|subuid-|subgid-)' |
+            sed 's/^/path /'
+        systemctl list-unit-files --no-legend --plain 2> /dev/null | awk '{print "unit-file " $1}'
+        systemctl list-units --all --no-legend --plain 'freerdp*' 2> /dev/null | awk '{print "unit " $1}'
+        su tester -c "XDG_RUNTIME_DIR=$RUN systemctl --user list-units --all --no-legend --plain 'freerdp*'" 2> /dev/null |
+            awk '{print "user-unit " $1}'
+        cut -d: -f1 /etc/passwd | sed 's/^/user /'
+        cut -d: -f1,4 /etc/group | sed 's/^/group /'
+        awk '$4 == "0A" { print "listen " $2 }' /proc/net/tcp /proc/net/tcp6
+        pgrep -a -f 'freerdp' | grep -v pgrep | awk '{print "process " $2}'
+    } | sort -u
+}
+listeners() { awk '$4 == "0A" && $2 ~ /:0D3C$/ { print $2 }' /proc/net/tcp /proc/net/tcp6; }
+
+# the wheel, as uvx would take it: tester's own venv, the wheel of this platform, no network
+su - tester -c "python3 -m venv ~/venv && ~/venv/bin/pip install -q --no-index --find-links /wheels rdp-kit-server" \
+    > "$OUT/pip.log" 2>&1
+TOOL=/home/tester/venv/bin/rdp-kit-server
+check "the wheel installs, with the server inside" \
+    '[ -x /home/tester/venv/lib/python3*/site-packages/rdp_kit_server/server/bin/freerdp-shadow-cli ]' \
+    "$(tail -1 "$OUT/pip.log")"
+as() { su - tester -c "export XDG_RUNTIME_DIR=$RUN; $*"; }
+
+snapshot > "$OUT/before.txt"
+
+# a hand install from the site is never overwritten
+mkdir /opt/freerdp-host
+as "$TOOL install" > "$OUT/install-refused.log" 2>&1
+code=$?
+check "install refuses a /opt/freerdp-host it did not put there, and changes nothing" \
+    '[ $code = 2 ] && grep -q "did not install it" "$OUT/install-refused.log" && [ ! -e /var/lib/rdp-kit-server ] && [ -z "$(ls -A /opt/freerdp-host)" ]' \
+    "exit $code"
+rmdir /opt/freerdp-host
+
+# install: sudo once, the session manager, a headless GNOME for tester
+as "$TOOL install --mode headless" > "$OUT/install.log" 2>&1
+code=$?
+cat "$OUT/install.log"
+check "install: exit 0, and it said why it needs sudo" \
+    '[ $code = 0 ] && grep -q "needs administrator rights once" "$OUT/install.log"' "exit $code"
+check "install: the session manager runs, on 127.0.0.1:3388 only (0100007F:0D3C)" \
+    '[ "$(systemctl is-active freerdp-shadow-sesman)" = active ] && [ "$(listeners)" = "0100007F:0D3C" ]' \
+    "$(listeners | tr '\n' ' ')"
+check "install: /opt/freerdp-host is root's and no one else can write it" \
+    '[ "$(stat -c %U /opt/freerdp-host/bin/freerdp-shadow-cli)" = root ] && [ -z "$(find /opt/freerdp-host -perm /022)" ]'
+check "install: the record is readable by everyone" \
+    'su tester -c "cat /var/lib/rdp-kit-server/install.json" > "$OUT/record.json"'
+check "install: tester is in freerdp-headless" 'id -nG tester | grep -qw freerdp-headless'
+
+as "$TOOL doctor" > "$OUT/doctor.txt" 2>&1
+doctor_code=$?
+as "$TOOL doctor --json" > "$OUT/doctor.json" 2> /dev/null
+cat "$OUT/doctor.txt"
+status() { python3 -c "import json,sys; d=json.load(open('$OUT/doctor.json', encoding='utf-8')); print(*[c['status'] for c in d['checks'] if c['id']=='$1'])"; }
+check "doctor: installed, running, port, version all ok, nothing to fix" \
+    '[ "$(status installed)" = ok ] && [ "$(status running)" = ok ] && [ "$(status port)" = ok ] && [ "$(status version)" = ok ] && [ $doctor_code = 0 ]' \
+    "exit $doctor_code"
+
+# a client session through it, as the kit's own tests do: its Linux client on an Xvfb of its own
+tar -xJf /client.tar.xz -C /tmp
+CLIENT=$(ls /tmp/sdl3-freerdp-*/bin/sdl-freerdp)
+Xvfb :99 -noreset -screen 0 1600x1000x24 > "$OUT/xvfb.log" 2>&1 &
+sleep 2
+WLOG_LEVEL=DEBUG WLOG_APPENDER=FILE WLOG_FILEAPPENDER_OUTPUT_FILE_PATH="$OUT" \
+    WLOG_FILEAPPENDER_OUTPUT_FILE_NAME=session.wlog DISPLAY=:99 \
+    "$CLIENT" /v:127.0.0.1:3388 /u:tester /p:"$PW" /cert:ignore /sec:tls /size:1280x800 /gfx:AV2:off \
+    > "$OUT/session.out" 2>&1 &
+CPID=$!
+shadow() { journalctl _UID=1000 _SYSTEMD_USER_UNIT=freerdp-sesman-shadow.service -o cat --no-pager 2> /dev/null; }
+for _ in $(seq 150); do shadow | grep -q "is activated" && break; sleep 1; done
+# something that changes on the screen, so frames keep coming
+as "WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=$RUN/bus nohup foot sh -c 'while :; do date +%T.%N; sleep 0.2; done' > /tmp/foot.log 2>&1 &"
+sleep 25
+frames=$(grep -c "Got GFX RDPGFX_CODECID_AV1" "$OUT/session.wlog" 2> /dev/null || true)
+journalctl -u freerdp-shadow-sesman -o cat --no-pager > "$OUT/sesman.log" 2>&1
+shadow > "$OUT/shadow.log"
+check "session: tester logs in (PAM) to a headless GNOME of its own" 'grep -q "is activated" "$OUT/shadow.log"'
+check "session: the client holds and gets at least 20 AV1 frames" 'kill -0 $CPID && [ "${frames:-0}" -ge 20 ]' \
+    "$frames frames"
+kill $CPID 2> /dev/null
+sleep 2
+
+# install again: the update path, the same record
+as "$TOOL install --mode headless" > "$OUT/install-again.log" 2>&1
+code=$?
+check "install again (an update): exit 0, still listening, one record" \
+    '[ $code = 0 ] && [ "$(listeners)" = "0100007F:0D3C" ] && grep -q updating "$OUT/install-again.log"' "exit $code"
+
+# uninstall: everything it put here, the headless session too
+as "$TOOL uninstall --end-sessions" > "$OUT/uninstall.log" 2>&1
+code=$?
+cat "$OUT/uninstall.log"
+check "uninstall: exit 0" '[ $code = 0 ]' "exit $code"
+sleep 3
+as "$TOOL doctor --json" > "$OUT/doctor-after.json" 2> /dev/null
+code=$?
+check "doctor after uninstall: not installed (exit 2)" \
+    '[ $code = 2 ] && [ "$(status installed | head -1)" != ok ] && grep -q "\"installed\": false" "$OUT/doctor-after.json"' "exit $code"
+snapshot > "$OUT/after.txt"
+diff "$OUT/before.txt" "$OUT/after.txt" > "$OUT/left.diff"
+check "nothing left behind: files, units, users, groups, ports, processes" '[ ! -s "$OUT/left.diff" ]' \
+    "$(grep -c '^[<>]' "$OUT/left.diff") lines differ, see left.diff"
+cat "$OUT/left.diff"
+
+echo "== $pass passed, $fail failed"
+[ $fail = 0 ]

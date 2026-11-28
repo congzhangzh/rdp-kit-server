@@ -1,0 +1,125 @@
+"""The script that puts the server into the wheels (no network, a fake server)."""
+
+import hashlib
+import importlib.util
+import io
+import sys
+import tarfile
+import zipfile
+from base64 import urlsafe_b64encode
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).parent.parent / "scripts" / "bundle_server.py"
+spec = importlib.util.spec_from_file_location("bundle_server", SCRIPT)
+bundle_server = importlib.util.module_from_spec(spec)
+sys.modules["bundle_server"] = bundle_server
+spec.loader.exec_module(bundle_server)
+
+INFO = "rdp_kit_server-1.2.3.dist-info"
+
+
+def plain_wheel(folder: Path) -> Path:
+    wheel = folder / "rdp_kit_server-1.2.3-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as z:
+        z.writestr("rdp_kit_server/cli.py", "pass\n")
+        z.writestr(f"{INFO}/METADATA", "Name: rdp-kit-server\n")
+        z.writestr(f"{INFO}/WHEEL", "Root-Is-Purelib: true\nTag: py3-none-any\n")
+        z.writestr(f"{INFO}/RECORD", "stale\n")
+    return wheel
+
+
+def tar_xz(files: dict[str, tuple[bytes, int]]) -> bytes:
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:xz") as t:
+        for path, (data, mode) in files.items():
+            info = tarfile.TarInfo(path)
+            info.size = len(data)
+            info.mode = mode
+            t.addfile(info, io.BytesIO(data))
+    return out.getvalue()
+
+
+def zipped(files: dict[str, tuple[bytes, int]]) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for path, (data, mode) in files.items():
+            info = zipfile.ZipInfo(path)
+            info.external_attr = (0o100000 | mode) << 16
+            z.writestr(info, data)
+    return out.getvalue()
+
+
+HOST = {"top/MANIFEST": (b"FreeRDP's shadow server for Linux 20261128.2, x86_64", 0o644),
+        "top/bin/freerdp-shadow-cli": (b"program", 0o755),
+        "top/freerdp-shadow.service": (b"[Unit]", 0o644)}
+
+
+@pytest.mark.parametrize("pack,name", [(tar_xz, "x.tar.xz"), (zipped, "x.zip")])
+def test_an_archive_gives_every_file_with_its_mode(pack, name):
+    files = bundle_server.archive_files(pack(HOST), name)
+    assert files == {"MANIFEST": HOST["top/MANIFEST"], "bin/freerdp-shadow-cli": (b"program", 0o755),
+                     "freerdp-shadow.service": (b"[Unit]", 0o644)}
+
+
+def test_two_top_folders_stop_the_build():
+    with pytest.raises(SystemExit, match="one top folder"):
+        bundle_server.archive_files(tar_xz({**HOST, "other/x": (b"", 0o644)}), "x.tar.xz")
+
+
+def test_a_symlink_stops_the_build():
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:xz") as t:
+        link = tarfile.TarInfo("top/link")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "MANIFEST"
+        t.addfile(link)
+    with pytest.raises(SystemExit, match="link"):
+        bundle_server.archive_files(out.getvalue(), "x.tar.xz")
+
+
+def test_the_wheel_is_tagged_and_carries_the_server(tmp_path):
+    files = bundle_server.archive_files(tar_xz(HOST), "x.tar.xz")
+    files["KIT_RELEASE"] = (b"20261128.1\n", 0o644)
+    done = bundle_server.bundle(plain_wheel(tmp_path), "manylinux_2_34_x86_64", files, tmp_path)
+    assert done.name == "rdp_kit_server-1.2.3-py3-none-manylinux_2_34_x86_64.whl"
+    with zipfile.ZipFile(done) as z:
+        wheel = z.read(f"{INFO}/WHEEL").decode("utf-8")
+        assert "Tag: py3-none-manylinux_2_34_x86_64" in wheel and "Root-Is-Purelib: false" in wheel
+        cli = z.getinfo("rdp_kit_server/server/bin/freerdp-shadow-cli")
+        assert cli.external_attr >> 16 == 0o100755
+        assert z.getinfo("rdp_kit_server/server/MANIFEST").external_attr >> 16 == 0o100644
+        assert z.read("rdp_kit_server/server/KIT_RELEASE") == b"20261128.1\n"
+        # the RECORD lists every file with its hash, the wheel's own RECORD last
+        record = z.read(f"{INFO}/RECORD").decode("utf-8").splitlines()
+        assert record[-1] == f"{INFO}/RECORD,,"
+        digest = urlsafe_b64encode(hashlib.sha256(b"program").digest()).rstrip(b"=").decode()
+        assert f"rdp_kit_server/server/bin/freerdp-shadow-cli,sha256={digest},7" in record
+        assert len(record) == len(z.namelist())
+
+
+def test_a_wheel_without_manifest_stops(tmp_path):
+    with pytest.raises(SystemExit, match="MANIFEST"):
+        bundle_server.bundle(plain_wheel(tmp_path), "win_amd64", {"x": (b"", 0o644)}, tmp_path)
+
+
+def test_the_lock_names_one_server_per_platform_and_its_release():
+    lock = bundle_server.read_lock()
+    assert len(lock) == len(bundle_server.PLATFORMS)
+    for end in bundle_server.PLATFORMS.values():
+        assert sum(name.endswith(end) for name in lock) == 1, end
+    assert all(len(sha) == 64 for sha in lock.values())
+    assert bundle_server.lock_release().count(".") == 1
+
+
+def test_pin_keeps_the_head_and_takes_the_servers_only(tmp_path):
+    lock = tmp_path / "server.lock"
+    lock.write_text("# head\n# more\n\n# release 1\nold  freerdp-host-1-linux-x86_64.tar.xz\n", encoding="utf-8")
+    sums = "\n".join(f"{'a' * 64}  freerdp-host-2-{end}" for end in bundle_server.PLATFORMS.values())
+    sums += f"\n{'b' * 64}  sdl3-freerdp-2-linux-x86_64.tar.xz\n{'c' * 64}  freerdp-host-2-macos-x86_64.zip\n"
+    bundle_server.pin("20261201.1", lock, sums)
+    text = lock.read_text(encoding="utf-8")
+    assert text.startswith("# head\n# more\n\n# release 20261201.1\n")
+    assert "sdl3" not in text and "old" not in text
+    assert len(bundle_server.read_lock(lock)) == len(bundle_server.PLATFORMS)

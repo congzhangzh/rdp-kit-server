@@ -1,0 +1,10 @@
+# The FreeRDP shadow servers ("host" archives) that the wheels carry:
+# rdp-release-kit's builds, by file name and SHA-256. Bump it with
+# scripts/bundle_server.py --pin <kit release>.
+
+# release 20261128.1
+b18befa336b6ffe56d70c2b5fc6f28233920adb907af6a2db739ab0eb7dfbe62  freerdp-host-20261128.2-linux-aarch64.tar.xz
+0ac593efd173058a110c0a7067cfd2298ed37f7d9d9aab1bcf75cd094d4137b5  freerdp-host-20261128.2-linux-x86_64.tar.xz
+df38c04148090395923b4581f6e8ac9d533dc390b11aa007ad2b3f4bdb33c079  freerdp-host-20261128.2-macos-arm64.zip
+fa2372ced31ccacba129d3d721755dbeacc34dc9a0102d66cad9680cb4634d14  freerdp-host-20261128.2-windows-aarch64.zip
+5a6b098ed4ab7570a6e622a453756e3459056f81593cee72ceb216dc4d652823  freerdp-host-20261128.2-windows-x86_64.zip
