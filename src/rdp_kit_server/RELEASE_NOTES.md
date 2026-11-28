@@ -3,6 +3,10 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261128.3
+
+- The connect hint and the README name the kit's client by its new name, `uvx rdp-kit-client` (it was freerdp-tk).
+
 ## 20261128.2
 
 - Carries the FreeRDP shadow server 20261128.7 from rdp-release-kit 20261128.6: the fixes for a client that
