@@ -82,6 +82,7 @@ function Client([string[]]$More, [string]$Log, [int]$Seconds) {
     $env:WLOG_FILEAPPENDER_OUTPUT_FILE_NAME = "$Log.wlog"
     $p = Start-Process -FilePath "$ClientDir\sdl-freerdp.exe" -PassThru -NoNewWindow `
         -ArgumentList (@("/v:127.0.0.1:3388", "/u:$user", "/cert:ignore") + $More)
+    $null = $p.Handle  # without the handle read while it runs, ExitCode stays $null after it ends
     if ($Seconds) { $p.WaitForExit($Seconds * 1000) | Out-Null }
     return $p
 }
@@ -90,7 +91,7 @@ $said = Select-String -Path "$Out\auth-good.wlog" -Pattern "Authentication only,
 Check "session: the right password logs in" ($said -and $said.Matches[0].Groups[1].Value -eq "SUCCESS") `
     "client: $(if ($said) { $said.Matches[0].Groups[1].Value } else { 'no word' })"
 $bad = Client @("/p:wrong-$pass", "/auth-only") "auth-bad" 30
-Check "session: a wrong password does not" ($bad.HasExited -and $bad.ExitCode -ne 0) "exit $($bad.ExitCode)"
+Check "session: a wrong password does not" ($bad.HasExited -and $null -ne $bad.ExitCode -and $bad.ExitCode -ne 0) "exit $($bad.ExitCode)"
 $s = Client @("/p:$pass", "/gfx:AV1:on", "/size:1280x720") "session" 0
 Start-Sleep -Seconds 4
 1..3 | ForEach-Object { Start-Process notepad; Start-Sleep -Seconds 2; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }

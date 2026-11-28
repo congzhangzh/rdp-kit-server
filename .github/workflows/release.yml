@@ -41,7 +41,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha=$(git rev-parse HEAD)
-          for i in $(seq 240); do  # 60 min at most: test.yml takes about 20
+          for _ in $(seq 240); do  # 60 min at most: test.yml takes about 20
             run=$(gh run list --workflow test.yml --commit "$sha" --branch main --limit 20 \
                     --json databaseId,status,conclusion,event \
                     -q '[.[] | select(.event == "push" or .event == "workflow_dispatch")][0] // empty
