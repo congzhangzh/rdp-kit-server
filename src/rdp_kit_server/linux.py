@@ -195,6 +195,12 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
         run([*_systemd(scope), "disable", "--now", item["name"]], check=False)
         if item["name"] == SESMAN:
             _stop_sesman_children(end_sessions)
+        if scope == "user":  # enable made graphical-session.target.wants/; disable leaves it
+            for wants in user_units().glob("*.wants"):
+                try:
+                    wants.rmdir()
+                except OSError:
+                    pass
     elif kind == "file":
         path = Path(item["path"])
         if path.exists():

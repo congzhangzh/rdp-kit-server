@@ -31,11 +31,12 @@ for _ in $(seq 60); do [ "$(systemctl is-system-running 2> /dev/null)" != starti
 snapshot() {
     {
         find /opt /etc /usr/local /var/lib/rdp-kit-server /run/freerdp-sesman /home/tester/.config/freerdp \
-            /home/tester/.local/opt /home/tester/.local/state/rdp-kit-server 2> /dev/null |
+            /home/tester/.local/opt /home/tester/.local/state/rdp-kit-server /home/tester/.config/systemd 2> /dev/null |
             grep -vE '^/etc/(ld\.so\.cache|machine-id|\.pwd\.lock|shadow-|gshadow-|passwd-|group-|subuid-|subgid-)' |
             grep -vE '^/etc/colord' |  # GNOME's colour daemon, from the session the test logs in to
             sed 's/^/path /'
-        systemctl list-unit-files --no-legend --plain 2> /dev/null | awk '{print "unit-file " $1}'
+        # transient .scope units are the logins of the test's own su, not ours
+        systemctl list-unit-files --no-legend --plain 2> /dev/null | awk '$1 !~ /\.scope$/ {print "unit-file " $1}'
         systemctl list-units --all --no-legend --plain 'freerdp*' 2> /dev/null | awk '{print "unit " $1}'
         su tester -c "XDG_RUNTIME_DIR=$RUN systemctl --user list-units --all --no-legend --plain 'freerdp*'" 2> /dev/null |
             awk '{print "user-unit " $1}'
@@ -138,6 +139,58 @@ diff "$OUT/before.txt" "$OUT/after.txt" > "$OUT/left.diff"
 check "nothing left behind: files, units, users, groups, ports, processes" '[ ! -s "$OUT/left.diff" ]' \
     "$(grep -c '^[<>]' "$OUT/left.diff") lines differ, see left.diff"
 cat "$OUT/left.diff"
+
+# ---- the user unit: tester's own desktop session, no root (what a non-GNOME desktop gets, and
+# --mode user-unit). tester's GNOME as the kit's own test starts it: linger, PipeWire, a headless
+# shell on a virtual monitor.
+loginctl enable-linger tester
+for _ in $(seq 60); do [ -S $RUN/bus ] && break; sleep 1; done
+asd() { as "export DBUS_SESSION_BUS_ADDRESS=unix:path=$RUN/bus; $*"; }
+asd "systemctl --user start pipewire.socket pipewire.service wireplumber.service" > "$OUT/units.log" 2>&1
+asd "systemd-run --user --unit=gnome-shell-test --setenv=XDG_SESSION_TYPE=wayland \
+    gnome-shell --headless --virtual-monitor 1280x800" >> "$OUT/units.log" 2>&1
+has_name() {
+    asd "gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+        --method org.freedesktop.DBus.NameHasOwner $1" 2> /dev/null | grep -q true
+}
+for _ in $(seq 90); do has_name org.gnome.Mutter.RemoteDesktop && break; sleep 1; done
+check "user unit: tester's GNOME is up" 'has_name org.gnome.Mutter.RemoteDesktop'
+snapshot > "$OUT/before-user.txt"
+asd "$TOOL install --mode user-unit" > "$OUT/install-user.log" 2>&1
+code=$?
+cat "$OUT/install-user.log"
+check "user unit: install exits 0 and needs no sudo" \
+    '[ $code = 0 ] && ! grep -q "administrator rights" "$OUT/install-user.log"' "exit $code"
+for _ in $(seq 30); do [ -n "$(listeners)" ] && break; sleep 1; done
+check "user unit: it runs as tester, on 127.0.0.1:3388 only" \
+    '[ "$(asd "systemctl --user is-active freerdp-shadow")" = active ] && [ "$(listeners)" = "0100007F:0D3C" ] && [ ! -e /var/lib/rdp-kit-server ]' \
+    "$(listeners | tr '\n' ' ')"
+asd "$TOOL doctor --json" > "$OUT/doctor-user.json" 2> /dev/null
+code=$?
+check "user unit: doctor all ok" \
+    '[ $code = 0 ] && [ "$(status installed "$OUT/doctor-user.json")" = ok ] && [ "$(status running "$OUT/doctor-user.json")" = ok ]' "exit $code"
+WLOG_LEVEL=DEBUG WLOG_APPENDER=FILE WLOG_FILEAPPENDER_OUTPUT_FILE_PATH="$OUT" \
+    WLOG_FILEAPPENDER_OUTPUT_FILE_NAME=session-user.wlog DISPLAY=:99 \
+    "$CLIENT" /v:127.0.0.1:3388 /u:tester /p:"$PW" /cert:ignore /sec:tls /size:1280x800 /gfx:AV2:off \
+    > "$OUT/session-user.out" 2>&1 &
+CPID=$!
+sleep 8
+asd "WAYLAND_DISPLAY=wayland-0 nohup foot sh -c 'while :; do date +%T.%N; sleep 0.2; done' > /tmp/foot2.log 2>&1 &"
+sleep 20
+frames=$(grep -c "Got GFX RDPGFX_CODECID_AV1" "$OUT/session-user.wlog" 2> /dev/null || true)
+check "user unit: the client holds and gets at least 20 AV1 frames" 'kill -0 $CPID && [ "${frames:-0}" -ge 20 ]' "$frames frames"
+kill $CPID 2> /dev/null
+sleep 2
+asd "$TOOL uninstall" > "$OUT/uninstall-user.log" 2>&1
+code=$?
+cat "$OUT/uninstall-user.log"
+asd "$TOOL doctor --json" > "$OUT/doctor-user-after.json" 2> /dev/null
+dcode=$?
+check "user unit: uninstall exits 0, doctor says not installed" '[ $code = 0 ] && [ $dcode = 2 ]' "exit $code, doctor $dcode"
+snapshot > "$OUT/after-user.txt"
+diff "$OUT/before-user.txt" "$OUT/after-user.txt" > "$OUT/left-user.diff"
+check "user unit: nothing left behind" '[ ! -s "$OUT/left-user.diff" ]' "$(grep -c '^[<>]' "$OUT/left-user.diff") lines differ"
+cat "$OUT/left-user.diff"
 
 echo "== $pass passed, $fail failed"
 [ $fail = 0 ]
