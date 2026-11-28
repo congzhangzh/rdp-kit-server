@@ -55,7 +55,7 @@ def read_lock(path: Path = LOCK) -> dict[str, str]:
 
 
 def lock_release(path: Path = LOCK) -> str:
-    """The kit release the files come from: its `# release` line (the file names
+    """The kit release the files come from: its `# release` line (older file names
     carry the FreeRDP version, which is not the kit's release)."""
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("# release "):
@@ -66,11 +66,18 @@ def lock_release(path: Path = LOCK) -> str:
 def pin(version: str, path: Path = LOCK, sums: str | None = None) -> None:
     if sums is None:
         sums = fetch(f"{KIT}/{version}/SHA256SUMS").decode("utf-8")
-    ends = tuple(PLATFORMS.values())
-    lines = [line for line in sums.splitlines()
-             if line.split() and line.split()[-1].startswith("freerdp-host-") and line.endswith(ends)]
-    if len(lines) != len(PLATFORMS):
-        sys.exit(f"release {version} has {len(lines)} servers, not {len(PLATFORMS)}")
+    # The file names carried FreeRDP's version up to 20261128.3 (freerdp-host-20261128.2-...) and
+    # carry the kit release from B4a on (freerdp-host-<kit>-...): either form is taken; when a
+    # release carries both for a platform, the one named by the kit release.
+    lines = []
+    for end in PLATFORMS.values():
+        found = [line for line in sums.splitlines()
+                 if line.split() and line.split()[-1].startswith("freerdp-host-") and line.endswith(end)]
+        if len(found) > 1:
+            found = [line for line in found if line.split()[-1].startswith(f"freerdp-host-{version}-")]
+        if len(found) != 1:
+            sys.exit(f"release {version}: {len(found)} servers end with {end}, not one")
+        lines += found
     head = path.read_text(encoding="utf-8").partition("\n\n")[0].rstrip()
     path.write_text(head + "\n\n" + f"# release {version}\n"
                     + "\n".join(sorted(lines, key=lambda s: s.split()[1])) + "\n",

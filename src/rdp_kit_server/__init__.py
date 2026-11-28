@@ -10,5 +10,6 @@ except PackageNotFoundError:  # a source checkout
 # The kit's shadow port on every OS: 3389 stays free for the system's own RDP servers.
 DEFAULT_PORT = 3388
 
-# The client the connect hint names (the PO's words, 2026-11-28: it ships in the same release).
-CLIENT_HINT = "uvx rdp-kit-client"
+# The client the connect hint names: freerdp-tk until its rename to rdp-kit-client ships (B4b);
+# then this and the README change together (tests/test_record_and_cli.py guards that).
+CLIENT_HINT = "uvx freerdp-tk"

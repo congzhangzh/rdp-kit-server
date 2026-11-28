@@ -111,3 +111,14 @@ def test_state_items_and_their_removal(tmp_path):
         rec.remove_state(kind, Path(path))
     assert not state.exists() and not (home / ".config" / "freerdp").exists()
     assert (home / ".config" / "other").exists()
+
+
+def test_the_readme_names_the_same_client_as_the_hint():
+    """B4a names freerdp-tk everywhere; rdp-kit-client only once its rename ships (B4b), and
+    then the hint and the README change together, in one deliberate commit."""
+    from rdp_kit_server import CLIENT_HINT
+
+    readme = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")
+    assert readme.count(f"`{CLIENT_HINT}`") == 4  # once per language
+    if "freerdp-tk" in CLIENT_HINT:
+        assert "rdp-kit-client" not in readme and "rdp-kit-client" not in CLIENT_HINT

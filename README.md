@@ -31,7 +31,7 @@ The server listens on this computer only (127.0.0.1, port 3388); clients come in
 ssh -L 13388:127.0.0.1:3388 <user>@<this computer>
 ```
 
-then open `127.0.0.1:13388` in a client, for example `uvx rdp-kit-client`.
+then open `127.0.0.1:13388` in a client, for example `uvx freerdp-tk`.
 
 ## Remove it
 
@@ -90,7 +90,7 @@ It removes exactly what install added (it kept a record), nothing else.
 ssh -L 13388:127.0.0.1:3388 <用户>@<这台电脑>
 ```
 
-然后在客户端中打开 `127.0.0.1:13388`，例如 `uvx rdp-kit-client`。
+然后在客户端中打开 `127.0.0.1:13388`，例如 `uvx freerdp-tk`。
 
 ## 卸载
 
@@ -144,7 +144,7 @@ uvx rdp-kit-server uninstall
 ssh -L 13388:127.0.0.1:3388 <ユーザー>@<このコンピューター>
 ```
 
-その後、クライアントで `127.0.0.1:13388` を開きます（例：`uvx rdp-kit-client`）。
+その後、クライアントで `127.0.0.1:13388` を開きます（例：`uvx freerdp-tk`）。
 
 ## 削除
 
@@ -200,7 +200,7 @@ Le serveur n’écoute que sur cet ordinateur (127.0.0.1, port 3388) ; les clien
 ssh -L 13388:127.0.0.1:3388 <utilisateur>@<cet ordinateur>
 ```
 
-puis ouvrez `127.0.0.1:13388` dans un client, par exemple `uvx rdp-kit-client`.
+puis ouvrez `127.0.0.1:13388` dans un client, par exemple `uvx freerdp-tk`.
 
 ## Le retirer
 

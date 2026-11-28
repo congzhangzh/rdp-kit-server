@@ -123,3 +123,21 @@ def test_pin_keeps_the_head_and_takes_the_servers_only(tmp_path):
     assert text.startswith("# head\n# more\n\n# release 20261201.1\n")
     assert "sdl3" not in text and "old" not in text
     assert len(bundle_server.read_lock(lock)) == len(bundle_server.PLATFORMS)
+
+
+def test_pin_takes_either_name_form_and_prefers_the_kit_release(tmp_path):
+    lock = tmp_path / "server.lock"
+    lock.write_text("# head\n\n# release 1\n", encoding="utf-8")
+    ends = list(bundle_server.PLATFORMS.values())
+    # B4a's form only: freerdp-host-<kit>-...
+    bundle_server.pin("20261201.1", lock, "\n".join(f"{'a' * 64}  freerdp-host-20261201.1-{e}" for e in ends))
+    assert all(n.startswith("freerdp-host-20261201.1-") for n in bundle_server.read_lock(lock))
+    # both forms in one release (the switch): the kit release's name wins
+    both = [f"{'a' * 64}  freerdp-host-20261128.4-{e}" for e in ends]
+    both += [f"{'b' * 64}  freerdp-host-20261201.2-{e}" for e in ends]
+    bundle_server.pin("20261201.2", lock, "\n".join(both))
+    names = bundle_server.read_lock(lock)
+    assert len(names) == len(ends) and all(n.startswith("freerdp-host-20261201.2-") for n in names)
+    # a platform missing is refused
+    with pytest.raises(SystemExit):
+        bundle_server.pin("20261201.3", lock, "\n".join(f"{'a' * 64}  freerdp-host-x-{e}" for e in ends[1:]))
