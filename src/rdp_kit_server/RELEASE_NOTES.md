@@ -2,3 +2,29 @@
 
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
+
+## 20261128.1
+
+The first release: share this computer's desktop over RDP in one command, on Windows, Linux and macOS.
+
+```
+uvx rdp-kit-server install
+uvx rdp-kit-server doctor
+uvx rdp-kit-server uninstall
+```
+
+- Carries the FreeRDP shadow server 20261128.6 from rdp-release-kit 20261128.4, one wheel per platform:
+  Windows x64 and arm64, Linux x86_64 and aarch64, macOS arm64.
+- **install** sets the server up the way each system expects: a Windows service, a systemd unit on Linux
+  (the session manager on GNOME, your own desktop elsewhere; `--mode` chooses), a LaunchDaemon and its agent
+  on macOS. It asks for administrator rights once and says why, and keeps a record of what it added.
+- **uninstall** removes exactly what that record lists.
+- **doctor** checks it, read-only, one line per check with the fix.
+- The server listens on 127.0.0.1:3388 only; clients come in over SSH (`ssh -L 13388:127.0.0.1:3388 ...`) and
+  open 127.0.0.1:13388, for example in `uvx freerdp-tk`.
+- Tested on every platform in CI: install, doctor, a login with the kit's own client, an update, uninstall, and
+  nothing left behind.
+
+Known: on macOS allow FreeRDP Shadow once in Screen & System Audio Recording and Accessibility (this build is
+not signed with a Developer ID yet, so each update asks again), and uninstall leaves one "allowed" line in
+launchd's own list that starts nothing.
