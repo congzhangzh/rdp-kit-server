@@ -90,7 +90,10 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     if not record:
         return []
     checks = []
-    if _loaded(f"system/{DAEMON}"):
+    # launchctl print of the system domain may want root; the daemon's root process does not
+    root_server = run(["pgrep", "-U", "0", "-f", f"^{APP}/Contents/MacOS/freerdp-shadow-cli"],
+                      check=False, quiet=True).returncode == 0
+    if _loaded(f"system/{DAEMON}") or root_server:
         checks.append(Check("running", OK, f"the LaunchDaemon {DAEMON} is loaded"))
     else:
         checks.append(Check("running", FIX, f"the LaunchDaemon {DAEMON} is not loaded",
