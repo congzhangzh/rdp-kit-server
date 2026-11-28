@@ -33,6 +33,7 @@ snapshot() {
         find /opt /etc /usr/local /var/lib/rdp-kit-server /run/freerdp-sesman /home/tester/.config/freerdp \
             /home/tester/.local/opt /home/tester/.local/state/rdp-kit-server 2> /dev/null |
             grep -vE '^/etc/(ld\.so\.cache|machine-id|\.pwd\.lock|shadow-|gshadow-|passwd-|group-|subuid-|subgid-)' |
+            grep -vE '^/etc/colord' |  # GNOME's colour daemon, from the session the test logs in to
             sed 's/^/path /'
         systemctl list-unit-files --no-legend --plain 2> /dev/null | awk '{print "unit-file " $1}'
         systemctl list-units --all --no-legend --plain 'freerdp*' 2> /dev/null | awk '{print "unit " $1}'
@@ -85,7 +86,9 @@ as "$TOOL doctor" > "$OUT/doctor.txt" 2>&1
 doctor_code=$?
 as "$TOOL doctor --json" > "$OUT/doctor.json" 2> /dev/null
 cat "$OUT/doctor.txt"
-status() { python3 -c "import json,sys; d=json.load(open('$OUT/doctor.json', encoding='utf-8')); print(*[c['status'] for c in d['checks'] if c['id']=='$1'])"; }
+status() {  # status <check id> [json file]: that check's status in doctor --json
+    python3 -c "import json; d=json.load(open('${2:-$OUT/doctor.json}', encoding='utf-8')); print(*[c['status'] for c in d['checks'] if c['id']=='$1'])"
+}
 check "doctor: installed, running, port, version all ok, nothing to fix" \
     '[ "$(status installed)" = ok ] && [ "$(status running)" = ok ] && [ "$(status port)" = ok ] && [ "$(status version)" = ok ] && [ $doctor_code = 0 ]' \
     "exit $doctor_code"
@@ -129,7 +132,7 @@ sleep 3
 as "$TOOL doctor --json" > "$OUT/doctor-after.json" 2> /dev/null
 code=$?
 check "doctor after uninstall: not installed (exit 2)" \
-    '[ $code = 2 ] && [ "$(status installed | head -1)" != ok ] && grep -q "\"installed\": false" "$OUT/doctor-after.json"' "exit $code"
+    '[ $code = 2 ] && [ "$(status installed "$OUT/doctor-after.json")" = off ] && grep -q "\"installed\": false" "$OUT/doctor-after.json"' "exit $code"
 snapshot > "$OUT/after.txt"
 diff "$OUT/before.txt" "$OUT/after.txt" > "$OUT/left.diff"
 check "nothing left behind: files, units, users, groups, ports, processes" '[ ! -s "$OUT/left.diff" ]' \

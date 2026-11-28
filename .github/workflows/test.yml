@@ -1,0 +1,161 @@
+# Runs on every push to main and every pull request (release.yml waits for it on a tag's commit):
+# - unit: the tests in tests/ on Linux, Windows and macOS (no system changes)
+# - build: the plain wheel and one wheel per platform with the kit's server inside (server.lock)
+# - linux, windows, macos: each platform's wheel the way a user takes it (a venv from the wheels,
+#   as uvx would), then install -> doctor all green -> a session of the kit's own client ->
+#   install again (the update) -> uninstall -> doctor "not installed" -> nothing left behind.
+#   Linux runs it in a container with systemd (test/linux.sh, rootful podman here); Windows
+#   and macOS on the runner itself (it is thrown away afterwards).
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  UV_PYTHON_PREFERENCE: only-managed
+  KIT_REPO: congzhangzh/rdp-release-kit
+
+jobs:
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv run --group test python -X warn_default_encoding -m pytest -v -rs
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # the version comes from the git tags
+      - uses: astral-sh/setup-uv@v7
+      - run: uv build
+      - name: One wheel per platform with the kit's server inside
+        run: uv run --no-project python -X warn_default_encoding scripts/bundle_server.py dist/*-any.whl
+      - name: Each wheel under PyPI's 100 MB a file
+        run: |
+          ls -l dist/
+          for f in dist/*.whl; do
+            size=$(stat -c %s "$f")
+            [ "$size" -lt 100000000 ] || { echo "::error::$f is $size bytes"; exit 1; }
+          done
+      - name: The kit release, for the clients the tests use
+        run: echo "release=$(awk '/^# release /{print $3}' server.lock)" >> "$GITHUB_OUTPUT"
+        id: kit
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dist
+          path: dist/
+    outputs:
+      kit: ${{ steps.kit.outputs.release }}
+
+  linux:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x86_64 }
+          - { runner: ubuntu-24.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          name: dist
+          path: dist/
+      - name: The kit's Linux client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${{ needs.build.outputs.kit }}" -R "$KIT_REPO" -D client -p "sdl3-freerdp-*-linux-${{ matrix.arch }}.tar.xz"
+      # as the kit's own linux-host-test: rootful podman, user namespaces for GNOME's sandbox
+      - name: podman
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q podman
+          printf '#!/bin/sh\nexec sudo podman "$@"\n' | sudo tee /usr/local/bin/podman-root > /dev/null
+          sudo chmod +x /usr/local/bin/podman-root
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo aa-teardown || true
+      - name: install -> doctor -> session -> update -> uninstall -> nothing left, in a container
+        env:
+          PODMAN: /usr/local/bin/podman-root
+          RUN_OPTS: --security-opt apparmor=unconfined
+        run: |
+          mkdir wheels && cp dist/*manylinux_2_34_${{ matrix.arch }}.whl wheels/
+          test/linux.sh wheels client/sdl3-freerdp-*.tar.xz out
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: linux-${{ matrix.arch }}
+          path: out/
+
+  windows:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, arch: x86_64, tag: win_amd64 }
+          - { runner: windows-11-arm, arch: aarch64, tag: win_arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          name: dist
+          path: dist/
+      - uses: astral-sh/setup-uv@v7
+      - name: The kit's Windows client
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ needs.build.outputs.kit }}" -R "$KIT_REPO" -D client -p "sdl3-freerdp-*-windows-${{ matrix.arch }}.zip"
+          cd client && unzip -q sdl3-freerdp-*.zip
+      - name: install -> doctor -> session -> update -> uninstall -> nothing left
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory wheels | Out-Null
+          Copy-Item dist\*-${{ matrix.tag }}.whl wheels\
+          $client = (Get-ChildItem client -Recurse -Filter sdl-freerdp.exe | Select-Object -First 1).DirectoryName
+          ./test/windows.ps1 -Wheels wheels -ClientDir $client -Out out
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-${{ matrix.arch }}
+          path: out/
+
+  macos:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          name: dist
+          path: dist/
+      - uses: astral-sh/setup-uv@v7
+      - name: The kit's macOS client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ needs.build.outputs.kit }}" -R "$KIT_REPO" -D client -p "sdl3-freerdp-*-macos-arm64.tar.xz"
+          cd client && tar -xJf sdl3-freerdp-*.tar.xz && xattr -dr com.apple.quarantine . || true
+      - name: install -> doctor -> session -> update -> uninstall -> nothing left
+        run: |
+          mkdir wheels && cp dist/*-macosx_13_0_arm64.whl wheels/
+          test/macos.sh wheels "$(dirname "$(ls client/*/bin/sdl-freerdp)")/.." out
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-arm64
+          path: out/

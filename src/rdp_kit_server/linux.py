@@ -114,6 +114,18 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
                    for i in record.items):
             record.add(kind, **what)
 
+    # the shadow server makes its TLS certificate in its user's home on its first start (the
+    # session manager's runs as each user who connects: only the one who installs is known).
+    # Recorded first, so uninstall removes it last, once the server is stopped; with the
+    # folders above it that were not there either (~/.config/freerdp), when they are empty.
+    home = Path.home() if mode == "user-unit" else _home(for_user)
+    if home:
+        state = home / ".config" / "freerdp" / "shadow"
+        if not state.exists() and not any(i.get("path") == str(state) for i in record.items):
+            for parent in [p for p in reversed(state.parents) if home in p.parents and not p.exists()]:
+                done("emptydir", path=str(parent))
+            done("state", path=str(state))
+
     say(f"== {opt}")
     created_parents = [p for p in reversed(opt.parents) if not p.exists()]
     opt.parent.mkdir(parents=True, exist_ok=True)
@@ -138,14 +150,6 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
     os.chmod(units / unit, 0o644)
     done("file", path=str(units / unit))
     done("unit", name=unit, scope=scope)
-
-    # the shadow server makes its TLS certificate in its user's home on its first start (the
-    # session manager's runs as each user who connects: only the one who installs is known)
-    home = Path.home() if mode == "user-unit" else _home(for_user)
-    if home:
-        state = home / ".config" / "freerdp" / "shadow"
-        if not state.exists() and not any(i.get("path") == str(state) for i in record.items):
-            done("state", path=str(state))
 
     if headless_user:
         _add_headless(record, headless_user)

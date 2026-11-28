@@ -129,6 +129,12 @@ def cmd_uninstall(args) -> int:
 
 
 def _item_text(item: dict) -> str:
+    if item["kind"] == "member":
+        return f"{item['user']} in the group {item['group']}"
+    if item["kind"] == "group":
+        return f"the group {item['name']}"
+    if item["kind"] == "emptydir":
+        return f"{item['path']} (if empty)"
     return item.get("path") or item.get("name") or item.get("app") or item["kind"]
 
 

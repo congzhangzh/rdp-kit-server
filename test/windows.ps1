@@ -1,0 +1,123 @@
+# rdp-kit-server on a Windows CI runner (thrown away afterwards; never on a machine of yours):
+#
+#   test/windows.ps1 -Wheels <folder with this platform's wheel> -ClientDir <the kit's client> -Out <folder>
+#
+# The wheel into a venv, as uvx would take it; then install -> doctor all green -> logins and a
+# session of the kit's own client (a local Windows user made for the test, as the kit's
+# test/windows-host.ps1 does) -> install again (the update) -> uninstall -> doctor says "not
+# installed" -> nothing left behind: services, folders, the Ctrl+Alt+Del policy, firewall rules,
+# listening ports, processes. The runner's shell is already elevated, so install runs without
+# the UAC prompt here. It fails when a check fails.
+param([string]$Wheels, [string]$ClientDir, [string]$Out)
+$ErrorActionPreference = "Continue"
+$env:PYTHONUTF8 = "1"
+New-Item -ItemType Directory -Force $Out | Out-Null
+$Out = (Resolve-Path $Out).Path
+$fails = 0
+function Check([string]$Name, [bool]$Ok, [string]$Detail = "") {
+    $line = "$(if ($Ok) { 'PASS' } else { 'FAIL' })  $Name$(if ($Detail) { "  ($Detail)" })"
+    $line | Tee-Object -FilePath "$Out\checks.txt" -Append
+    if (-not $Ok) { $script:fails++ }
+}
+function Listening([int]$Port) {
+    [bool](Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
+}
+function Snapshot {
+    $sys = "$env:WINDIR\System32\config\systemprofile"
+    & {
+        Get-Service | ForEach-Object { "service $($_.Name)" }
+        foreach ($d in "$env:ProgramFiles\rdp-kit-server", "$env:ProgramData\rdp-kit-server", "$sys\AppData\Roaming\FreeRDP",
+                       "$sys\AppData\Local\FreeRDP", "$sys\.config\freerdp") {
+            if (Test-Path $d) { "path $d"; Get-ChildItem -Recurse -Force $d | ForEach-Object { "path $($_.FullName)" } }
+        }
+        $sas = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" -Name SoftwareSASGeneration -ErrorAction SilentlyContinue
+        "SoftwareSASGeneration $(if ($sas) { $sas.SoftwareSASGeneration } else { 'unset' })"
+        Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'rdp|freerdp|shadow' } |
+            ForEach-Object { "firewall $($_.DisplayName)" }
+        Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in 3388, 3389, 13388 } |
+            ForEach-Object { "listen $($_.LocalAddress):$($_.LocalPort)" }
+        Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'freerdp' } | ForEach-Object { "process $($_.Name)" }
+        Get-LocalUser | ForEach-Object { "user $($_.Name)" }
+    } | Sort-Object -Unique
+}
+
+# the wheel, as uvx takes it: a venv of its own, this platform's wheel, no index
+uv venv "$Out\venv" 2>&1 | Out-File "$Out\pip.log"
+uv pip install --python "$Out\venv" --no-index --find-links $Wheels rdp-kit-server 2>&1 | Out-File -Append "$Out\pip.log"
+$tool = "$Out\venv\Scripts\rdp-kit-server.exe"
+$bundled = Get-ChildItem "$Out\venv\Lib\site-packages\rdp_kit_server\server\freerdp-shadow-service.exe" -ErrorAction SilentlyContinue
+Check "the wheel installs, with the server inside" ([bool]$bundled) (Get-Content "$Out\pip.log" -Tail 1)
+
+# a local user for the logins (net user asks Y/N for a password over 14 characters)
+$user = "kit"
+$pass = "Shadow-7" + -join ((1..12) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
+New-LocalUser -Name $user -Password (ConvertTo-SecureString $pass -AsPlainText -Force) -PasswordNeverExpires | Out-Null
+
+$before = Snapshot
+$before | Out-File "$Out\before.txt"
+
+& $tool install 2>&1 | Tee-Object "$Out\install.log"
+$code = $LASTEXITCODE
+Check "install: exit 0" ($code -eq 0) "exit $code"
+$svc = Get-Service FreeRDPShadow -ErrorAction SilentlyContinue
+Check "install: the service FreeRDPShadow runs" ($svc -and $svc.Status -eq "Running") "$($svc.Status)"
+$l = Get-NetTCPConnection -State Listen -LocalPort 3388 -ErrorAction SilentlyContinue
+Check "install: it listens on 127.0.0.1:3388 only" ($l -and -not ($l | Where-Object { $_.LocalAddress -ne "127.0.0.1" })) "$($l.LocalAddress)"
+$cli = Get-CimInstance Win32_Process -Filter "Name='freerdp-shadow-cli.exe'" | Select-Object -First 1
+Check "install: the server runs from Program Files, not the user's venv" ($cli -and $cli.ExecutablePath -like "$env:ProgramFiles\rdp-kit-server\*") "$($cli.ExecutablePath)"
+
+& $tool doctor 2>&1 | Tee-Object "$Out\doctor.txt"
+$dcode = $LASTEXITCODE
+$doctor = (& $tool doctor --json) -join "`n" | ConvertFrom-Json
+function Status([string]$Id) { ($doctor.checks | Where-Object { $_.id -eq $Id } | Select-Object -First 1).status }
+Check "doctor: installed, running, port, version all ok, nothing to fix" `
+    ((Status installed) -eq "ok" -and (Status running) -eq "ok" -and (Status port) -eq "ok" -and (Status version) -eq "ok" -and $dcode -eq 0) `
+    "exit $dcode; $((Status installed)) $((Status running)) $((Status port)) $((Status version))"
+
+# the kit's own client: the right password logs in, a wrong one does not, then a session
+$env:WLOG_LEVEL = "DEBUG"
+$env:WLOG_APPENDER = "FILE"
+$env:WLOG_FILEAPPENDER_OUTPUT_FILE_PATH = $Out
+function Client([string[]]$More, [string]$Log, [int]$Seconds) {
+    $env:WLOG_FILEAPPENDER_OUTPUT_FILE_NAME = "$Log.wlog"
+    $p = Start-Process -FilePath "$ClientDir\sdl-freerdp.exe" -PassThru -NoNewWindow `
+        -ArgumentList (@("/v:127.0.0.1:3388", "/u:$user", "/cert:ignore") + $More)
+    if ($Seconds) { $p.WaitForExit($Seconds * 1000) | Out-Null }
+    return $p
+}
+Client @("/p:$pass", "/auth-only") "auth-good" 30 | Out-Null
+$said = Select-String -Path "$Out\auth-good.wlog" -Pattern "Authentication only, exit status (\w+)" -ErrorAction SilentlyContinue | Select-Object -Last 1
+Check "session: the right password logs in" ($said -and $said.Matches[0].Groups[1].Value -eq "SUCCESS") `
+    "client: $(if ($said) { $said.Matches[0].Groups[1].Value } else { 'no word' })"
+$bad = Client @("/p:wrong-$pass", "/auth-only") "auth-bad" 30
+Check "session: a wrong password does not" ($bad.HasExited -and $bad.ExitCode -ne 0) "exit $($bad.ExitCode)"
+$s = Client @("/p:$pass", "/gfx:AV1:on", "/size:1280x720") "session" 0
+Start-Sleep -Seconds 4
+1..3 | ForEach-Object { Start-Process notepad; Start-Sleep -Seconds 2; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
+Start-Sleep -Seconds 6
+$frames = (Select-String -Path "$Out\session.wlog" -Pattern "Got GFX RDPGFX_CODECID_AV1" -ErrorAction SilentlyContinue).Count
+Check "session: the client holds and gets AV1 frames" (-not $s.HasExited -and $frames -ge 1) "$frames frames"
+if (-not $s.HasExited) { Stop-Process -Id $s.Id -Force }
+Start-Sleep -Seconds 2
+
+& $tool install 2>&1 | Tee-Object "$Out\install-again.log"
+$code = $LASTEXITCODE
+Check "install again (an update): exit 0 and listening" ($code -eq 0 -and (Listening 3388) -and (Select-String -Quiet -Path "$Out\install-again.log" -Pattern "updating")) "exit $code"
+
+& $tool uninstall 2>&1 | Tee-Object "$Out\uninstall.log"
+$code = $LASTEXITCODE
+Check "uninstall: exit 0" ($code -eq 0) "exit $code"
+Start-Sleep -Seconds 3
+$json = (& $tool doctor --json) -join "`n"
+$code = $LASTEXITCODE
+Check "doctor after uninstall: not installed (exit 2)" ($code -eq 2 -and ($json | ConvertFrom-Json).installed -eq $false) "exit $code"
+$after = Snapshot
+$after | Out-File "$Out\after.txt"
+$left = Compare-Object $before $after | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
+$left | Out-File "$Out\left.diff"
+Check "nothing left behind: services, folders, policy, firewall, ports, processes" (-not $left) "$($left -join '; ')"
+
+Remove-LocalUser -Name $user -ErrorAction SilentlyContinue
+Get-Content "$Out\checks.txt"
+if ($fails) { exit 1 }
+exit 0

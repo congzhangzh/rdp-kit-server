@@ -1,0 +1,150 @@
+# Runs only for a release tag, yyyymmdd.index (20261201.1): builds the wheels and publishes them
+# to PyPI through trusted publishing (no API token; the pending publisher on PyPI names this
+# file, release.yml, and the environment pypi). The shape is freerdp-tk's release.yml: publish
+# waits for test.yml's run on the tag's commit on main and needs it green (what publishes is
+# what was seen green, with every platform's install -> uninstall), and a tag whose release
+# notes (src/rdp_kit_server/RELEASE_NOTES.md) have no section of its own does not publish;
+# that section becomes the GitHub release, with the wheels, once PyPI has them.
+name: release
+
+on:
+  push:
+    tags: ["[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: the dated tag to release, yyyymmdd.N; run with --ref set to that tag
+        required: true
+
+env:
+  UV_PYTHON_PREFERENCE: only-managed
+
+jobs:
+  tested:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Started by hand, it runs on that dated tag only
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^[0-9]{8}\.[0-9]+$ || "$GITHUB_REF" != "refs/tags/$TAG" ]]; then
+            echo "::error::run it on the tag itself: --ref <yyyymmdd.N> -f tag=<the same>"
+            exit 1
+          fi
+      - uses: actions/checkout@v5
+      - name: Wait for test.yml on this commit on main, and require success
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          for i in $(seq 240); do  # 60 min at most: test.yml takes about 20
+            run=$(gh run list --workflow test.yml --commit "$sha" --branch main --limit 20 \
+                    --json databaseId,status,conclusion,event \
+                    -q '[.[] | select(.event == "push" or .event == "workflow_dispatch")][0] // empty
+                        | "\(.databaseId) \(.status) \(.conclusion)"') || run=""
+            read -r id status conclusion <<< "$run"
+            echo "test run of $sha on main: ${run:-none yet}"
+            if [ "$status" = completed ]; then
+              [ "$conclusion" = success ] && exit 0
+              echo "::error::test run $id ended $conclusion: https://github.com/$GITHUB_REPOSITORY/actions/runs/$id"
+              exit 1
+            fi
+            sleep 15
+          done
+          echo "::error::no finished test run of $sha on main after 60 min; push the commit to main first"
+          exit 1
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # the version is derived from the git tags
+      - name: The release notes have a section for this tag
+        run: |
+          awk -v head="## $GITHUB_REF_NAME" '$0 == head {on = 1; next} /^## / {if (on) exit} on' \
+            src/rdp_kit_server/RELEASE_NOTES.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::src/rdp_kit_server/RELEASE_NOTES.md has no section '## $GITHUB_REF_NAME'"
+            exit 1
+          fi
+          cat notes.md
+      - uses: actions/upload-artifact@v6
+        with:
+          name: notes
+          path: notes.md
+      - uses: astral-sh/setup-uv@v7
+      - run: uv build
+      # The plain wheel stays: on a platform the kit does not build for it says so in one line.
+      - name: Add one wheel per platform with the kit's server inside
+        run: uv run --no-project python -X warn_default_encoding scripts/bundle_server.py dist/*-any.whl
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dist
+          path: dist/
+
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: dist
+          path: dist/
+      - uses: astral-sh/setup-uv@v7
+      # By version, from a folder of wheels: uv picks the wheel as it does from PyPI.
+      - name: This platform's wheel carries its server, and doctor runs
+        shell: bash
+        run: |
+          version=$(ls dist/*-any.whl | sed -E 's/.*rdp_kit_server-([^-]+)-.*/\1/')
+          uv run --isolated --no-project --find-links dist --with "rdp-kit-server==$version" python -c "
+          from rdp_kit_server import bundle
+          s = bundle.bundled()
+          assert s, 'this wheel has no server'
+          print(s)
+          "
+          set +e
+          uv run --isolated --no-project --find-links dist --with "rdp-kit-server==$version" rdp-kit-server doctor
+          [ $? = 2 ]  # not installed
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [tested, build, smoke]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # After PyPI, so a release page never shows a version pip cannot get.
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: notes
+      - uses: actions/download-artifact@v6
+        with:
+          name: dist
+          path: dist/
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "rdp-kit-server $GITHUB_REF_NAME"
+               --notes-file notes.md dist/*
