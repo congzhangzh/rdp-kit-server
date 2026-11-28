@@ -3,6 +3,15 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261128.2
+
+- Carries the FreeRDP shadow server 20261128.7 from rdp-release-kit 20261128.6: the fixes for a client that
+  disconnects early, on every platform.
+- The kit's server files are now named by the kit release (freerdp-host-<kit release>-...); server.lock takes
+  either form.
+- Already installed? Run `uvx rdp-kit-server install` again: it updates the server in place and keeps the
+  record. `uvx rdp-kit-server doctor` says when a newer server comes with rdp-kit-server.
+
 ## 20261128.1
 
 The first release: share this computer's desktop over RDP in one command, on Windows, Linux and macOS.
