@@ -39,15 +39,19 @@ then open `127.0.0.1:13388` in a client, for example `uvx rdp-kit-client`.
 uvx rdp-kit-server uninstall
 ```
 
-It removes exactly what install added (it kept a record), nothing else. Add `--end-sessions` to also end sessions
-that are still running.
+It removes exactly what install added (it kept a record), nothing else.
+
+- **Linux, session manager:** headless GNOME sessions it started keep running (they may hold someone's work), and
+  uninstall says so; add `--end-sessions` to end them too.
+- **macOS:** one line stays in launchd's own list, saying the FreeRDP Shadow service was allowed; it starts nothing
+  (macOS has no command to remove it).
 
 ## Notes
 
 - **Linux:** install picks the mode itself: on GNOME the session manager (sessions also before anyone logs in);
   on another desktop, your own desktop. `--mode sesman|user-unit|headless` chooses it yourself.
 - **macOS:** allow FreeRDP Shadow in System Settings > Privacy & Security > Screen & System Audio Recording and
-  Accessibility; `doctor` says when it is still missing. This build is not signed yet, so each update asks again.
+  Accessibility; `doctor` says when it is still missing. This build is not signed with a Developer ID yet, so each update asks again.
 - **Camera:** clients can share their camera into this desktop: Windows 11 and Windows Server 2025, and Linux with
   v4l2loopback. On macOS it needs the signed build (coming).
 - **Another port:** `--port <n>`.
@@ -94,12 +98,15 @@ ssh -L 13388:127.0.0.1:3388 <用户>@<这台电脑>
 uvx rdp-kit-server uninstall
 ```
 
-它只移除安装时添加的内容（安装时留有记录），不动其他东西。加上 `--end-sessions` 可同时结束仍在运行的会话。
+它只移除安装时添加的内容（安装时留有记录），不动其他东西。
+
+- **Linux，会话管理器：** 它启动的无头 GNOME 会话会继续运行（里面可能有别人的工作），卸载时会提示；加上 `--end-sessions` 可一并结束。
+- **macOS：** launchd 自己的列表里会留下一行，记录 FreeRDP Shadow 服务曾被允许；它不会启动任何东西（macOS 没有删除它的命令）。
 
 ## 说明
 
 - **Linux：** 安装时自动选择模式：GNOME 上用会话管理器（登录前也能连接）；其他桌面用你自己的桌面。用 `--mode sesman|user-unit|headless` 可自行指定。
-- **macOS：** 在"系统设置 > 隐私与安全性 > 录屏与系统录音"和"辅助功能"中允许 FreeRDP Shadow；尚未允许时 `doctor` 会提示。此版本尚未签名，所以每次更新都会再次询问。
+- **macOS：** 在"系统设置 > 隐私与安全性 > 录屏与系统录音"和"辅助功能"中允许 FreeRDP Shadow；尚未允许时 `doctor` 会提示。此版本尚未使用 Developer ID 签名，所以每次更新都会再次询问。
 - **摄像头：** 客户端可以把摄像头共享到这个桌面：Windows 11 和 Windows Server 2025，以及装有 v4l2loopback 的 Linux。macOS 需要签名版本（即将推出）。
 - **其他端口：** `--port <n>`。
 
@@ -145,12 +152,15 @@ ssh -L 13388:127.0.0.1:3388 <ユーザー>@<このコンピューター>
 uvx rdp-kit-server uninstall
 ```
 
-インストール時に追加したもの（記録してあります）だけを削除し、それ以外には触れません。`--end-sessions` を付けると、実行中のセッションも終了します。
+インストール時に追加したもの（記録してあります）だけを削除し、それ以外には触れません。
+
+- **Linux、セッションマネージャー：** 起動したヘッドレス GNOME セッションは動き続けます（誰かの作業が残っているかもしれません）。アンインストール時にそう表示します。`--end-sessions` を付けると、それらも終了します。
+- **macOS：** launchd 自身の一覧に、FreeRDP Shadow サービスが許可されたという一行が残ります。何も起動しません（macOS にはそれを消すコマンドがありません）。
 
 ## 注意
 
 - **Linux：** モードは自動で選びます。GNOME ではセッションマネージャー（ログイン前でも接続可能）、ほかのデスクトップでは自分のデスクトップ。`--mode sesman|user-unit|headless` で自分で選べます。
-- **macOS：** システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音、およびアクセシビリティで FreeRDP Shadow を許可してください。未許可なら `doctor` が知らせます。このビルドはまだ署名されていないため、更新のたびに再度確認されます。
+- **macOS：** システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音、およびアクセシビリティで FreeRDP Shadow を許可してください。未許可なら `doctor` が知らせます。このビルドはまだ Developer ID で署名されていないため、更新のたびに再度確認されます。
 - **カメラ：** クライアントのカメラをこのデスクトップで使えます：Windows 11 と Windows Server 2025、v4l2loopback を入れた Linux。macOS は署名版が必要です（予定）。
 - **別のポート：** `--port <n>`。
 
@@ -198,8 +208,12 @@ puis ouvrez `127.0.0.1:13388` dans un client, par exemple `uvx rdp-kit-client`.
 uvx rdp-kit-server uninstall
 ```
 
-Il retire exactement ce que l’installation a ajouté (il en garde la liste), rien d’autre. Ajoutez `--end-sessions`
-pour fermer aussi les sessions encore ouvertes.
+Il retire exactement ce que l’installation a ajouté (il en garde la liste), rien d’autre.
+
+- **Linux, gestionnaire de sessions :** les sessions GNOME sans écran qu’il a lancées continuent (elles peuvent
+  contenir le travail de quelqu’un), et la désinstallation le signale ; ajoutez `--end-sessions` pour les fermer aussi.
+- **macOS :** une ligne reste dans la liste de launchd, indiquant que le service FreeRDP Shadow a été autorisé ; elle
+  ne lance rien (macOS n’a pas de commande pour la retirer).
 
 ## Remarques
 
@@ -207,8 +221,8 @@ pour fermer aussi les sessions encore ouvertes.
   avant toute connexion) ; sur un autre bureau, votre propre bureau. `--mode sesman|user-unit|headless` le choisit à
   votre place.
 - **macOS :** autorisez FreeRDP Shadow dans Réglages Système > Confidentialité et sécurité > Enregistrement de l’écran
-  et de l’audio système, et Accessibilité ; `doctor` signale ce qui manque. Cette version n’est pas encore signée,
-  donc chaque mise à jour redemande l’autorisation.
+  et de l’audio système, et Accessibilité ; `doctor` signale ce qui manque. Cette version n’est pas encore signée
+  avec un Developer ID, donc chaque mise à jour redemande l’autorisation.
 - **Caméra :** les clients peuvent partager leur caméra dans ce bureau : Windows 11 et Windows Server 2025, et Linux
   avec v4l2loopback. Sous macOS, il faut la version signée (à venir).
 - **Un autre port :** `--port <n>`.
