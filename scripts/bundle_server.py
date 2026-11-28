@@ -12,7 +12,7 @@ the build. Each archive goes in whole, its file modes kept (the programs stay
 executable, the macOS app keeps the bytes its signature covers), under
 rdp_kit_server/server/. The plain wheel is repacked rather than built again, so
 `uv build` stays pure and a source checkout never holds a binary. The shape is
-freerdp-tk's scripts/bundle_client.py. Standard library only.
+rdp-kit-client's scripts/bundle_client.py. Standard library only.
 """
 
 import argparse

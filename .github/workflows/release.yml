@@ -1,6 +1,6 @@
 # Runs only for a release tag, yyyymmdd.index (20261201.1): builds the wheels and publishes them
 # to PyPI through trusted publishing (no API token; the pending publisher on PyPI names this
-# file, release.yml, and the environment pypi). The shape is freerdp-tk's release.yml: publish
+# file, release.yml, and the environment pypi). The shape is rdp-kit-client's release.yml: publish
 # waits for test.yml's run on the tag's commit on main and needs it green (what publishes is
 # what was seen green, with every platform's install -> uninstall), and a tag whose release
 # notes (src/rdp_kit_server/RELEASE_NOTES.md) have no section of its own does not publish;
