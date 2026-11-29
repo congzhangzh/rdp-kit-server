@@ -15,9 +15,11 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
         procps psmisc iproute2 xz-utils ca-certificates sudo passwd \
         python3 python3-venv \
     && rm -rf /var/lib/apt/lists/*
-# what a container has no use for, and what would fail in one
+# what a container has no use for, and what would fail in one: upower (pulled in by
+# gnome-shell; no battery here) aborts in a rootless container and systemd restarts it every
+# 25 s until the test ends, each abort a crash record on the host (17 on 2026-11-28)
 RUN systemctl mask systemd-udev-trigger.service systemd-networkd.service \
-        systemd-resolved.service systemd-firstboot.service > /dev/null 2>&1; \
+        systemd-resolved.service systemd-firstboot.service upower.service > /dev/null 2>&1; \
     useradd -m -u 1000 -s /bin/bash tester && \
     echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester && chmod 440 /etc/sudoers.d/tester
 CMD ["/usr/lib/systemd/systemd"]
