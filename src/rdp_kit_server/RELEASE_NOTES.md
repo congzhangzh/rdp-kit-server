@@ -3,6 +3,16 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261129.2
+
+- Carries the FreeRDP shadow server 20261129.2 from rdp-release-kit 20261129.6, its first Mac server signed
+  with our Developer ID and notarized by Apple. A login the server refuses now tells the client what to check.
+- macOS: the server's id moves from org.freerdp.shadow to io.github.congzhangzh.freerdp-shadow, with the
+  signature. `uvx rdp-kit-server install` moves an older install over: it stops and removes the old daemon and
+  agent, keeps their port, and installs the new ones. After this update, remove the old FreeRDP Shadow entry
+  once in Privacy & Security and allow the new one, for Screen Recording and Accessibility; later updates
+  should keep them. `uvx rdp-kit-server doctor` names an install still on the old id.
+
 ## 20261129.1
 
 - The connect hint and the README name the kit's client by its new name, `uvx rdp-kit-client` (it was freerdp-tk).
