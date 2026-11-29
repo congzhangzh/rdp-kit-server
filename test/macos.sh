@@ -152,8 +152,8 @@ else
     "$TOOL" doctor --json > "$OUT/doctor-old.json" 2> /dev/null
     "$TOOL" doctor > "$OUT/doctor-old.txt" 2>&1
     check "move: this doctor names the older install" \
-        "$(ok '[ "$(status running)" = fix ] && grep -q "an older install ($LEGACY)" "$OUT/doctor-old.json"')" \
-        "$(grep -m1 'older install' "$OUT/doctor-old.txt")"
+        "$(ok '[ "$(status running "$OUT/doctor-old.json")" = fix ] && grep -q "an older install ($LEGACY)" "$OUT/doctor-old.json"')" \
+        "running $(status running "$OUT/doctor-old.json"): $(grep -m1 'older install' "$OUT/doctor-old.txt")"
     "$TOOL" install > "$OUT/move-install.log" 2>&1
     code=$?
     cat "$OUT/move-install.log"
