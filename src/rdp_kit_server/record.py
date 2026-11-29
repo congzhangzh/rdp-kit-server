@@ -115,12 +115,18 @@ def state_items(base: Path, state: Path) -> list[tuple[str, str]]:
     return [*items, ("state", str(state))]
 
 
-def remove_state(kind: str, path: Path) -> bool:
-    """Undo an "emptydir" or "state" item; True when the folder is gone."""
-    import shutil
+# what the server makes in its folder on its first start: its TLS certificate (FreeRDP's
+# shadow_server.c, CertificateFile and PrivateKeyFile). Anything else there is not ours:
+# shadow.conf is its administrator's own settings (the USB switch, the camera, PipeWire).
+SERVER_MADE = ("shadow.crt", "shadow.key")
 
-    if kind == "state" and path.exists():
-        shutil.rmtree(path)
+
+def remove_state(kind: str, path: Path) -> bool:
+    """Undo an "emptydir" or "state" item; True when the folder is gone. A "state" folder
+    loses only the server's certificate; it goes only when nothing else is left in it."""
+    if kind == "state":
+        for name in SERVER_MADE:
+            (path / name).unlink(missing_ok=True)
     try:
         path.rmdir()
     except FileNotFoundError:
@@ -128,3 +134,13 @@ def remove_state(kind: str, path: Path) -> bool:
     except OSError:
         return False
     return True
+
+
+def undo_state(kind: str, path: Path) -> str | None:
+    """remove_state, and the line to say about it (None: nothing to say)."""
+    if remove_state(kind, path):
+        return f"== removed {path} (the server's own certificate)" if kind == "state" else None
+    if kind != "state":
+        return None
+    left = ", ".join(sorted(p.name for p in path.iterdir()))
+    return f"   kept {path}: {left} (yours; the server's certificate removed)"

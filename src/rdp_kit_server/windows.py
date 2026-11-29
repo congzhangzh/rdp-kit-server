@@ -142,8 +142,9 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
         import shutil
         shutil.rmtree(item["path"], ignore_errors=True)
     elif kind in ("emptydir", "state"):
-        if rec.remove_state(kind, Path(item["path"])) and kind == "state":
-            say(f"== removed {item['path']} (the server's own certificate)")
+        said = rec.undo_state(kind, Path(item["path"]))
+        if said:
+            say(said)
     else:
         say(f"   (unknown item {kind}: left alone)")
 

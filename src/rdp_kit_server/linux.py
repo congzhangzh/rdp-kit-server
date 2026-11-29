@@ -210,8 +210,9 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
         if remove_tree(Path(item["path"])):
             say(f"== removed {item['path']}")
     elif kind in ("emptydir", "state"):
-        if rec.remove_state(kind, Path(item["path"])) and kind == "state":
-            say(f"== removed {item['path']} (the server's own certificate)")
+        said = rec.undo_state(kind, Path(item["path"]))
+        if said:
+            say(said)
     elif kind == "member":
         run(["gpasswd", "-d", item["user"], item["group"]], check=False)
         say(f"== {item['user']} is out of {item['group']} again")

@@ -88,8 +88,9 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
 
 def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
     if item["kind"] in ("emptydir", "state"):
-        if rec.remove_state(item["kind"], Path(item["path"])) and item["kind"] == "state":
-            say(f"== removed {item['path']} (the server's own certificate)")
+        said = rec.undo_state(item["kind"], Path(item["path"]))
+        if said:
+            say(said)
         return
     if item["kind"] != "daemon":
         say(f"   (unknown item {item['kind']}: left alone)")

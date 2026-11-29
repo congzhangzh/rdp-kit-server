@@ -124,11 +124,23 @@ code=$?
 check "install again (an update): exit 0, still listening, one record" \
     '[ $code = 0 ] && [ "$(listeners)" = "0100007F:0D3C" ] && grep -q updating "$OUT/install-again.log"' "exit $code"
 
+# the administrator's own settings beside the server's certificate (the USB switch lives there):
+# uninstall takes the certificate and keeps them
+SHADOW_DIR=/home/tester/.config/freerdp/shadow
+had_cert=$(ls "$SHADOW_DIR"/shadow.crt "$SHADOW_DIR"/shadow.key 2> /dev/null | wc -l)
+as "mkdir -p $SHADOW_DIR && printf 'FREERDP_SHADOW_USB=off\n' > $SHADOW_DIR/shadow.conf"
+
 # uninstall: everything it put here, the headless session too
 as "$TOOL uninstall --end-sessions" > "$OUT/uninstall.log" 2>&1
 code=$?
 cat "$OUT/uninstall.log"
 check "uninstall: exit 0" '[ $code = 0 ]' "exit $code"
+check "uninstall keeps the administrator's shadow.conf and removes the server's certificate" \
+    '[ "$had_cert" = 2 ] && [ "$(cat $SHADOW_DIR/shadow.conf 2> /dev/null)" = FREERDP_SHADOW_USB=off ] &&
+     [ ! -e $SHADOW_DIR/shadow.crt ] && [ ! -e $SHADOW_DIR/shadow.key ] && grep -q "kept $SHADOW_DIR: shadow.conf" "$OUT/uninstall.log"' \
+    "certificate files before: $had_cert; left: $(ls -A $SHADOW_DIR 2> /dev/null | tr '\n' ' ')"
+# then its administrator removes it by hand, so the snapshot below sees everything else
+as "rm -f $SHADOW_DIR/shadow.conf && rmdir --ignore-fail-on-non-empty $SHADOW_DIR /home/tester/.config/freerdp"
 sleep 3
 as "$TOOL doctor --json" > "$OUT/doctor-after.json" 2> /dev/null
 code=$?

@@ -113,6 +113,34 @@ def test_state_items_and_their_removal(tmp_path):
     assert (home / ".config" / "other").exists()
 
 
+def test_uninstall_keeps_the_administrators_shadow_conf(tmp_path):
+    """The server makes only its certificate in its folder; shadow.conf (the USB switch, the
+    camera) is its administrator's: uninstall removes the certificate and keeps the rest."""
+    from rdp_kit_server import record as rec
+
+    home = tmp_path / "home"
+    home.mkdir()
+    state = home / ".config" / "freerdp" / "shadow"
+    items = rec.state_items(home, state)
+    state.mkdir(parents=True)  # the server's first start
+    for name in ("shadow.crt", "shadow.key"):
+        (state / name).write_text("x", encoding="utf-8")
+    (state / "shadow.conf").write_text("FREERDP_SHADOW_USB=on\n", encoding="utf-8")  # the admin's
+    said = [rec.undo_state(kind, Path(path)) for kind, path in reversed(items)]
+    assert (state / "shadow.conf").read_text(encoding="utf-8") == "FREERDP_SHADOW_USB=on\n"
+    assert not (state / "shadow.crt").exists() and not (state / "shadow.key").exists()
+    assert said[0] == f"   kept {state}: shadow.conf (yours; the server's certificate removed)"
+    assert said[1:] == [None, None]  # ~/.config/freerdp and ~/.config stay, not empty
+
+    # without it, the folder and the parents it made go, as before
+    for name in ("shadow.crt", "shadow.key"):
+        (state / name).write_text("x", encoding="utf-8")
+    (state / "shadow.conf").unlink()
+    said = [rec.undo_state(kind, Path(path)) for kind, path in reversed(items)]
+    assert said == [f"== removed {state} (the server's own certificate)", None, None]
+    assert not (home / ".config").exists()
+
+
 def test_the_readme_names_the_same_client_as_the_hint():
     """B4b: the client is rdp-kit-client (once freerdp-tk); the hint and the README name it
     together, and the old name is gone from both."""
