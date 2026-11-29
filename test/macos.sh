@@ -5,8 +5,12 @@
 #
 # The wheel into a venv, as uvx would take it; then install (through sudo, as a user runs it)
 # -> doctor -> a login and a session of the kit's own client -> install again (the update) ->
-# uninstall -> doctor says "not installed" -> nothing left behind: the app, the plists, the
-# logs, what launchd has loaded, listening ports, processes.
+# uninstall -> doctor says "not installed". Then the update from an install of the old id
+# (org.freerdp.shadow): rdp-kit-server $OLD_VERSION from PyPI installs, this wheel's doctor
+# names it, this wheel's install moves it to the new id (only the new daemon and agent are
+# left), uninstall. Last, nothing left behind: the app, the plists, the logs, what launchd has
+# loaded, listening ports, processes. The move is tested only once the bundled server has the
+# new id (the kit's B5a): before that it is INFO.
 # What the runner allows (the kit's test/mac-daemon.sh): Screen Recording is granted to
 # /bin/bash, not to a program launchd starts, so the picture of the launchd agent is INFO
 # here; the runner account's password cannot be set, so the login is a second local account
@@ -19,6 +23,8 @@ OUT=$(cd "$OUT" && pwd)
 CLIENT="$CLIENTDIR/bin/sdl-freerdp"
 APP=/Applications/FreeRDP-Shadow.app
 ME=$(id -u)
+LEGACY=org.freerdp.shadow
+OLD_VERSION=${OLD_VERSION:-20261129.1}  # the last rdp-kit-server with the old id
 export PYTHONUTF8=1
 fails=0
 check() {  # check <name> <0|1> [detail]
@@ -29,9 +35,9 @@ ok() { if eval "$1"; then echo 1; else echo 0; fi; }
 listening() { nc -z 127.0.0.1 "$1" 2> /dev/null; }
 snapshot() {
     {
-        for p in "$APP" /Library/LaunchDaemons/org.freerdp.shadow.daemon.plist \
-            /Library/LaunchAgents/org.freerdp.shadow.agent.plist /var/log/freerdp-shadow \
-            "/Library/Application Support/rdp-kit-server"; do
+        for p in "$APP" /Library/LaunchDaemons/$LEGACY.daemon.plist /Library/LaunchAgents/$LEGACY.agent.plist \
+            "/Library/LaunchDaemons/$ID.daemon.plist" "/Library/LaunchAgents/$ID.agent.plist" \
+            /var/log/freerdp-shadow "/Library/Application Support/rdp-kit-server"; do
             [ -e "$p" ] && echo "path $p"
         done
         sudo find /var/root/.config /var/root/Library/Application\ Support "/Library/Application Support" \
@@ -39,10 +45,10 @@ snapshot() {
             -maxdepth 3 -iname '*freerdp*' 2> /dev/null | sed 's/^/path /'
         # what launchd has loaded; its "enabled"/"disabled" override lines ("label" => enabled)
         # are launchd's own database, kept apart below (launchctl has no way to drop one)
-        sudo launchctl print system 2> /dev/null | grep 'org\.freerdp' | grep -v '=>' |
-            grep -o 'org\.freerdp[A-Za-z.]*' | sed 's/^/system /'
-        launchctl print "gui/$ME" 2> /dev/null | grep 'org\.freerdp' | grep -v '=>' |
-            grep -o 'org\.freerdp[A-Za-z.]*' | sed 's/^/gui /'
+        sudo launchctl print system 2> /dev/null | grep -E "$LABELS" | grep -v '=>' |
+            grep -oE "($LABELS)[A-Za-z.-]*" | sed 's/^/system /'
+        launchctl print "gui/$ME" 2> /dev/null | grep -E "$LABELS" | grep -v '=>' |
+            grep -oE "($LABELS)[A-Za-z.-]*" | sed 's/^/gui /'
         lsof -nP -iTCP:3388 -sTCP:LISTEN 2> /dev/null | awk 'NR > 1 {print "listen " $9}'
         pgrep -fl 'FreeRDP-Shadow|freerdp-shadow' 2> /dev/null | awk '{print "process " $2}'
         dscl . -list /Users | grep -v '^_' | sed 's/^/user /'
@@ -56,6 +62,11 @@ TOOL=$OUT/venv/bin/rdp-kit-server
 check "the wheel installs, with the server inside" \
     "$(ok '[ -x "$(echo "$OUT"/venv/lib/python3*/site-packages/rdp_kit_server/server/FreeRDP-Shadow.app/Contents/MacOS/freerdp-shadow-cli)" ]')" \
     "$(tail -1 "$OUT/pip.log")"
+# the bundled server's id: the labels are <id>.daemon and <id>.agent
+ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" \
+    "$(echo "$OUT"/venv/lib/python3*/site-packages/rdp_kit_server/server/FreeRDP-Shadow.app/Contents/Info.plist)")
+echo "the bundled server's id: $ID"
+LABELS="org\\.freerdp|$(echo "$ID" | sed 's/\./\\./g')"
 
 # a second local account for the login (the runner's own has a password no one knows)
 PW="kit-$(openssl rand -hex 8)"
@@ -74,7 +85,7 @@ code=$?
 cat "$OUT/install.log"
 check "install: exit 0, and it said why it needs sudo" \
     "$(ok '[ $code = 0 ] && grep -q "needs administrator rights once" "$OUT/install.log"')" "exit $code"
-check "install: the daemon is loaded" "$(ok 'sudo launchctl print system/org.freerdp.shadow.daemon > /dev/null 2>&1')"
+check "install: the daemon is loaded" "$(ok 'sudo launchctl print system/$ID.daemon > /dev/null 2>&1')"
 check "install: the app is root's and verifies" \
     "$(ok '[ "$(stat -f %Su "$APP/Contents/MacOS/freerdp-shadow-cli")" = root ] && codesign --verify --strict "$APP"')"
 for _ in $(seq 30); do listening 3388 && break; sleep 1; done
@@ -88,7 +99,10 @@ fi
 "$TOOL" doctor > "$OUT/doctor.txt" 2>&1
 "$TOOL" doctor --json > "$OUT/doctor.json" 2> /dev/null
 cat "$OUT/doctor.txt"
-status() { python3 -c "import json; d=json.load(open('$OUT/doctor.json', encoding='utf-8')); print(*[c['status'] for c in d['checks'] if c['id']=='$1'])"; }
+status() {  # status <check id> [doctor --json file]
+    python3 -c "import json, sys; d = json.load(open(sys.argv[2], encoding='utf-8')); print(*[c['status'] for c in d['checks'] if c['id'] == sys.argv[1]])" \
+        "$1" "${2:-$OUT/doctor.json}"
+}
 check "doctor: installed, running, version ok" \
     "$(ok '[ "$(status installed)" = ok ] && [ "$(status running)" = ok ] && [ "$(status version)" = ok ]')" \
     "$(status installed) $(status running) $(status version)"
@@ -124,9 +138,45 @@ sleep 5
 code=$?
 check "doctor after uninstall: not installed (exit 2)" \
     "$(ok '[ $code = 2 ] && grep -q "\"installed\": false" "$OUT/doctor-after.json"')" "exit $code"
+
+# the update from an install of the old id, by rdp-kit-server $OLD_VERSION from PyPI
+if [ "$ID" = "$LEGACY" ]; then
+    info "the bundled server still has the old id $LEGACY: the move is not tested (it comes with the kit's B5a)"
+else
+    uv venv "$OUT/venv-old" > "$OUT/pip-old.log" 2>&1
+    uv pip install --python "$OUT/venv-old" "rdp-kit-server==$OLD_VERSION" >> "$OUT/pip-old.log" 2>&1
+    "$OUT/venv-old/bin/rdp-kit-server" install > "$OUT/old-install.log" 2>&1
+    code=$?
+    check "move: rdp-kit-server $OLD_VERSION (PyPI) installs the old id" \
+        "$(ok '[ $code = 0 ] && sudo launchctl print system/$LEGACY.daemon > /dev/null 2>&1')" "exit $code"
+    "$TOOL" doctor --json > "$OUT/doctor-old.json" 2> /dev/null
+    "$TOOL" doctor > "$OUT/doctor-old.txt" 2>&1
+    check "move: this doctor names the older install" \
+        "$(ok '[ "$(status running)" = fix ] && grep -q "an older install ($LEGACY)" "$OUT/doctor-old.json"')" \
+        "$(grep -m1 'older install' "$OUT/doctor-old.txt")"
+    "$TOOL" install > "$OUT/move-install.log" 2>&1
+    code=$?
+    cat "$OUT/move-install.log"
+    check "move: this install updates it (exit 0)" "$(ok '[ $code = 0 ] && grep -q updating "$OUT/move-install.log"')" "exit $code"
+    check "move: the new daemon $ID.daemon is loaded" "$(ok 'sudo launchctl print system/$ID.daemon > /dev/null 2>&1')"
+    check "move: no old daemon or agent loaded, their plists gone" \
+        "$(ok '! sudo launchctl print system/$LEGACY.daemon > /dev/null 2>&1 &&
+               ! launchctl print gui/$ME/$LEGACY.agent > /dev/null 2>&1 &&
+               [ ! -e /Library/LaunchDaemons/$LEGACY.daemon.plist ] && [ ! -e /Library/LaunchAgents/$LEGACY.agent.plist ]')"
+    for _ in $(seq 30); do listening 3388 && break; sleep 1; done
+    "$TOOL" doctor --json > "$OUT/doctor-moved.json" 2> /dev/null
+    check "move: doctor says running and the version ok" \
+        "$(ok '[ "$(status running "$OUT/doctor-moved.json")" = ok ] && [ "$(status version "$OUT/doctor-moved.json")" = ok ]')" \
+        "$(status running "$OUT/doctor-moved.json") $(status version "$OUT/doctor-moved.json")"
+    "$TOOL" uninstall > "$OUT/move-uninstall.log" 2>&1
+    code=$?
+    check "move: uninstall (exit 0)" "$(ok '[ $code = 0 ]')" "exit $code"
+    sleep 5
+fi
+
 snapshot > "$OUT/after.txt"
 overrides() {
-    { sudo launchctl print system; launchctl print "gui/$ME"; } 2> /dev/null | grep 'org\.freerdp' | grep '=>'
+    { sudo launchctl print system; launchctl print "gui/$ME"; } 2> /dev/null | grep -E "$LABELS" | grep '=>'
 }
 overrides > "$OUT/launchd-overrides.txt"
 [ -s "$OUT/launchd-overrides.txt" ] &&

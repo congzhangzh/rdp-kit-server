@@ -2,8 +2,11 @@
 
 A root LaunchDaemon (the server) and a LaunchAgent in every session and at the login
 window (the capture and the input); the app goes to /Applications/FreeRDP-Shadow.app.
-The app is signed ad hoc until the kit's R4: after each update macOS asks for the
-Screen Recording and Accessibility grants again.
+The app is signed with a Developer ID; an update from an older, ad hoc signed install asks
+once more for the grants (the name changed with the signature). The ids moved with that
+signature, org.freerdp.shadow -> io.github.congzhangzh.freerdp-shadow: the kit's
+install-daemon.sh moves an older install (its daemon and agent) to the new names, and its
+uninstall-daemon.sh removes both; here the precheck and doctor know both.
 """
 
 from __future__ import annotations
@@ -16,16 +19,23 @@ from rdp_kit_server.checks import FIX, INFO, OFF, OK, Check
 from rdp_kit_server.util import Stop, listens, run, say
 
 APP = Path("/Applications/FreeRDP-Shadow.app")
-DAEMON = "org.freerdp.shadow.daemon"
-AGENT = "org.freerdp.shadow.agent"
+ID = "io.github.congzhangzh.freerdp-shadow"
+DAEMON = f"{ID}.daemon"
+AGENT = f"{ID}.agent"
 DAEMON_PLIST = Path(f"/Library/LaunchDaemons/{DAEMON}.plist")
 AGENT_PLIST = Path(f"/Library/LaunchAgents/{AGENT}.plist")
+# the ids before the move (kit releases until 2026-11-29; rdp-kit-server 20261129.1 installed them)
+LEGACY = "org.freerdp.shadow"
+LEGACY_DAEMON = f"{LEGACY}.daemon"
+LEGACY_DAEMON_PLIST = Path(f"/Library/LaunchDaemons/{LEGACY_DAEMON}.plist")
+LEGACY_AGENT_PLIST = Path(f"/Library/LaunchAgents/{LEGACY}.agent.plist")
 LOGS = Path("/var/log/freerdp-shadow")
 SITE_REMOVE = "sudo bash /Applications/FreeRDP-Shadow.app/Contents/Resources/uninstall-daemon.sh --app"
 GRANTS = ("System Settings > Privacy & Security > Screen & System Audio Recording and Accessibility: "
           "allow FreeRDP Shadow (+, then Command-Shift-G: "
           f"{APP}/Contents/MacOS/freerdp-shadow-agent), then: "
-          f"launchctl kickstart -k gui/$(id -u)/{AGENT}")
+          f"launchctl kickstart -k gui/$(id -u)/{AGENT} "
+          "(if an old FreeRDP Shadow entry is listed, remove it with − first)")
 
 
 def record_dir(mode: str) -> Path:
@@ -45,7 +55,7 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
     folder = record_dir(mode)
     old = rec.load(folder)
     if not old:
-        for there in (APP, DAEMON_PLIST, AGENT_PLIST):
+        for there in (APP, DAEMON_PLIST, AGENT_PLIST, LEGACY_DAEMON_PLIST, LEGACY_AGENT_PLIST):
             if there.exists():
                 raise Stop(f"{there} is there, but rdp-kit-server did not install it (an install by "
                            f"hand from the site?). Remove that one first: {SITE_REMOVE}")
@@ -104,8 +114,11 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     # launchctl print of the system domain may want root; the daemon's root process does not
     root_server = run(["pgrep", "-U", "0", "-f", f"^{APP}/Contents/MacOS/freerdp-shadow-cli"],
                       check=False, quiet=True).returncode == 0
-    if _loaded(f"system/{DAEMON}") or root_server:
+    if _loaded(f"system/{DAEMON}") or (root_server and not LEGACY_DAEMON_PLIST.exists()):
         checks.append(Check("running", OK, f"the LaunchDaemon {DAEMON} is loaded"))
+    elif _loaded(f"system/{LEGACY_DAEMON}") or LEGACY_DAEMON_PLIST.exists():
+        checks.append(Check("running", FIX, f"an older install ({LEGACY}): run `uvx rdp-kit-server "
+                            "install` to move it to the signed server"))
     else:
         checks.append(Check("running", FIX, f"the LaunchDaemon {DAEMON} is not loaded",
                             "rdp-kit-server install (it loads it again); its log: /var/log/freerdp-shadow/daemon.log"))
@@ -126,9 +139,9 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     else:
         checks.append(Check("grants", FIX, "the server isn't listening: most likely Screen Recording or "
                             "Accessibility isn't allowed yet", GRANTS))
-    checks.append(Check("update", INFO, "this build is signed ad hoc, so each update asks again for Screen "
-                        "Recording and Accessibility (remove the old entry, allow the new one); "
-                        "the signed build ends this"))
+    checks.append(Check("update", INFO, "signed with a Developer ID: later updates should keep Screen "
+                        "Recording and Accessibility; after an update from an older, ad hoc signed "
+                        "version, remove the old FreeRDP Shadow entry once and allow the new one"))
     checks.append(_encoder())
     checks.append(_ssh())
     return checks
