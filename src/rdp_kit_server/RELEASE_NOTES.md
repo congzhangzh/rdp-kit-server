@@ -5,8 +5,9 @@ only a tag that has one, and that section becomes the GitHub release.
 
 ## 20261129.2
 
-- Carries the FreeRDP shadow server 20261129.2 from rdp-release-kit 20261129.6, its first Mac server signed
-  with our Developer ID and notarized by Apple. A login the server refuses now tells the client what to check.
+- Carries the FreeRDP shadow server 20261129.2 from rdp-release-kit 20261129.6, the kit's first Mac server
+  signed with our Developer ID and notarized by Apple. A login the server refuses no longer ends in a bare
+  transport error: the server sends the reason before it closes, and our client names what to check.
 - macOS: the server's id moves from org.freerdp.shadow to io.github.congzhangzh.freerdp-shadow, with the
   signature. `uvx rdp-kit-server install` moves an older install over: it stops and removes the old daemon and
   agent, keeps their port, and installs the new ones. After this update, remove the old FreeRDP Shadow entry
