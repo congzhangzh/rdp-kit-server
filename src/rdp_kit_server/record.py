@@ -39,6 +39,10 @@ class Record:
     port: int
     server_version: str
     kit_release: str
+    # where it listens (listen.py): bind and port, or a Unix socket (then those are unused);
+    # a record from before 20261129.4 has neither: 127.0.0.1
+    bind: str = "127.0.0.1"
+    socket: str = ""
     tool_version: str = __version__
     installed: str = field(default_factory=lambda: time.strftime("%Y-%m-%d %H:%M:%S %z"))
     # what was put where, in order; uninstall undoes them last first

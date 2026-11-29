@@ -4,7 +4,9 @@
   the server in /opt/freerdp-host; every user reaches their own GNOME session.
 - user-unit (--user-unit, no root): the shadow server in your own desktop session,
   the server in ~/.local/opt/freerdp-host. Works with X11 desktops too (Xfce, MATE).
-Both listen on 127.0.0.1:3388 (one or the other).
+Both listen on 127.0.0.1:3388 by default (one or the other): --bind/--port choose another
+address and port; the session manager can listen on a Unix socket instead (--socket, who may
+connect: root and the group freerdp-sesman).
 """
 
 from __future__ import annotations
@@ -14,8 +16,10 @@ import os
 import pwd
 import re
 import shutil
+import stat
 from pathlib import Path
 
+from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server, manifest_version
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, Check
@@ -58,9 +62,57 @@ def why_admin(mode: str, port: int, headless_user: str | None) -> list[str]:
         why.append(f"let {headless_user} have a headless GNOME session (the group {HEADLESS})")
     return why + ["keep a record of what it added (so uninstall removes exactly that)"]
 
-def with_port(text: str, port: int) -> str:
-    text = re.sub(r"--port \d+", f"--port {port}", text)
-    return re.sub(r"/port:\d+", f"/port:{port}", text)
+SESMAN_LISTEN = re.compile(r"--bind \S+ --port \d+")
+CLI_LISTEN = re.compile(r"/bind-address:\S+ /port:\d+")
+
+
+def with_listen(text: str, listen: lis.Listen) -> str:
+    """The kit's unit with the listener install was asked for: the session manager's
+    --bind/--port (or --socket and its group), the user unit's /bind-address and /port."""
+    sesman = "freerdp-shadow-sesman" in text
+    pattern = SESMAN_LISTEN if sesman else CLI_LISTEN
+    if len(pattern.findall(text)) != 1:
+        raise Stop("the kit's unit does not say where it listens the way rdp-kit-server knows "
+                   f"({pattern.pattern}): this rdp-kit-server does not fit its server")
+    if listen.socket:
+        if not sesman:
+            raise Stop("--socket is for the session manager")
+        new = f"--socket {listen.socket} --socket-group {lis.SOCKET_GROUP}"
+        text = pattern.sub(new, text)
+        if os.path.dirname(listen.socket) == str(SESMAN_RUN) and not re.search(
+                r"^RuntimeDirectory=", text, re.M):
+            # systemd makes /run/freerdp-sesman (0755: users pass through it to the socket)
+            # and removes it, the socket with it, when the unit stops; the session manager
+            # does not make the folder
+            text = text.replace("[Service]\n", "[Service]\nRuntimeDirectory=freerdp-sesman\n", 1)
+        return text
+    new = (f"--bind {listen.bind} --port {listen.port}" if sesman
+           else f"/bind-address:{listen.bind} /port:{listen.port}")
+    return pattern.sub(new, text)
+
+
+def sesman_has_socket(server: Path) -> bool:
+    """The session manager the bundle carries knows --socket (its --help goes to stderr)."""
+    out = run([str(server / "bin" / "freerdp-shadow-sesman"), "--help"], check=False, quiet=True,
+              timeout=20)
+    return "--socket " in out.stdout + out.stderr
+
+
+def busy(listen: lis.Listen) -> str | None:
+    """Why that listener cannot be had now (something else has it), or None."""
+    if listen.socket:
+        state = lis.probe_socket(listen.socket)
+        if state == lis.ANSWERS:
+            return f"something already listens on {listen.socket}"
+        if state == lis.NOT_A_SOCKET:
+            return f"{listen.socket} is there and is not a socket (never replaced)"
+        folder = os.path.dirname(listen.socket)
+        if folder != str(SESMAN_RUN) and not os.path.isdir(folder):
+            return f"its folder {folder} is not there (the server does not make it)"
+        return None
+    if listens(listen.port, host=listen.probe_host()):
+        return f"something already listens on {listen.text()}"
+    return None
 
 
 def _systemd(scope: str) -> list[str]:
@@ -74,9 +126,11 @@ def _has_systemd() -> bool:
 # --- install -----------------------------------------------------------------------------
 
 
-def install(mode: str, port: int, server: Server, headless_user: str | None = None,
-            for_user: str | None = None) -> rec.Record:
-    """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user)."""
+def install(mode: str, port: int | None, server: Server, headless_user: str | None = None,
+            for_user: str | None = None, listen: lis.Listen | None = None) -> rec.Record:
+    """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user).
+    listen: what install was asked for; None keeps an update's listener (a first install:
+    127.0.0.1:3388); port is the platforms' shared signature, listen says it here."""
     if not _has_systemd():
         raise Stop("this computer does not run systemd; the kit's server needs it on Linux")
     folder = record_dir(mode)
@@ -94,19 +148,37 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
             if there.exists():
                 raise Stop(f"{there} is there, but rdp-kit-server did not install it (an install by "
                            f"hand from the site?). Remove that one first: {SITE_REMOVE[mode]}")
-        if listens(port):
-            raise Stop(f"something already listens on 127.0.0.1:{port}. Stop it, or choose "
-                       "another port: rdp-kit-server install --port <port> (never 3389)")
-        record = rec.new(folder, mode=mode, port=port, server_version=server.version,
+    listen = listen or (lis.of(old) if old else lis.Listen())
+    if listen.socket and mode != "sesman":
+        raise Stop("--socket is for the session manager (--mode sesman)")
+    if listen.socket and not sesman_has_socket(server.path):
+        raise Stop(f"this server ({server.version}, kit {server.kit_release}) cannot listen on a "
+                   "socket yet: its session manager has no --socket. Leave --socket out "
+                   "(127.0.0.1:3388), or take an rdp-kit-server whose server has it")
+    if not old:
+        why = busy(listen)
+        if why:
+            raise Stop(f"{why}. Stop it, or choose another: rdp-kit-server install --port <port> "
+                       "(never 3389)" + (" or --socket <path>" if mode == "sesman" else ""))
+        record = rec.new(folder, mode=mode, port=listen.port, server_version=server.version,
                          kit_release=server.kit_release)
+        lis.store(record, listen)
         record.save()
     else:
         record = old
         say(f"== updating {old.server_version} (kit {old.kit_release}) to {server.version} "
             f"(kit {server.kit_release})")
         run([*_systemd(scope), "stop", unit], check=False)
-        record.server_version, record.kit_release, record.port = (
-            server.version, server.kit_release, port)
+        was = lis.of(old)
+        if was != listen:
+            _remove_socket(was.socket)  # the old one, if the stop left it
+            why = busy(listen)
+            if why:
+                raise Stop(f"{why}: it stays stopped. Choose another, or stop that one, then "
+                           "rdp-kit-server install again")
+            say(f"== it listened on {was.text()}, now on {listen.text()}")
+        record.server_version, record.kit_release = server.version, server.kit_release
+        lis.store(record, listen)
         record.save()
 
     def done(kind: str, **what) -> None:
@@ -142,7 +214,7 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
         units.mkdir(parents=True)
         for parent in created:
             done("emptydir", path=str(parent))
-    text = with_port((server.path / unit).read_text(encoding="utf-8"), port)
+    text = with_listen((server.path / unit).read_text(encoding="utf-8"), listen)
     (units / unit).write_text(text, encoding="utf-8")
     os.chmod(units / unit, 0o644)
     done("file", path=str(units / unit))
@@ -150,14 +222,62 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
 
     if headless_user:
         _add_headless(record, headless_user)
+    if listen.socket:
+        _add_socket_group(record, for_user)
 
     say(f"== starting {unit}")
     run([*_systemd(scope), "daemon-reload"])
     run([*_systemd(scope), "enable", "--now", unit])
-    if mode == "sesman" and not wait_listens(port, 15):
-        raise Stop(f"{unit} started but does not listen on 127.0.0.1:{port}: "
+    if mode == "sesman" and not _wait_listen(listen, 15):
+        raise Stop(f"{unit} started but does not listen on {listen.text()}: "
                    f"sudo journalctl -u {unit.removesuffix('.service')}")
     return record
+
+
+def _wait_listen(listen: lis.Listen, seconds: float) -> bool:
+    if not listen.socket:
+        return wait_listens(listen.port, seconds, host=listen.probe_host())
+    import time
+
+    end = time.monotonic() + seconds
+    while lis.probe_socket(listen.socket) != lis.ANSWERS:
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.5)
+    return True
+
+
+def _add_socket_group(record: rec.Record, user: str | None) -> None:
+    """The group that may open the socket (made when missing, recorded), and the user who ran
+    install in it (the sudo user, never root): who may reach the login screen; the login
+    still asks for the account's password."""
+    group = lis.SOCKET_GROUP
+    try:
+        grp.getgrnam(group)
+    except KeyError:
+        run(["groupadd", group])
+        record.add("group", name=group)
+    if not user or user == "root":
+        return
+    if user not in grp.getgrnam(group).gr_mem:
+        run(["usermod", "-aG", group, user])
+        record.add("member", group=group, user=user)
+        say(f'Added {user} to the group {group}: log in again (or run "newgrp {group}") to use it '
+            "in this terminal; a new SSH login has it already.")
+
+
+def _remove_socket(path: str) -> None:
+    """A socket the server left behind (never anything else at that path)."""
+    if not path:
+        return
+    try:
+        if stat.S_ISSOCK(os.lstat(path).st_mode):
+            os.unlink(path)
+            say(f"== removed the socket {path}")
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        say(f"   could not remove the socket {path}: {e}")
 
 
 def _home(user: str | None) -> Path | None:
@@ -192,6 +312,7 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
         run([*_systemd(scope), "disable", "--now", item["name"]], check=False)
         if item["name"] == SESMAN:
             _stop_sesman_children(end_sessions)
+            _remove_socket(record.socket)
         if scope == "user":  # enable made graphical-session.target.wants/; disable leaves it
             for wants in user_units().glob("*.wants"):
                 try:
@@ -215,14 +336,14 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
             say(said)
     elif kind == "member":
         run(["gpasswd", "-d", item["user"], item["group"]], check=False)
-        say(f"== {item['user']} is out of {item['group']} again")
+        say(f"== removed {item['user']} from the group {item['group']}")
     elif kind == "group":
         members = _group_members(item["name"])
         if members:
-            say(f"   kept the group {item['name']}: {', '.join(members)} still in it")
+            say(f"   kept the group {item['name']}: other users are still in it ({', '.join(members)})")
         else:
             run(["groupdel", item["name"]], check=False)
-            say(f"== removed the group {item['name']}")
+            say(f"== removed the group {item['name']} (no members left)")
     else:
         say(f"   (unknown item {kind}: left alone)")
 
@@ -368,5 +489,10 @@ def _ssh() -> Check:
 
 def connect_lines(record: rec.Record) -> list[str]:
     from rdp_kit_server import CLIENT_HINT
-    return [f"To connect from another computer: ssh -L 13388:127.0.0.1:{record.port} <user>@<this computer>,",
-            f"then open 127.0.0.1:13388 in a client (e.g. {CLIENT_HINT}).",]
+    where = lis.of(record)
+    lines = [f"To connect from another computer: ssh -L 13388:{where.ssh_target()} <user>@<this computer>,",
+             f"then open 127.0.0.1:13388 in a client (e.g. {CLIENT_HINT})."]
+    if where.socket:
+        lines.append(f"<user> must be in the group; add another user with "
+                     f"sudo usermod -aG {lis.SOCKET_GROUP} <user>.")
+    return lines

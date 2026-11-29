@@ -152,6 +152,70 @@ check "nothing left behind: files, units, users, groups, ports, processes" '[ ! 
     "$(grep -c '^[<>]' "$OUT/left.diff") lines differ, see left.diff"
 cat "$OUT/left.diff"
 
+# ---- the session manager on a Unix socket (install --socket): no port, root and the group
+# freerdp-sesman may open it, tester (who ran install) is put in it. Only with a server whose
+# session manager has --socket; an older one is refused and nothing changes.
+SOCK=/run/freerdp-sesman/sesman.socket
+SESMAN_BIN=$(ls /home/tester/venv/lib/python3*/site-packages/rdp_kit_server/server/bin/freerdp-shadow-sesman)
+can_open() {  # can_open <user>: that user can connect to the socket
+    su "$1" -s /bin/sh -c "python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).connect(sys.argv[1])' $SOCK" 2> /dev/null
+}
+as "$TOOL install --mode headless --socket" > "$OUT/install-socket.log" 2>&1
+code=$?
+cat "$OUT/install-socket.log"
+if ! "$SESMAN_BIN" --help 2>&1 | grep -q -- '--socket '; then
+    check "socket: a server without --socket is refused, nothing installed" \
+        '[ $code = 2 ] && grep -q "has no --socket" "$OUT/install-socket.log" && [ ! -e /var/lib/rdp-kit-server ] && [ ! -e /opt/freerdp-host ] && ! getent group freerdp-sesman > /dev/null' \
+        "exit $code"
+else
+    check "socket: install exits 0, said the group and the ssh line" \
+        '[ $code = 0 ] && grep -q "listening on $SOCK (group freerdp-sesman)" "$OUT/install-socket.log" && grep -q "ssh -L 13388:$SOCK " "$OUT/install-socket.log"' \
+        "exit $code"
+    check "socket: it listens on the socket, 0660 root:freerdp-sesman, and on no port" \
+        '[ -S $SOCK ] && [ "$(stat -c "%a %U %G" $SOCK)" = "660 root freerdp-sesman" ] && [ -z "$(listeners)" ]' \
+        "$(stat -c '%a %U %G' $SOCK 2> /dev/null); ports: $(listeners | tr '\n' ' ')"
+    check "socket: tester is in freerdp-sesman" 'id -nG tester | grep -qw freerdp-sesman'
+    as "$TOOL doctor --json" > "$OUT/doctor-socket.json" 2> /dev/null
+    code=$?
+    check "socket: doctor ok (port on the socket, firewall ok), nothing to fix" \
+        '[ $code = 0 ] && [ "$(status port "$OUT/doctor-socket.json")" = ok ] && [ "$(status firewall "$OUT/doctor-socket.json")" = ok ]' \
+        "exit $code"
+    # who may open it: tester (in the group), not a local user outside it
+    useradd -M -s /usr/sbin/nologin outsider 2> /dev/null
+    check "socket: tester can open it, a local user outside the group cannot" \
+        'can_open tester && ! can_open outsider'
+    userdel outsider 2> /dev/null
+    # a client session through the socket (FreeRDP's client takes a path for /v:), as root as above
+    WLOG_LEVEL=DEBUG WLOG_APPENDER=FILE WLOG_FILEAPPENDER_OUTPUT_FILE_PATH="$OUT" \
+        WLOG_FILEAPPENDER_OUTPUT_FILE_NAME=session-socket.wlog DISPLAY=:99 \
+        "$CLIENT" /v:"$SOCK" /u:tester /p:"$PW" /cert:ignore /sec:tls /size:1280x800 /gfx:AV2:off \
+        > "$OUT/session-socket.out" 2>&1 &
+    CPID=$!
+    sleep 40
+    frames=$(grep -c "Got GFX RDPGFX_CODECID_AV1" "$OUT/session-socket.wlog" 2> /dev/null || true)
+    check "socket: a client session through it holds and gets at least 20 AV1 frames" \
+        'kill -0 $CPID && [ "${frames:-0}" -ge 20 ]' "$frames frames"
+    kill $CPID 2> /dev/null
+    sleep 2
+    as "$TOOL install --mode headless" > "$OUT/install-socket-again.log" 2>&1
+    code=$?
+    check "socket: an update without options keeps the socket (no port opened)" \
+        '[ $code = 0 ] && [ -S $SOCK ] && [ -z "$(listeners)" ]' "exit $code; ports: $(listeners | tr '\n' ' ')"
+    as "$TOOL uninstall --end-sessions" > "$OUT/uninstall-socket.log" 2>&1
+    code=$?
+    cat "$OUT/uninstall-socket.log"
+    check "socket: uninstall exits 0, the socket, tester's membership and the group are gone" \
+        '[ $code = 0 ] && [ ! -e $SOCK ] && ! getent group freerdp-sesman > /dev/null && grep -q "removed the group freerdp-sesman (no members left)" "$OUT/uninstall-socket.log"' \
+        "exit $code"
+    as "rm -f $SHADOW_DIR/shadow.conf; rmdir --ignore-fail-on-non-empty $SHADOW_DIR /home/tester/.config/freerdp" 2> /dev/null
+    sleep 3
+    snapshot > "$OUT/after-socket.txt"
+    diff "$OUT/before.txt" "$OUT/after-socket.txt" > "$OUT/left-socket.diff"
+    check "socket: nothing left behind" '[ ! -s "$OUT/left-socket.diff" ]' \
+        "$(grep -c '^[<>]' "$OUT/left-socket.diff") lines differ, see left-socket.diff"
+    cat "$OUT/left-socket.diff"
+fi
+
 # ---- the user unit: tester's own desktop session, no root (what a non-GNOME desktop gets, and
 # --mode user-unit). tester's GNOME as the kit's own test starts it: linger, PipeWire, a headless
 # shell on a virtual monitor.

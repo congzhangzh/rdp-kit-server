@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-OK, FIX, INFO, OFF = "ok", "fix", "info", "off"
+# WARN: it works, but not the safe way (e.g. a listener other computers reach); not a failure
+OK, FIX, WARN, INFO, OFF = "ok", "fix", "warn", "info", "off"
 
 
 @dataclass
 class Check:
     id: str  # stable, for --json and the tests: installed, running, port...
-    status: str  # OK | FIX | INFO | OFF (not installed, not applicable)
+    status: str  # OK | FIX | WARN | INFO | OFF (not installed, not applicable)
     text: str
     fix: str = ""

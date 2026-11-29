@@ -56,13 +56,13 @@ def listens(port: int, host: str = "127.0.0.1", timeout: float = 1.0) -> bool:
         return False
 
 
-def wait_listens(port: int, seconds: float) -> bool:
+def wait_listens(port: int, seconds: float, host: str = "127.0.0.1") -> bool:
     end = time.monotonic() + seconds
     while time.monotonic() < end:
-        if listens(port):
+        if listens(port, host):
             return True
         time.sleep(0.5)
-    return listens(port)
+    return listens(port, host)
 
 
 def copy_server(source: Path, target: Path) -> None:

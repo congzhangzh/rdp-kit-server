@@ -12,8 +12,9 @@ import sys
 from dataclasses import asdict
 
 from rdp_kit_server import DEFAULT_PORT, __version__, bundle
+from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
-from rdp_kit_server.checks import FIX, INFO, OFF, OK, Check
+from rdp_kit_server.checks import FIX, INFO, OFF, OK, WARN, Check
 from rdp_kit_server.util import Stop, is_admin, listens, run_as_admin, say
 
 KIT_PLATFORMS = ("Windows x64 and arm64, Linux x86_64 and aarch64 (glibc 2.34 or newer), "
@@ -69,29 +70,44 @@ def need_server() -> bundle.Server:
 def cmd_install(args) -> int:
     p = plat()
     server = need_server()
-    if args.port == 3389 or not 1 <= args.port <= 65535:
-        raise Stop("--port: 3389 stays free for the system's own RDP servers; choose another (3388 is the kit's)")
+    try:
+        asked = lis.from_options(args.bind, args.port, args.socket)
+    except lis.ListenError as e:
+        raise Stop(str(e)) from e
     if args.mode and sys.platform != "linux":
         raise Stop("--mode is for Linux")
+    if (args.bind is not None or args.socket is not None) and not sys.platform.startswith("linux"):
+        raise Stop("--bind and --socket are for Linux for now; here the server listens on "
+                   "127.0.0.1 (--port chooses the port)")
     mode, headless, why = pick_mode(args.mode)
+    if asked and asked.socket and mode != "sesman":
+        raise Stop("--socket is for the session manager (it listens for every user); this desktop "
+                   "gets its own desktop's server, which listens on a port: add --mode sesman, "
+                   "or leave --socket out")
     headless_user = getpass.getuser() if headless else None
     say(f"rdp-kit-server {__version__}: the FreeRDP shadow server {server.version} "
         f"(rdp-release-kit {server.kit_release})")
     if why:
         say(why)
-    inner = ["_do", "install", "--mode", mode, "--port", str(args.port), "--bundle", str(server.path),
-             "--for-user", getpass.getuser()]
+    inner = ["_do", "install", "--mode", mode, *(asked.inner_args() if asked else []),
+             "--bundle", str(server.path), "--for-user", getpass.getuser()]
     if headless_user:
         inner += ["--headless-user", headless_user]
     if p.needs_admin(mode) and not is_admin():
-        code = run_as_admin(inner, p.why_admin(mode, args.port, headless_user))
+        why = p.why_admin(mode, asked.port if asked else DEFAULT_PORT, headless_user)
+        if asked and asked.socket:
+            why.insert(-1, f"make the group {lis.SOCKET_GROUP} and add you to it (who may open "
+                           f"the socket {asked.socket})")
+        code = run_as_admin(inner, why)
     else:
         code = _do(_inner_parser().parse_args(inner[1:]))
     if code != 0:
         return code
     record = rec.load(p.record_dir(mode))
     say()
-    say(f"Installed: the FreeRDP shadow server {server.version} ({mode}), listening on 127.0.0.1:{args.port}.")
+    where = lis.of(record) if record else (asked or lis.Listen())
+    group = f" (group {lis.SOCKET_GROUP})" if where.socket else ""
+    say(f"Installed: the FreeRDP shadow server {server.version} ({mode}), listening on {where.text()}{group}.")
     if record:
         for line in p.connect_lines(record):
             say(line)
@@ -152,7 +168,13 @@ def _do(args) -> int:
     try:
         if args.action == "install":
             server = need_server()
-            p.install(args.mode, args.port, server, args.headless_user, args.for_user)
+            asked = lis.from_options(args.bind, args.port, args.socket)
+            if sys.platform.startswith("linux"):  # None: an update keeps its listener
+                p.install(args.mode, asked.port if asked else None, server, args.headless_user,
+                          args.for_user, listen=asked)
+            else:
+                p.install(args.mode, asked.port if asked else DEFAULT_PORT, server,
+                          args.headless_user, args.for_user)
             return 0
         record = rec.load(p.record_dir(args.mode))
         if not record:
@@ -174,7 +196,7 @@ def _do(args) -> int:
         rec.remove(record)
         say(f"Removed: everything rdp-kit-server installed ({record.mode}).")
         return 0
-    except Stop as e:
+    except (Stop, lis.ListenError) as e:
         say(f"rdp-kit-server: {e}")
         if args.action == "install":
             left = rec.load(p.record_dir(args.mode))
@@ -192,7 +214,9 @@ def _inner_parser() -> argparse.ArgumentParser:
     inner = argparse.ArgumentParser(prog="rdp-kit-server _do")
     inner.add_argument("action", choices=["install", "uninstall"])
     inner.add_argument("--mode", required=True)
-    inner.add_argument("--port", type=int, default=DEFAULT_PORT)
+    inner.add_argument("--port", type=int)  # these three only when install was given them
+    inner.add_argument("--bind")
+    inner.add_argument("--socket")
     inner.add_argument("--bundle")
     inner.add_argument("--headless-user")
     inner.add_argument("--for-user")
@@ -216,18 +240,69 @@ def doctor_checks() -> tuple[list[Check], bundle.Server | None]:
         checks.append(Check("installed", OK, f"installed ({record.mode}): server {record.server_version} "
                             f"from kit {record.kit_release}, by rdp-kit-server {record.tool_version}, "
                             f"{record.installed}"))
-        if listens(record.port):
-            checks.append(Check("port", OK, f"listening on 127.0.0.1:{record.port}"))
-        else:
-            checks.append(Check("port", FIX, f"nothing listens on 127.0.0.1:{record.port}",
-                                "see the line on it running"))
+        where = lis.of(record)
+        checks.extend(listen_checks(where))
         checks.extend(p.doctor(record, server))
-        checks.append(Check("firewall", OK, "firewall: nothing to open (the server listens on 127.0.0.1 "
-                            "only; clients come in over SSH)"))
+        if where.socket:
+            checks.append(Check("firewall", OK, "firewall: nothing to open (the server listens on a "
+                                "socket only; clients come in over SSH)"))
+        elif where.local():
+            checks.append(Check("firewall", OK, f"firewall: nothing to open (the server listens on "
+                                f"{where.bind} only; clients come in over SSH)"))
+        else:
+            checks.append(Check("firewall", WARN, f"listening on {where.text()}: other computers can "
+                                "reach the login screen directly, without SSH",
+                                "uvx rdp-kit-server install --bind 127.0.0.1 (or --socket), "
+                                "then connect over SSH"))
     return checks, server
 
 
-MARK = {OK: "ok  ", FIX: "FIX ", INFO: "info", OFF: "--  "}
+def listen_checks(where: lis.Listen) -> list[Check]:
+    """The "port" line (its id kept for --json readers): does the listener answer."""
+    if not where.socket:
+        local = " (this computer only)" if where.local() else ""
+        if listens(where.port, host=where.probe_host()):
+            return [Check("port", OK, f"listening on {where.text()}{local}")]
+        return [Check("port", FIX, f"nothing listens on {where.text()}", "see the line on it running")]
+    group = lis.SOCKET_GROUP
+    state = lis.probe_socket(where.socket)
+    if state == lis.ANSWERS:
+        return [Check("port", OK, f"listening on {where.socket} (group {group})")]
+    if state == lis.NOT_A_SOCKET:
+        return [Check("port", FIX, f"{where.socket} is there but is not a socket: the server cannot "
+                      "listen on it", f"move it away, then: sudo systemctl restart {SESMAN_UNIT}")]
+    if state in (lis.MISSING, lis.REFUSED):
+        return [Check("port", FIX, f"nothing listens on {where.socket}", "see the line on it running")]
+    # DENIED: the socket is there, this user may not open it
+    member, active = _in_group(group)
+    if member and not active:
+        return [Check("port", INFO, f"you were added to {group}; this login doesn't have it yet",
+                      f'log in again or run "newgrp {group}"')]
+    if member:
+        return [Check("port", INFO, f"{where.socket} is there but does not let you in (group {group})",
+                      f"sudo systemctl restart {SESMAN_UNIT}")]
+    return [Check("port", INFO, f"{where.socket} is there; only root and the group {group} can open it, "
+                  "and you are not in it", f"sudo usermod -aG {group} \"$USER\", then log in again")]
+
+
+SESMAN_UNIT = "freerdp-shadow-sesman"
+
+
+def _in_group(name: str) -> tuple[bool, bool]:
+    """(this user is in the group, this login has it)."""
+    import grp
+    import pwd
+
+    try:
+        group = grp.getgrnam(name)
+        me = pwd.getpwuid(os.getuid())
+    except KeyError:
+        return False, False
+    member = me.pw_name in group.gr_mem or me.pw_gid == group.gr_gid
+    return member, group.gr_gid in os.getgroups() or os.getgid() == group.gr_gid
+
+
+MARK = {OK: "ok  ", FIX: "FIX ", WARN: "WARN", INFO: "info", OFF: "--  "}
 
 
 def cmd_doctor(args) -> int:
@@ -257,15 +332,22 @@ def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(
         prog="rdp-kit-server",
         description="Install, check and remove rdp-release-kit's FreeRDP shadow server: "
-                    "this computer's own screen over RDP, on 127.0.0.1:3388.")
+                    "this computer's own screen over RDP, on 127.0.0.1:3388 by default.")
     top.add_argument("--version", action="version", version=f"rdp-kit-server {__version__}")
     sub = top.add_subparsers(dest="command", required=True)
     i = sub.add_parser("install", help="install the server the platform's way (asks for admin rights once)")
-    i.add_argument("--port", type=int, default=DEFAULT_PORT, help="its port on 127.0.0.1 (3388)")
+    i.add_argument("--port", type=int, help=f"the port to listen on ({DEFAULT_PORT})")
+    i.add_argument("--bind", metavar="ADDRESS",
+                   help=f"the address to listen on ({lis.DEFAULT_BIND}); another address lets other "
+                        "computers reach the login directly")
+    i.add_argument("--socket", nargs="?", const=lis.DEFAULT_SOCKET, metavar="PATH",
+                   help=f"listen on a Unix socket instead of a port (default {lis.DEFAULT_SOCKET}; "
+                        f"Linux session manager; group {lis.SOCKET_GROUP})")
     i.add_argument("--mode", choices=["sesman", "user-unit", "headless"],
                    help="Linux only; install picks it by your desktop: sesman (the session manager: GNOME, "
                         "every user), user-unit (your own desktop session, no root: any X11 desktop or "
                         "GNOME), headless (the session manager, and you get a headless GNOME)")
+    i.epilog = "--socket and --bind/--port can't be used together."
     i.set_defaults(run=cmd_install)
     u = sub.add_parser("uninstall", help="remove exactly what install put here")
     u.add_argument("--end-sessions", action="store_true",

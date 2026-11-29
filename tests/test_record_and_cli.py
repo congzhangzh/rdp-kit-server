@@ -89,9 +89,11 @@ def test_a_folder_is_removed_only_with_the_marker(tmp_path):
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux units")
 def test_the_units_take_another_port():
-    from rdp_kit_server.linux import with_port
-    assert "--port 4000 " in with_port("sesman --bind 127.0.0.1 --port 3388 --headless", 4000)
-    assert "/port:4000 " in with_port("cli /bind-address:127.0.0.1 /port:3388 /sec:tls", 4000)
+    from rdp_kit_server.linux import with_listen
+    from rdp_kit_server.listen import Listen
+    unit = "freerdp-shadow-sesman --bind 127.0.0.1 --port 3388 --headless"
+    assert "--port 4000 " in with_listen(unit, Listen(port=4000))
+    assert "/port:4000 " in with_listen("cli /bind-address:127.0.0.1 /port:3388 /sec:tls", Listen(port=4000))
 
 
 def test_state_items_and_their_removal(tmp_path):
