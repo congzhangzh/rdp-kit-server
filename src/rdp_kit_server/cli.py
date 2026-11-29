@@ -84,13 +84,14 @@ def cmd_install(args) -> int:
         raise Stop("--socket is for the session manager (it listens for every user); this desktop "
                    "gets its own desktop's server, which listens on a port: add --mode sesman, "
                    "or leave --socket out")
-    headless_user = getpass.getuser() if headless else None
+    who = installing_user()
+    headless_user = who if headless else None
     say(f"rdp-kit-server {__version__}: the FreeRDP shadow server {server.version} "
         f"(rdp-release-kit {server.kit_release})")
     if why:
         say(why)
     inner = ["_do", "install", "--mode", mode, *(asked.inner_args() if asked else []),
-             "--bundle", str(server.path), "--for-user", getpass.getuser()]
+             "--bundle", str(server.path), "--for-user", who]
     if headless_user:
         inner += ["--headless-user", headless_user]
     if p.needs_admin(mode) and not is_admin():
@@ -113,6 +114,16 @@ def cmd_install(args) -> int:
             say(line)
     say("Check it any time: rdp-kit-server doctor")
     return 0
+
+
+def installing_user() -> str:
+    """Who install is for: the user who ran it, also under `sudo uvx rdp-kit-server install`
+    (then sudo's SUDO_USER, not root: their group, their certificate's home)."""
+    me = getpass.getuser()
+    sudo_user = os.environ.get("SUDO_USER", "")
+    if me == "root" and sudo_user and sudo_user != "root" and sys.platform != "win32":
+        return sudo_user
+    return me
 
 
 def _desktop() -> str:
@@ -172,9 +183,10 @@ def _do(args) -> int:
             if sys.platform.startswith("linux"):  # None: an update keeps its listener
                 p.install(args.mode, asked.port if asked else None, server, args.headless_user,
                           args.for_user, listen=asked)
-            else:
-                p.install(args.mode, asked.port if asked else DEFAULT_PORT, server,
-                          args.headless_user, args.for_user)
+            else:  # an update without --port keeps the port it has, as on Linux
+                had = rec.load(p.record_dir(args.mode))
+                port = asked.port if asked else (had.port if had else DEFAULT_PORT)
+                p.install(args.mode, port, server, args.headless_user, args.for_user)
             return 0
         record = rec.load(p.record_dir(args.mode))
         if not record:

@@ -152,9 +152,9 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
     if listen.socket and mode != "sesman":
         raise Stop("--socket is for the session manager (--mode sesman)")
     if listen.socket and not sesman_has_socket(server.path):
-        raise Stop(f"this server ({server.version}, kit {server.kit_release}) cannot listen on a "
-                   "socket yet: its session manager has no --socket. Leave --socket out "
-                   "(127.0.0.1:3388), or take an rdp-kit-server whose server has it")
+        # the product owner's words; its session manager's --help has no --socket
+        raise Stop("this release's server can't listen on a socket yet; use --bind/--port "
+                   "(the default is 127.0.0.1:3388)")
     if not old:
         why = busy(listen)
         if why:

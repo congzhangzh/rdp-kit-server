@@ -165,7 +165,7 @@ code=$?
 cat "$OUT/install-socket.log"
 if ! "$SESMAN_BIN" --help 2>&1 | grep -q -- '--socket '; then
     check "socket: a server without --socket is refused, nothing installed" \
-        '[ $code = 2 ] && grep -q "has no --socket" "$OUT/install-socket.log" && [ ! -e /var/lib/rdp-kit-server ] && [ ! -e /opt/freerdp-host ] && ! getent group freerdp-sesman > /dev/null' \
+        '[ $code = 2 ] && grep -q "can.t listen on a socket yet" "$OUT/install-socket.log" && [ ! -e /var/lib/rdp-kit-server ] && [ ! -e /opt/freerdp-host ] && ! getent group freerdp-sesman > /dev/null' \
         "exit $code"
 else
     check "socket: install exits 0, said the group and the ssh line" \

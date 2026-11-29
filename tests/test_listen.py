@@ -374,7 +374,7 @@ def test_a_server_without_socket_is_refused(box, monkeypatch):
     from rdp_kit_server.util import Stop
 
     monkeypatch.setattr(box.linux, "sesman_has_socket", lambda path: False)
-    with pytest.raises(Stop, match="has no --socket"):
+    with pytest.raises(Stop, match="can't listen on a socket yet; use --bind/--port"):
         box.linux.install("sesman", None, box.server, for_user="alice",
                           listen=lis.Listen(socket=lis.DEFAULT_SOCKET))
     assert not box.unit.exists() and box.groups == {}
@@ -426,3 +426,42 @@ def test_remove_socket_removes_only_a_socket(tmp_path, capsys):
     linux._remove_socket(str(path))
     linux._remove_socket(str(tmp_path / "none"))
     assert path.read_text(encoding="utf-8") == "mine"
+
+
+def test_an_update_elsewhere_keeps_its_port(monkeypatch, tmp_path):
+    """Windows and macOS: install with no --port over an install keeps the port it has."""
+    from rdp_kit_server import bundle
+
+    server = tmp_path / "server"
+    server.mkdir()
+    (server / "MANIFEST").write_text("FreeRDP's shadow server 20261129.5\n", encoding="utf-8")
+    monkeypatch.setattr(bundle, "SERVER", server)
+    monkeypatch.setattr(cli.sys, "platform", "win32")
+    got = []
+
+    class Elsewhere:
+        @staticmethod
+        def record_dir(mode):
+            return tmp_path / "system"
+
+        @staticmethod
+        def install(mode, port, server, headless_user=None, for_user=None):
+            got.append(port)
+
+    monkeypatch.setattr(cli, "plat", lambda: Elsewhere)
+    base = ["install", "--mode", "service", "--bundle", str(server)]
+    assert cli._do(cli._inner_parser().parse_args(base)) == 0
+    record = rec.new(tmp_path / "system", mode="service", port=4000, server_version="1", kit_release="k")
+    record.save()
+    assert cli._do(cli._inner_parser().parse_args(base)) == 0
+    assert cli._do(cli._inner_parser().parse_args([*base, "--port", "5000"])) == 0
+    assert got == [3388, 4000, 5000]
+
+
+def test_install_is_for_the_sudo_user_not_root(monkeypatch):
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    for me, sudo_user, want in (("alice", "", "alice"), ("root", "alice", "alice"), ("root", "", "root"),
+                                ("root", "root", "root"), ("alice", "bob", "alice")):
+        monkeypatch.setattr(cli.getpass, "getuser", lambda me=me: me)
+        monkeypatch.setenv("SUDO_USER", sudo_user)
+        assert cli.installing_user() == want, (me, sudo_user)
