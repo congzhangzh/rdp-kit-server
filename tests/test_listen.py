@@ -298,6 +298,15 @@ def box(monkeypatch, tmp_path):
     monkeypatch.setattr(linux, "grp", Grp)
     monkeypatch.setattr(linux, "_stop_sesman_children", lambda end_sessions: None)
     removed: list[str] = []  # never the host's /run/freerdp-sesman: the real one is tested below
+    real_probe = lis.probe_socket
+
+    def probe(path, timeout=1.0):  # blind to the host's /run (this box may run a session manager)
+        return real_probe(path, timeout) if path.startswith(str(tmp_path)) else lis.MISSING
+
+    monkeypatch.setattr(lis, "probe_socket", probe)
+    real_isdir = linux.os.path.isdir
+    monkeypatch.setattr(linux.os.path, "isdir",
+                        lambda p: real_isdir(p) if str(p).startswith(str(tmp_path)) else False)
     monkeypatch.setattr(linux, "_remove_socket", lambda path: removed.append(path))
     return type("Box", (), {"linux": linux, "server": Server(server, "20261129.5", "k9", "a"),
                             "groups": groups, "ran": ran, "unit": tmp_path / "units" / linux.SESMAN,
@@ -311,6 +320,7 @@ def test_socket_install_update_and_uninstall(box, capsys):
     record = linux.install("sesman", None, box.server, for_user="alice", listen=sock)
     unit = box.unit.read_text(encoding="utf-8")
     assert "--socket /run/freerdp-sesman/sesman.socket --socket-group freerdp-sesman" in unit
+    assert "[Service]\nRuntimeDirectory=freerdp-sesman\n" in unit  # systemd makes the folder
     assert box.groups == {"freerdp-sesman": ["alice"]}
     assert {"kind": "group", "name": "freerdp-sesman"} in record.items
     assert {"kind": "member", "group": "freerdp-sesman", "user": "alice"} in record.items

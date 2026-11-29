@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import grp
 import os
+import posixpath
 import pwd
 import re
 import shutil
@@ -79,7 +80,7 @@ def with_listen(text: str, listen: lis.Listen) -> str:
             raise Stop("--socket is for the session manager")
         new = f"--socket {listen.socket} --socket-group {lis.SOCKET_GROUP}"
         text = pattern.sub(new, text)
-        if os.path.dirname(listen.socket) == str(SESMAN_RUN) and not re.search(
+        if posixpath.dirname(listen.socket) == lis.SOCKET_DIR and not re.search(
                 r"^RuntimeDirectory=", text, re.M):
             # systemd makes /run/freerdp-sesman (0755: users pass through it to the socket)
             # and removes it, the socket with it, when the unit stops; the session manager
@@ -106,8 +107,9 @@ def busy(listen: lis.Listen) -> str | None:
             return f"something already listens on {listen.socket}"
         if state == lis.NOT_A_SOCKET:
             return f"{listen.socket} is there and is not a socket (never replaced)"
-        folder = os.path.dirname(listen.socket)
-        if folder != str(SESMAN_RUN) and not os.path.isdir(folder):
+        folder = posixpath.dirname(listen.socket)
+        # systemd makes the session manager's own folder when the unit starts (RuntimeDirectory=)
+        if folder != lis.SOCKET_DIR and not os.path.isdir(folder):
             return f"its folder {folder} is not there (the server does not make it)"
         return None
     if listens(listen.port, host=listen.probe_host()):

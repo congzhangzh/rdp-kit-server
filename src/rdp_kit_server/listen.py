@@ -11,6 +11,7 @@ from __future__ import annotations
 import errno
 import ipaddress
 import os
+import posixpath
 import socket
 import stat
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ DEFAULT_BIND = "127.0.0.1"
 # the session manager's runtime folder (systemd's RuntimeDirectory=freerdp-sesman, mode 0755:
 # users must pass through it to reach the socket); freerdp-shadow-sesman does not make it
 DEFAULT_SOCKET = "/run/freerdp-sesman/sesman.socket"
+SOCKET_DIR = posixpath.dirname(DEFAULT_SOCKET)  # the folder systemd makes for the unit
 # who may connect to the socket (0660 root:<group>): the installing user is put in it
 SOCKET_GROUP = "freerdp-sesman"
 SUN_PATH_MAX = 107  # sockaddr_un.sun_path is 108 bytes on Linux, with its NUL
@@ -100,7 +102,7 @@ def check_socket_path(path: str) -> str:
     if len(os.fsencode(path)) > SUN_PATH_MAX:
         raise ListenError(f"--socket {path}: longer than a socket path can be "
                           f"({SUN_PATH_MAX} bytes)")
-    return os.path.normpath(path)
+    return posixpath.normpath(path)  # a Linux path, also when checked elsewhere
 
 
 # --- is anything there ---------------------------------------------------------------------
