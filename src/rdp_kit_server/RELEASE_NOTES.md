@@ -3,6 +3,17 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261129.3
+
+- Carries the FreeRDP shadow server 20261129.4 from rdp-release-kit 20261129.9. On macOS and Windows only the
+  FreeRDP version changes.
+- **Linux, new, a preview not yet tried on real devices: USB from the client.** A connected user can lend the server a
+  USB device from their own computer, and it then appears on the server like a plugged-in one. It's off until an
+  administrator turns it on, with the steps in "USB on the Linux server" in the kit's README; rdp-kit-server itself
+  doesn't change any of them. Already installed? `uvx rdp-kit-server install` updates the server.
+- `uvx rdp-kit-server uninstall` now keeps your own settings in `~/.config/freerdp/shadow/shadow.conf`
+  (the USB switch is one of them) and removes only the server's certificate.
+
 ## 20261129.2
 
 - Carries the FreeRDP shadow server 20261129.2 from rdp-release-kit 20261129.6, the kit's first Mac server
