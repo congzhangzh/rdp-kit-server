@@ -155,13 +155,28 @@ def test_a_stale_mount_is_named_with_its_fix(host, tmp_path):
 def test_no_dev_fuse(host, tmp_path):
     host["dev"] = None
     assert _lines(_server(tmp_path, True)) == [
-        (FIX, "no /dev/fuse: a client's shared drives can't be shown here", "sudo modprobe fuse")]
+        (INFO, "no /dev/fuse: a client's shared drives can't be shown here (optional)", "sudo modprobe fuse")]
+
+
+def test_no_dev_fuse_leaves_doctor_at_0(host, tmp_path, monkeypatch, capsys):
+    """A container has no /dev/fuse (rdp-kit-server 20261130.5's test run 46377264024: doctor
+    exited 1 there). Shared drives are optional, like the camera: one info line, exit code 0."""
+    from rdp_kit_server import cli
+    from rdp_kit_server.checks import Check
+
+    host["dev"] = None
+    lines = drive.checks(_server(tmp_path, True), HOME, "")
+    monkeypatch.setattr(cli, "doctor_checks", lambda: (
+        [Check("installed", OK, "installed (sesman)")] + lines, None))
+    assert cli.main(["doctor"]) == 0
+    out = capsys.readouterr().out
+    assert "no /dev/fuse" in out and "(optional)" in out and "FIX" not in out
 
 
 def test_dev_fuse_closed_to_the_user(host, tmp_path):
     host["dev"] = os.stat_result((stat.S_IFCHR | 0o600, 0, 0, 1, 0, 0, 0, 0, 0, 0))
     assert _lines(_server(tmp_path, True)) == [
-        (FIX, "/dev/fuse is there, but the session's user may not open it: no shared drives",
+        (INFO, "/dev/fuse is there, but the session's user may not open it: no shared drives (optional)",
          "sudo chmod 0666 /dev/fuse (its usual mode, crw-rw-rw-)")]
 
 
@@ -169,13 +184,14 @@ def test_dev_fuse_closed_to_the_user(host, tmp_path):
 def test_no_fusermount3_per_distro(host, tmp_path, tool, fix):
     host.update(which=None, tool=tool)
     assert _lines(_server(tmp_path, True)) == [
-        (FIX, "no fusermount3: a client's shared drives can't be mounted", fix)]
+        (INFO, "no fusermount3: a client's shared drives can't be mounted (optional)", fix)]
 
 
 def test_fusermount3_without_setuid(host, tmp_path):
     host["fusermount"] = os.stat_result((stat.S_IFREG | 0o755, 0, 0, 1, 0, 0, 0, 0, 0, 0))
     assert _lines(_server(tmp_path, True)) == [
-        (FIX, "/usr/bin/fusermount3 is not setuid root: the session's user can't mount the shared drives",
+        (INFO, "/usr/bin/fusermount3 is not setuid root: the session's user can't mount the shared drives "
+         "(optional)",
          "sudo chown root /usr/bin/fusermount3 && sudo chmod u+s /usr/bin/fusermount3")]
 
 
@@ -184,12 +200,14 @@ def test_the_library_the_server_was_built_with(host, tmp_path):
     does not start at all, so doctor says which one it needs and which one this computer has."""
     host.update(libs={"libm.so.6", "libfuse3.so.4", "libfuse3.so"}, tool="apt")
     assert _lines(_server(tmp_path, True)) == [
-        (FIX, "the server needs libfuse3.so.3 from this computer, which has libfuse3.so.4",
+        (FIX, "the server needs libfuse3.so.3 from this computer, which has libfuse3.so.4: it can't start "
+         "without it",
          "no package gives it here: this server build has to carry libfuse3 itself; report it at "
          "https://github.com/congzhangzh/rdp-kit-server/issues")]
     host.update(libs={"libm.so.6"}, tool="dnf")  # none at all: the package brings it
     assert _lines(_server(tmp_path / "c", True)) == [
-        (FIX, "the server needs libfuse3.so.3 from this computer, which has no libfuse3",
+        (FIX, "the server needs libfuse3.so.3 from this computer, which has no libfuse3: it can't start "
+         "without it",
          "sudo dnf install fuse3")]
     host["libs"] = None  # ldconfig not there: nothing said
     assert _lines(_server(tmp_path / "b", True))[0][0] == OK

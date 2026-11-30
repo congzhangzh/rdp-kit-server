@@ -134,32 +134,34 @@ def _fuse_device() -> Check | None:
     try:
         st = FUSE_DEVICE.stat()
     except FileNotFoundError:
-        return Check("drive", FIX, "no /dev/fuse: a client's shared drives can't be shown here",
-                     "sudo modprobe fuse")
+        return Check("drive", INFO, "no /dev/fuse: a client's shared drives can't be shown here "
+                     "(optional)", "sudo modprobe fuse")
     except OSError as e:
-        return Check("drive", FIX, f"/dev/fuse: {e.strerror}", "ls -l /dev/fuse")
+        return Check("drive", INFO, f"/dev/fuse: {e.strerror}: no shared drives (optional)",
+                     "ls -l /dev/fuse")
     if not stat.S_ISCHR(st.st_mode):
-        return Check("drive", FIX, "/dev/fuse is not a device", "ls -l /dev/fuse")
+        return Check("drive", INFO, "/dev/fuse is not a device: no shared drives (optional)",
+                     "ls -l /dev/fuse")
     usable = (st.st_mode & 0o006 == 0o006) if os.geteuid() == 0 else os.access(
         FUSE_DEVICE, os.R_OK | os.W_OK)
     if not usable:
-        return Check("drive", FIX, "/dev/fuse is there, but the session's user may not open it: "
-                     "no shared drives", "sudo chmod 0666 /dev/fuse (its usual mode, crw-rw-rw-)")
+        return Check("drive", INFO, "/dev/fuse is there, but the session's user may not open it: "
+                     "no shared drives (optional)", "sudo chmod 0666 /dev/fuse (its usual mode, crw-rw-rw-)")
     return None
 
 
 def _fusermount(tool: str) -> Check | None:
     found = shutil.which("fusermount3")
     if not found:
-        return Check("drive", FIX, "no fusermount3: a client's shared drives can't be mounted",
-                     install_fuse3(tool))
+        return Check("drive", INFO, "no fusermount3: a client's shared drives can't be mounted "
+                     "(optional)", install_fuse3(tool))
     try:
         st = os.stat(found)
     except OSError:
         return None
     if not (st.st_mode & stat.S_ISUID and st.st_uid == 0):
-        return Check("drive", FIX, f"{found} is not setuid root: the session's user can't mount "
-                     "the shared drives", f"sudo chown root {found} && sudo chmod u+s {found}")
+        return Check("drive", INFO, f"{found} is not setuid root: the session's user can't mount "
+                     "the shared drives (optional)", f"sudo chown root {found} && sudo chmod u+s {found}")
     return None
 
 
@@ -174,11 +176,12 @@ def _library(opt: Path, tool: str) -> Check | None:
     have = sorted(lib for lib in known if lib.startswith("libfuse3.so."))
     if not have:
         return Check("drive", FIX, f"the server needs {', '.join(missing)} from this computer, "
-                     "which has no libfuse3", install_fuse3(tool))
+                     "which has no libfuse3: it can't start without it", install_fuse3(tool))
     # another major version (Debian 13 has libfuse3.so.4 only): no package brings the old one
     return Check("drive", FIX, f"the server needs {', '.join(missing)} from this computer, which has "
-                 f"{', '.join(have)}", "no package gives it here: this server build has to carry "
-                 "libfuse3 itself; report it at https://github.com/congzhangzh/rdp-kit-server/issues")
+                 f"{', '.join(have)}: it can't start without it", "no package gives it here: this server "
+                 "build has to carry libfuse3 itself; report it at "
+                 "https://github.com/congzhangzh/rdp-kit-server/issues")
 
 
 def checks(opt: Path, home: Path, mountinfo: str | None = None) -> list[Check]:
@@ -199,7 +202,10 @@ def checks(opt: Path, home: Path, mountinfo: str | None = None) -> list[Check]:
         return out + [Check("drive", INFO, "this server can't show a client's shared drives "
                             "(built without them)")]
     tool = distro()
-    out += [c for c in (_fuse_device(), _fusermount(tool), _library(opt, tool)) if c]
-    if not any(c.status == FIX for c in out):
+    # drives are optional (like the camera): what they lack is info and leaves doctor's exit code
+    # alone; only a stale mount of ours (above) and a library the program can't start without are FIX
+    problems = [c for c in (_fuse_device(), _fusermount(tool), _library(opt, tool)) if c]
+    out += problems
+    if not problems and not any(c.status == FIX for c in out):
         out.append(Check("drive", OK, f"a client's shared drives show in {root}"))
     return out
