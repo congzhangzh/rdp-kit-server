@@ -8,8 +8,7 @@ only a tag that has one, and that section becomes the GitHub release.
 - Carries the FreeRDP shadow server 20261130.10 from rdp-release-kit 20261130.11, now built on upstream FreeRDP 3.34.0.
 - **Linux: UDP on your own network (opt-in).** `install --mode user-unit --bind <address> --udp` offers RDP's UDP
   transport beside TCP, for clients that reach the server directly (the same network or your mesh, not SSH).
-  `install --bind <address> --udp` does the same through the session manager: every user's session gets UDP, headless
-  ones included. Up to 256 connections use UDP at once; more stay on TCP. Not with `--socket`. `doctor` says where UDP
+  `install --bind <address> --udp` does the same through the session manager: every user's session gets UDP. Up to 256 connections use UDP at once; more stay on TCP. Not with `--socket`. `doctor` says where UDP
   is offered and warns when the address is one an SSH tunnel can't carry UDP to.
 - **AV2, used when a client asks for it first, now looks sharper by default** (Q mode at qp 120). An area that just
   changed may sharpen a few seconds later; `FREERDP_SHADOW_CODEC=av2:fixed-qp:on` in shadow.conf gives every frame the

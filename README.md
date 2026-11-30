@@ -53,7 +53,7 @@ your own mesh. Install the server on this computer's address in that network, wi
 uvx rdp-kit-server install --bind <this computer's address on that network> --udp
 ```
 
-On GNOME that's the session manager, and every user's session gets UDP, headless sessions too. Then tick **Use UDP when
+On GNOME that's the session manager, and every user's session gets UDP. Then tick **Use UDP when
 the server offers it** in RDP Kit Client (Advanced tab). A client that doesn't tick it uses TCP as before. If UDP drops
 during a session, the client reconnects over TCP by itself, and your desktop stays as it was. A firewall on this
 computer must let in both TCP and UDP on that port. Bind only an address that can't be reached from the internet. A
@@ -164,7 +164,7 @@ ssh -L 13388:/run/freerdp-sesman/sesman.socket <用户>@<这台电脑>
 uvx rdp-kit-server install --bind <这台电脑在那个网络里的地址> --udp
 ```
 
-在 GNOME 上这就是会话管理器，每个用户的会话都能用 UDP，无头会话也一样。然后在 RDP Kit Client 里勾选**服务器支持时使用 UDP**（“高级”页）。不勾选的客户端照旧使用 TCP。如果会话中 UDP 断了，客户端会自动改用 TCP 重新连接，你的桌面保持原样。这台电脑上的防火墙必须在那个端口上同时放行 TCP 和 UDP。只绑定互联网上到达不了的地址。已经在运行的会话，要等它的服务器重新启动后（你注销之后，或者更新之后）才会用上 UDP。`uvx rdp-kit-server install --no-udp` 可以再关掉 UDP。使用 `--socket` 时没有 UDP：套接字没有网络地址。
+在 GNOME 上这就是会话管理器，每个用户的会话都能用 UDP。然后在 RDP Kit Client 里勾选**服务器支持时使用 UDP**（“高级”页）。不勾选的客户端照旧使用 TCP。如果会话中 UDP 断了，客户端会自动改用 TCP 重新连接，你的桌面保持原样。这台电脑上的防火墙必须在那个端口上同时放行 TCP 和 UDP。只绑定互联网上到达不了的地址。已经在运行的会话，要等它的服务器重新启动后（你注销之后，或者更新之后）才会用上 UDP。`uvx rdp-kit-server install --no-udp` 可以再关掉 UDP。使用 `--socket` 时没有 UDP：套接字没有网络地址。
 
 ## 从 xrdp 迁移
 
@@ -252,7 +252,7 @@ ssh -L 13388:/run/freerdp-sesman/sesman.socket <ユーザー>@<このコンピ�
 uvx rdp-kit-server install --bind <そのネットワークでのこのコンピューターのアドレス> --udp
 ```
 
-GNOMEではこれがセッションマネージャーで、すべてのユーザーのセッションがUDPを使えます。ヘッドレスのセッションも同じです。次に、RDP Kit Clientで**サーバーが対応していればUDPを使う**にチェックを入れます(「詳細」タブ)。チェックしないクライアントは、これまでどおりTCPを使います。セッション中にUDPが切れると、クライアントは自分でTCPで再接続し、デスクトップはそのまま残ります。このコンピューターのファイアウォールでは、そのポートのTCPとUDPの両方を許可してください。インターネットから届かないアドレスだけにバインドしてください。すでに動いているセッションは、そのサーバーが次に起動したとき(サインアウトの後や更新の後)からUDPを使います。`uvx rdp-kit-server install --no-udp`でUDPを再びオフにできます。`--socket`ではUDPは使えません。ソケットにはネットワークのアドレスがないからです。
+GNOMEではこれがセッションマネージャーで、すべてのユーザーのセッションがUDPを使えます。次に、RDP Kit Clientで**サーバーが対応していればUDPを使う**にチェックを入れます(「詳細」タブ)。チェックしないクライアントは、これまでどおりTCPを使います。セッション中にUDPが切れると、クライアントは自分でTCPで再接続し、デスクトップはそのまま残ります。このコンピューターのファイアウォールでは、そのポートのTCPとUDPの両方を許可してください。インターネットから届かないアドレスだけにバインドしてください。すでに動いているセッションは、そのサーバーが次に起動したとき(サインアウトの後や更新の後)からUDPを使います。`uvx rdp-kit-server install --no-udp`でUDPを再びオフにできます。`--socket`ではUDPは使えません。ソケットにはネットワークのアドレスがないからです。
 
 ## xrdp からの移行
 
@@ -349,7 +349,7 @@ ordinateur dans ce réseau, avec l’UDP :
 uvx rdp-kit-server install --bind <adresse de cet ordinateur dans ce réseau> --udp
 ```
 
-Sous GNOME, c’est le gestionnaire de sessions : la session de chaque utilisateur a l’UDP, les sessions sans écran aussi.
+Sous GNOME, c’est le gestionnaire de sessions : la session de chaque utilisateur a l’UDP.
 Cochez ensuite **Utiliser l’UDP si le serveur le propose** dans RDP Kit Client (onglet Avancé). Un client qui ne le
 coche pas reste en TCP, comme avant. Si l’UDP tombe pendant une session, le client se reconnecte en TCP de lui-même, et
 votre bureau reste tel quel. Un pare-feu sur cet ordinateur doit laisser passer le TCP et l’UDP sur ce port. Ne liez
