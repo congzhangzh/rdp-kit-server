@@ -281,6 +281,46 @@ def _selinux(binary: Path) -> Check | None:
     return Check("selinux", OK, f"SELinux: the server is labelled {kind}")
 
 
+XRDP_INI = Path("/etc/xrdp/xrdp.ini")
+XRDP_UNITS = ("xrdp.service", "xrdp-sesman.service")  # the same names on Debian and Fedora
+
+
+def xrdp_listener(ini: str | None = None) -> str:
+    """Where xrdp listens, from [Globals] port= in xrdp.ini ("port 3389", or a socket's
+    address as written); xrdp's own default when it can't be read."""
+    if ini is None:
+        try:
+            ini = XRDP_INI.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            ini = ""
+    section, value = "", ""
+    for line in ini.splitlines():
+        line = line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip().lower()
+        elif section == "globals" and "=" in line and not line.startswith((";", "#")):
+            key, _, val = line.partition("=")
+            if key.strip().lower() == "port":
+                value = val.strip()
+    if not value:
+        return "port 3389"
+    if match := re.fullmatch(r"(?:tcp6?://)?(?:(?:\[[^\]]*\]|[^:/\s]*):)?(\d+)", value):
+        return f"port {match[1]}"
+    return value
+
+
+def _xrdp() -> Check | None:
+    """xrdp can run beside this server (another port): an info line for whoever moves from it,
+    never a fix. Running: its units are active, or xrdp holds port 3389 (seen with root)."""
+    states = run(["systemctl", "is-active", *XRDP_UNITS], check=False, quiet=True).stdout.split()
+    held = '"xrdp"' in run(["ss", "-Hltnp", "sport = :3389"], check=False, quiet=True).stdout
+    if "active" not in states and not held:
+        return None
+    where = "port 3389" if held else xrdp_listener()
+    return Check("xrdp", INFO, f'xrdp is running on {where}; it can stay beside this server '
+                 '(see "Moving from xrdp")')
+
+
 def _wait_listen(listen: lis.Listen, seconds: float) -> bool:
     if not listen.socket:
         return wait_listens(listen.port, seconds, host=listen.probe_host())
@@ -482,6 +522,9 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     checks.append(_camera(me))
     checks.append(_encoder(opt / "bin" / "freerdp-shadow-cli"))
     checks.extend(drive.checks(opt, Path.home()))  # the shadow server runs as this user
+    xrdp = _xrdp()
+    if xrdp:
+        checks.append(xrdp)
     checks.append(_ssh())
     return checks
 

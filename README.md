@@ -45,6 +45,26 @@ ssh -L 13388:/run/freerdp-sesman/sesman.socket <user>@<this computer>
 then open `127.0.0.1:13388` in a client. `<user>` must be in the group; add another user with `sudo usermod -aG
 freerdp-sesman <user>`.
 
+## Moving from xrdp
+
+Our server can run beside xrdp, so you can try it and keep xrdp as the way back.
+
+1. Install it: `uvx rdp-kit-server install`. On GNOME it takes the session manager mode; xrdp keeps running on its own
+   port (3389 by default).
+2. Connect over SSH as in "Connect from another computer". Our server listens on this computer only (127.0.0.1:3388),
+   not on the network as xrdp does by default.
+3. When you're happy, stop xrdp: `sudo systemctl disable --now xrdp xrdp-sesman`. To go back:
+   `sudo systemctl enable --now xrdp`.
+
+What changes:
+
+- **Your desktop:** you log in straight into your own GNOME session. There's no xrdp login screen, and no choice of
+  desktop: KDE and sway sessions come later. On an X11 desktop (Xfce, MATE…), install shares the desktop you're logged
+  in to; it doesn't start X11 sessions of its own.
+- **Files:** copy and paste files and pictures both ways, in GNOME too (xrdp does that only in Xorg sessions).
+- **The same session again:** a reconnect takes you back to the session you left, as with xrdp.
+- `uvx rdp-kit-server doctor` tells you when xrdp is still running, and that the two can run side by side.
+
 ## Remove it
 
 ```
@@ -115,6 +135,21 @@ ssh -L 13388:/run/freerdp-sesman/sesman.socket <用户>@<这台电脑>
 
 然后在客户端中打开 `127.0.0.1:13388`。`<用户>` 必须在这个组里；用 `sudo usermod -aG freerdp-sesman <用户>` 加入其他用户。
 
+## 从 xrdp 迁移
+
+我们的服务器可以和 xrdp 同时运行，你可以先试用，xrdp 留作退路。
+
+1. 安装：`uvx rdp-kit-server install`。在 GNOME 上它使用会话管理器模式；xrdp 继续在它自己的端口（默认 3389）上运行。
+2. 按“从另一台电脑连接”通过 SSH 连接。我们的服务器只在本机监听（127.0.0.1:3388），不像 xrdp 默认那样在网络上监听。
+3. 满意之后，停用 xrdp：`sudo systemctl disable --now xrdp xrdp-sesman`。想回去：`sudo systemctl enable --now xrdp`。
+
+有什么不同：
+
+- **你的桌面：** 直接登录进你自己的 GNOME 会话。没有 xrdp 的登录界面，也不能选桌面：KDE 和 sway 会话以后支持。在 X11 桌面（Xfce、MATE 等）上，install 会共享你已经登录的桌面，但不会自己启动 X11 会话。
+- **文件：** 文件和图片可以双向复制粘贴，GNOME 里也可以（xrdp 只在 Xorg 会话里可以）。
+- **回到同一个会话：** 重新连接会回到你离开的会话，和 xrdp 一样。
+- `uvx rdp-kit-server doctor` 会告诉你 xrdp 是否还在运行，并说明两者可以同时运行。
+
 ## 卸载
 
 ```
@@ -176,6 +211,21 @@ ssh -L 13388:/run/freerdp-sesman/sesman.socket <ユーザー>@<このコンピ�
 ```
 
 その後、クライアントで `127.0.0.1:13388` を開きます。`<ユーザー>` はこのグループに入っている必要があります。ほかのユーザーは `sudo usermod -aG freerdp-sesman <ユーザー>` で追加します。
+
+## xrdp からの移行
+
+私たちのサーバーは xrdp と並べて動かせるので、試しながら xrdp を戻り道として残せます。
+
+1. インストール：`uvx rdp-kit-server install`。GNOME ではセッションマネージャーのモードになり、xrdp は自分のポート（既定は 3389）で動き続けます。
+2. 「別のコンピューターから接続」のとおり SSH で接続します。私たちのサーバーはこのコンピューター上だけ（127.0.0.1:3388）で待ち受け、xrdp の既定のようにネットワークには出ません。
+3. 問題なければ xrdp を止めます：`sudo systemctl disable --now xrdp xrdp-sesman`。戻すには：`sudo systemctl enable --now xrdp`。
+
+変わること：
+
+- **デスクトップ：** 自分の GNOME セッションに直接ログインします。xrdp のログイン画面もデスクトップの選択もありません。KDE と sway のセッションは今後対応します。X11 のデスクトップ（Xfce、MATE など）では、install はログイン中のデスクトップを共有しますが、X11 のセッションを自分で起動することはありません。
+- **ファイル：** ファイルや画像を双方向にコピー＆ペーストでき、GNOME でも使えます（xrdp は Xorg のセッションだけ）。
+- **同じセッションに戻る：** 再接続すると、xrdp と同じく、離れたセッションに戻ります。
+- `uvx rdp-kit-server doctor` は、xrdp がまだ動いているかどうかと、両方を並べて動かせることを教えてくれます。
 
 ## 削除
 
@@ -244,6 +294,27 @@ ssh -L 13388:/run/freerdp-sesman/sesman.socket <utilisateur>@<cet ordinateur>
 
 puis ouvrez `127.0.0.1:13388` dans un client. `<utilisateur>` doit être dans le groupe ; ajoutez un autre utilisateur
 avec `sudo usermod -aG freerdp-sesman <utilisateur>`.
+
+## Passer de xrdp à notre serveur
+
+Notre serveur peut tourner à côté de xrdp : essayez-le, et gardez xrdp comme retour en arrière.
+
+1. Installez-le : `uvx rdp-kit-server install`. Sous GNOME, il prend le mode gestionnaire de sessions ; xrdp continue
+   sur son propre port (3389 par défaut).
+2. Connectez-vous par SSH comme dans « Se connecter depuis un autre ordinateur ». Notre serveur n’écoute que sur cet
+   ordinateur (127.0.0.1:3388), pas sur le réseau comme xrdp par défaut.
+3. Quand tout va bien, arrêtez xrdp : `sudo systemctl disable --now xrdp xrdp-sesman`. Pour revenir :
+   `sudo systemctl enable --now xrdp`.
+
+Ce qui change :
+
+- **Votre bureau :** vous entrez directement dans votre propre session GNOME. Pas d’écran de connexion xrdp ni de
+  choix de bureau : les sessions KDE et sway viendront plus tard. Sur un bureau X11 (Xfce, MATE…), install partage le
+  bureau sur lequel vous êtes connecté ; il ne lance pas de session X11 lui-même.
+- **Les fichiers :** copiez-collez fichiers et images dans les deux sens, sous GNOME aussi (xrdp ne le fait que dans
+  les sessions Xorg).
+- **La même session :** une reconnexion vous ramène à la session quittée, comme avec xrdp.
+- `uvx rdp-kit-server doctor` vous dit si xrdp tourne encore, et que les deux peuvent cohabiter.
 
 ## Le retirer
 
