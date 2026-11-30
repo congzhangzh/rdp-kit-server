@@ -3,6 +3,13 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261130.8
+
+- Carries the FreeRDP shadow server 20261130.6 from rdp-release-kit 20261130.7.
+- **Linux, GNOME: an RDP login now unlocks a locked GNOME desktop** (one password, not two), and locks it again when
+  you disconnect. While you're connected, the computer's own screen shows the unlocked desktop too.
+- New in the README's Notes, in the four languages: "A locked desktop", what that login does.
+
 ## 20261130.7
 
 - Carries the FreeRDP shadow server 20261130.5 from rdp-release-kit 20261130.6.
