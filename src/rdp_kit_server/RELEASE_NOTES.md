@@ -3,6 +3,25 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261130.1
+
+- Carries the FreeRDP shadow server 20261129.5 from rdp-release-kit 20261129.10, whose Linux session manager can
+  listen on a socket.
+- **Choose where the server listens.** On Linux: `uvx rdp-kit-server install --bind <address> --port <n>`. On Windows
+  and macOS: `--port <n>`. The default is unchanged: 127.0.0.1, port 3388, so only this computer can reach it and
+  clients come in over SSH. Run the same command on an existing install to move it.
+- **Updates keep your listener:** `uvx rdp-kit-server install` with no options keeps the address and port you have.
+  Before, Windows and macOS went back to port 3388.
+- **New: `--socket`** (Linux, session manager). `uvx rdp-kit-server install --socket` makes the server listen on
+  `/run/freerdp-sesman/sesman.socket` instead of a port. Only members of the group `freerdp-sesman` can open it;
+  install adds you (log in again, or run `newgrp freerdp-sesman`). Connect with `ssh -L
+  13388:/run/freerdp-sesman/sesman.socket <user>@<this computer>`, then open `127.0.0.1:13388`. Uninstall takes you
+  out of the group, and removes the group when no one is left in it.
+- **`doctor` warns when other computers can reach the login screen directly**, without SSH, that is, when the server
+  listens on an address other than 127.0.0.1 or ::1. The warning gives the command that fixes it.
+- README: the macOS camera line now says what's true. The Mac build is signed, but the camera isn't there yet: it
+  needs two Apple profiles and a test on a real Mac.
+
 ## 20261129.3
 
 - Carries the FreeRDP shadow server 20261129.4 from rdp-release-kit 20261129.9. On macOS and Windows only the
