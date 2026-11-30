@@ -214,6 +214,7 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
             os.chown(path, 0, 0, follow_symlinks=False)
             mode_bits = path.lstat().st_mode & 0o7777
             os.chmod(path, mode_bits & ~0o022)
+    relabel(opt)
     done("dir", path=str(opt))
 
     say(f"== {units / unit}")
@@ -240,6 +241,43 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
         raise Stop(f"{unit} started but does not listen on {listen.text()}: "
                    f"sudo journalctl -u {unit.removesuffix('.service')}")
     return record
+
+
+def selinux_enabled() -> bool:
+    return bool(shutil.which("selinuxenabled")) and run(
+        ["selinuxenabled"], check=False, quiet=True).returncode == 0
+
+
+def relabel(path: Path) -> None:
+    """The SELinux policy's own labels on what install copied (bin_t for /opt/*/bin), where
+    SELinux is on; nothing to do, and nothing said, where it is not."""
+    if not selinux_enabled() or not shutil.which("restorecon"):
+        return
+    run(["restorecon", "-R", str(path)], check=False, quiet=True)
+
+
+def selinux_type(path: Path) -> str:
+    """The type in a file's SELinux label (bin_t), or "" when it has none or SELinux is off."""
+    try:
+        label = os.getxattr(path, "security.selinux")
+    except (OSError, AttributeError):  # no label; os.getxattr is Linux only
+        return ""
+    parts = label.rstrip(b"\0").decode("utf-8", "replace").split(":")
+    return parts[2] if len(parts) > 2 else ""
+
+
+def _selinux(binary: Path) -> Check | None:
+    """The session manager runs under systemd (init_t), which may not run a file labelled for a
+    home folder: an install by rdp-kit-server 20261130.1 and older copied the uv cache's label."""
+    if not selinux_enabled():
+        return None
+    kind = selinux_type(binary)
+    if not kind:
+        return None
+    if kind.endswith("_home_t"):
+        return Check("selinux", FIX, f"{binary} carries the SELinux label {kind} (copied from a home "
+                     "folder): systemd may not run it", f"sudo restorecon -R {OPT}")
+    return Check("selinux", OK, f"SELinux: the server is labelled {kind}")
 
 
 def _wait_listen(listen: lis.Listen, seconds: float) -> bool:
@@ -411,6 +449,8 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
         checks.append(Check("running", FIX, f"{unit} is {active or 'unknown'} ({enabled})",
                             f"{start}; its log: {log}"))
     checks.append(_version(opt, record, bundled))
+    if sesman and (label := _selinux(opt / "bin" / "freerdp-shadow-sesman")):
+        checks.append(label)
 
     desktop = os.environ.get("XDG_CURRENT_DESKTOP", "")
     me = os.environ.get("USER") or ""

@@ -73,12 +73,32 @@ def copy_server(source: Path, target: Path) -> None:
     fresh = target.with_name(target.name + ".rdp-kit-server-new")
     if fresh.exists():
         shutil.rmtree(fresh)
-    shutil.copytree(source, fresh, ignore=shutil.ignore_patterns("__pycache__"))
+    copy_plain(source, fresh)
     (fresh / MARKER).write_text("installed by rdp-kit-server; its uninstall removes this folder\n",
                                 encoding="utf-8")
     if target.exists():
         remove_tree(target)
     os.replace(fresh, target)
+
+
+def copy_plain(source: Path, target: Path) -> None:
+    """source's files copied to a new folder target: their contents and modes only, no owners,
+    times or extended attributes. shutil.copytree copies every extended attribute (copystat,
+    on each file and folder), and run as root that includes security.selinux: the server kept
+    the uv cache's label (cache_home_t) in /opt, and systemd may not run a file labelled for a
+    home folder ("Failed at step EXEC ...: Permission denied"). New files take the label
+    their folder gives them instead, and linux.relabel then sets the policy's own."""
+    folders = []
+    for root, dirs, files in os.walk(source, followlinks=True):  # copytree followed them too
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        here = Path(root)
+        there = target / here.relative_to(source)
+        there.mkdir(parents=here == source)
+        folders.append((here, there))
+        for name in files:
+            shutil.copy(here / name, there / name)  # copyfile + copymode: no xattrs
+    for here, there in reversed(folders):  # a read-only folder's mode only once it is filled
+        shutil.copymode(here, there)
 
 
 def remove_tree(path: Path) -> bool:

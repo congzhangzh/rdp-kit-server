@@ -504,3 +504,13 @@ def test_only_the_exec_line_is_rewritten_not_the_comments():
              if ln.startswith("ExecStart=")][0]
     assert f"--socket {lis.DEFAULT_SOCKET} --socket-group freerdp-sesman --headless-group" in start
     assert "--bind" not in start
+
+
+@linux_only
+def test_install_relabels_the_server_where_selinux_is_on(box, monkeypatch):
+    linux = box.linux
+    monkeypatch.setattr(linux, "selinux_enabled", lambda: True)
+    monkeypatch.setattr(linux.shutil, "which", lambda name: f"/usr/sbin/{name}")
+    linux.install("sesman", None, box.server, for_user="alice", listen=lis.Listen())
+    relabel = box.ran.index(["restorecon", "-R", str(linux.OPT)])
+    assert relabel < box.ran.index(["systemctl", "daemon-reload"])  # before systemd runs it
