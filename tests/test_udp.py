@@ -111,8 +111,8 @@ def test_the_session_manager_on_a_socket_has_no_udp():
     on_socket = with_listen(SESMAN_UNIT, lis.Listen(socket=lis.DEFAULT_SOCKET))
     with pytest.raises(Stop) as e:
         with_udp(on_socket, True)
-    assert str(e.value) == UDP_SOCKET == ("--udp needs an address: the session manager on a socket "
-                                          "(--socket) has none for UDP; use --bind/--port")
+    assert str(e.value) == UDP_SOCKET == ("--udp needs a network address, and a socket (--socket) has none: "
+                                          "use --bind <address> instead")
     assert with_udp(on_socket, False) == on_socket
 
 
@@ -304,13 +304,13 @@ def test_session_manager_on_a_socket_refuses_udp(box, monkeypatch):
     # an update of a socket install asked for --udp: refused before it is stopped
     box.linux.install("sesman", None, box.server, for_user="alice", listen=sock)
     box.ran.clear()
-    with pytest.raises(Stop, match="needs an address"):
+    with pytest.raises(Stop, match="needs a network address"):
         box.linux.install("sesman", None, box.server, for_user="alice", listen=None, udp=True)
     assert box.ran == [] and "--udp" not in box.sesman_unit.read_text(encoding="utf-8")
     # UDP on an address, then onto a socket: --no-udp with it
     record = box.linux.install("sesman", None, box.server, for_user="alice", listen=lis.Listen("192.0.2.5"),
                                udp=True)
-    with pytest.raises(Stop, match="needs an address"):
+    with pytest.raises(Stop, match="needs a network address"):
         box.linux.install("sesman", None, box.server, for_user="alice", listen=sock)
     record = box.linux.install("sesman", None, box.server, for_user="alice", listen=sock, udp=False)
     assert not record.udp and "--udp" not in box.sesman_unit.read_text(encoding="utf-8")
@@ -344,7 +344,7 @@ def test_other_platforms_refuse_udp(bundled, monkeypatch, capsys):
     for platform in ("win32", "darwin"):
         monkeypatch.setattr(cli.sys, "platform", platform)
         assert cli.main(["install", "--udp"]) == 2
-        assert "rdp-kit-server: --udp is for Linux for now; here the server offers TCP only" in \
+        assert "rdp-kit-server: --udp is for Linux for now; this server offers TCP only" in \
             capsys.readouterr().out
 
 
@@ -370,8 +370,8 @@ def test_udp_with_a_socket_is_refused_at_once(bundled, monkeypatch, capsys):
     monkeypatch.setattr(cli, "_do", lambda args: pytest.fail("nothing runs"))
     monkeypatch.setattr(cli, "run_as_admin", lambda inner, why: pytest.fail("no admin rights asked"))
     assert cli.main(["install", "--udp", "--socket", "--mode", "sesman"]) == 2
-    assert ("rdp-kit-server: --udp needs an address: the session manager on a socket (--socket) has none "
-            "for UDP; use --bind/--port") in capsys.readouterr().out
+    assert ("rdp-kit-server: --udp needs a network address, and a socket (--socket) has none: use --bind "
+            "<address> instead") in capsys.readouterr().out
 
 
 @linux_only

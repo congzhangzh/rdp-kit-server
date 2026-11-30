@@ -80,7 +80,7 @@ def cmd_install(args) -> int:
         raise Stop("--bind and --socket are for Linux for now; here the server listens on "
                    "127.0.0.1 (--port chooses the port)")
     if args.udp and not sys.platform.startswith("linux"):
-        raise Stop("--udp is for Linux for now; here the server offers TCP only")
+        raise Stop("--udp is for Linux for now; this server offers TCP only")
     mode, headless, why = pick_mode(args.mode)
     if asked and asked.socket and mode != "sesman":
         raise Stop("--socket is for the session manager (it listens for every user); this desktop "

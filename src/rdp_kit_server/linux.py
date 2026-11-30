@@ -79,8 +79,8 @@ UDP_OPTION = re.compile(r"[ \t]([/+-])multitransport(?::(\S*))?(?=\s|$)")
 # the session manager's own option, before its "--" (what follows is the shadow server's)
 SESMAN_UDP_OPTION = re.compile(r"[ \t]--udp(?=\s|$)")
 SESMAN_BINARY = re.compile(r"\S*freerdp-shadow-sesman(?=\s|$)")
-UDP_SOCKET = ("--udp needs an address: the session manager on a socket (--socket) has none for UDP; "
-              "use --bind/--port")
+UDP_SOCKET = ("--udp needs a network address, and a socket (--socket) has none: use --bind <address> "
+              "instead")
 UDP_MISSING = ("this host build has no UDP (FreeRDP built without WITH_RDPEUDP_SERVER); install a newer "
                "kit host (a newer rdp-kit-server carries it), or leave --udp out")
 UDP_MISSING_SESMAN = ("this host's session manager has no UDP relay (its --help has no --udp); install a "
