@@ -3,6 +3,18 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261130.7
+
+- Carries the FreeRDP shadow server 20261130.5 from rdp-release-kit 20261130.6.
+- **Linux, GNOME: unplugging one monitor keeps the others.** When a client with several monitors unplugs one, only
+  that monitor stops; the others keep their picture. Before, the monitors were matched by their order, and windows
+  could swap screens.
+- **Linux, GNOME 50 and newer: your client's display scale.** Each monitor gets the scale the client sends. On an
+  older GNOME, or when GNOME refuses it, the scale stays 1.0 as before.
+- **New in the README's Notes: shared drives** (Linux, preview), in the four languages: where they appear
+  (`~/RemoteDrives/<name>`), how a client shares one (RDP Kit Client, FreeRDP's `/drive`, Windows Remote Desktop),
+  and that they need the package `fuse3`.
+
 ## 20261130.6
 
 - Carries the FreeRDP shadow server 20261130.4 from rdp-release-kit 20261130.5.
