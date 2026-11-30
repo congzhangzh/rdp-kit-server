@@ -20,6 +20,7 @@ import shutil
 import stat
 from pathlib import Path
 
+from rdp_kit_server import drive
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server, manifest_version
@@ -480,6 +481,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
 
     checks.append(_camera(me))
     checks.append(_encoder(opt / "bin" / "freerdp-shadow-cli"))
+    checks.extend(drive.checks(opt, Path.home()))  # the shadow server runs as this user
     checks.append(_ssh())
     return checks
 
