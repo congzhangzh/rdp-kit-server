@@ -3,6 +3,15 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261130.4
+
+- **New in the README: "Moving from xrdp"**, in English, Chinese, Japanese and French: install this server beside
+  xrdp, connect over SSH, then stop xrdp (and how to go back), and what changes for you.
+- **`doctor` notices xrdp** on Linux and says where it runs (its own setting: a port, or a socket); it can stay beside
+  this server.
+- **`doctor` checks what shared drives need** on Linux (the FUSE device and `fusermount3`, and a drive folder left
+  by a server that is gone). The server in this release has no shared drives yet, and says so.
+
 ## 20261130.3
 
 - Carries the FreeRDP shadow server 20261130.1 from rdp-release-kit 20261130.2.
