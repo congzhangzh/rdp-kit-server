@@ -62,6 +62,7 @@ What changes:
   desktop: KDE and sway sessions come later. On an X11 desktop (Xfce, MATE…), install shares the desktop you're logged
   in to; it doesn't start X11 sessions of its own.
 - **Files:** copy and paste files and pictures both ways, in GNOME too (xrdp does that only in Xorg sessions).
+- **Your drives:** a drive the client shares appears in `~/RemoteDrives/<name>` (xrdp: `~/thinclient_drives`).
 - **The same session again:** a reconnect takes you back to the session you left, as with xrdp.
 - `uvx rdp-kit-server doctor` tells you when xrdp is still running, and that the two can run side by side.
 
@@ -147,6 +148,7 @@ ssh -L 13388:/run/freerdp-sesman/sesman.socket <用户>@<这台电脑>
 
 - **你的桌面：** 直接登录进你自己的 GNOME 会话。没有 xrdp 的登录界面，也不能选桌面：KDE 和 sway 会话以后支持。在 X11 桌面（Xfce、MATE 等）上，install 会共享你已经登录的桌面，但不会自己启动 X11 会话。
 - **文件：** 文件和图片可以双向复制粘贴，GNOME 里也可以（xrdp 只在 Xorg 会话里可以）。
+- **你的驱动器：** 客户端共享的驱动器出现在 `~/RemoteDrives/<名字>`（xrdp 是 `~/thinclient_drives`）。
 - **回到同一个会话：** 重新连接会回到你离开的会话，和 xrdp 一样。
 - `uvx rdp-kit-server doctor` 会告诉你 xrdp 是否还在运行，并说明两者可以同时运行。
 
@@ -224,6 +226,7 @@ ssh -L 13388:/run/freerdp-sesman/sesman.socket <ユーザー>@<このコンピ�
 
 - **デスクトップ：** 自分の GNOME セッションに直接ログインします。xrdp のログイン画面もデスクトップの選択もありません。KDE と sway のセッションは今後対応します。X11 のデスクトップ（Xfce、MATE など）では、install はログイン中のデスクトップを共有しますが、X11 のセッションを自分で起動することはありません。
 - **ファイル：** ファイルや画像を双方向にコピー＆ペーストでき、GNOME でも使えます（xrdp は Xorg のセッションだけ）。
+- **ドライブ：** クライアントが共有したドライブは `~/RemoteDrives/<名前>` に現れます（xrdp は `~/thinclient_drives`）。
 - **同じセッションに戻る：** 再接続すると、xrdp と同じく、離れたセッションに戻ります。
 - `uvx rdp-kit-server doctor` は、xrdp がまだ動いているかどうかと、両方を並べて動かせることを教えてくれます。
 
@@ -313,6 +316,7 @@ Ce qui change :
   bureau sur lequel vous êtes connecté ; il ne lance pas de session X11 lui-même.
 - **Les fichiers :** copiez-collez fichiers et images dans les deux sens, sous GNOME aussi (xrdp ne le fait que dans
   les sessions Xorg).
+- **Vos lecteurs :** un lecteur partagé par le client apparaît dans `~/RemoteDrives/<nom>` (xrdp : `~/thinclient_drives`).
 - **La même session :** une reconnexion vous ramène à la session quittée, comme avec xrdp.
 - `uvx rdp-kit-server doctor` vous dit si xrdp tourne encore, et que les deux peuvent cohabiter.
 

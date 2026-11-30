@@ -3,6 +3,21 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261130.5
+
+- Carries the FreeRDP shadow server 20261130.4 from rdp-release-kit 20261130.5.
+- **Linux: a client's shared drives (preview).** A folder or drive the client shares (FreeRDP's
+  `/drive:<name>,<folder>`) appears in `~/RemoteDrives/<name>` while the client is connected, and is gone when it
+  leaves. It is your own mount, as your user: no root, and nobody else on the computer sees it. It needs
+  FUSE 3 (`/dev/fuse` and `fusermount3`, from the package `fuse3`); the server brings its own libfuse. Moving from
+  xrdp: it was `~/thinclient_drives` there.
+- **`doctor` checks what the shared drives need** on Linux: `/dev/fuse` and that your user may open it,
+  `fusermount3` and its setuid bit, and a drive folder left by a server that is gone, each with the command that
+  fixes it; else one line, "a client's shared drives show in ~/RemoteDrives".
+- **Linux, GNOME: a two-monitor client gets its two monitors from the start.** The session manager could first
+  give it the desktop as one monitor, before its monitors were ready.
+- The README's "Moving from xrdp" names the drive folder.
+
 ## 20261130.4
 
 - **New in the README: "Moving from xrdp"**, in English, Chinese, Japanese and French: install this server beside

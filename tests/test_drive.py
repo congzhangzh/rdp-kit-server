@@ -222,3 +222,11 @@ def test_doctor_has_the_drive_lines(monkeypatch, tmp_path):
                      kit_release="k")
     ids = [c.id for c in linux.doctor(record, None)]
     assert "drive" in ids and ids.index("drive") < ids.index("ssh")
+
+
+def test_a_server_with_its_own_libfuse_needs_none_here(host, tmp_path):
+    """The kit links libfuse 3.18.3 statically (MANIFEST's "from the host" has no libfuse3):
+    a computer without libfuse3 is fine, so no library line."""
+    host["libs"] = {"libm.so.6"}
+    opt = _server(tmp_path, True, MANIFEST.replace("  libfuse3.so.3\n", ""))
+    assert _lines(opt) == [(OK, "a client's shared drives show in /home/alice/RemoteDrives", "")]
