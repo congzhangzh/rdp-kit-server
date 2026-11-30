@@ -49,6 +49,10 @@ class Record:
     items: list[dict] = field(default_factory=list)
     path: Path | None = field(default=None, repr=False, compare=False)
 
+    def updating_to(self, server_version: str, kit_release: str) -> None:
+        """An update: the server it now has, and the rdp-kit-server that put it there."""
+        self.server_version, self.kit_release, self.tool_version = server_version, kit_release, __version__
+
     def add(self, kind: str, **what) -> None:
         self.items.append({"kind": kind, **what})
         self.save()

@@ -153,3 +153,15 @@ def test_the_readme_names_the_same_client_as_the_hint():
     assert CLIENT_HINT == "uvx rdp-kit-client"
     assert readme.count(f"`{CLIENT_HINT}`") == 4  # once per language
     assert "freerdp-tk" not in readme
+
+
+def test_an_update_records_the_rdp_kit_server_that_made_it(nowhere, monkeypatch):
+    r = rec.new(nowhere / "system", mode="sesman", port=3388, server_version="1", kit_release="k1")
+    r.tool_version = "20261129.3"  # the one that installed it
+    r.save()
+    back = rec.load(nowhere / "system")
+    back.updating_to("2", "k2")
+    back.save()
+    again = rec.load(nowhere / "system")
+    assert (again.server_version, again.kit_release, again.tool_version) == ("2", "k2", rec.__version__)
+    assert again.installed == r.installed  # when it was first installed stays

@@ -185,7 +185,7 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
                 raise Stop(f"{why}: it stays stopped. Choose another, or stop that one, then "
                            "rdp-kit-server install again")
             say(f"== it listened on {was.text()}, now on {listen.text()}")
-        record.server_version, record.kit_release = server.version, server.kit_release
+        record.updating_to(server.version, server.kit_release)
         lis.store(record, listen)
         record.save()
 

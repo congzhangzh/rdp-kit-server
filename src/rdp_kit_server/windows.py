@@ -92,8 +92,8 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
         if service_exists():
             run([str(target / "freerdp-shadow-service.exe"), "uninstall"], check=False)
         record.items = [i for i in record.items if i["kind"] != "service"]
-        record.server_version, record.kit_release, record.port = (
-            server.version, server.kit_release, port)
+        record.updating_to(server.version, server.kit_release)
+        record.port = port
         record.save()
 
     def done(kind: str, **what) -> None:

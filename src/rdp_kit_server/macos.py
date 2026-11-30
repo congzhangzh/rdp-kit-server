@@ -77,8 +77,8 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
         record = old
         say(f"== updating {old.server_version} (kit {old.kit_release}) to {server.version} "
             f"(kit {server.kit_release})")
-        record.server_version, record.kit_release, record.port = (
-            server.version, server.kit_release, port)
+        record.updating_to(server.version, server.kit_release)
+        record.port = port
         record.save()
     # it stops what it installed before, copies the app, starts both and says what to allow
     say("== install-daemon.sh (the kit's own)")
