@@ -1,7 +1,9 @@
 """RDP's UDP transport, opt-in (the release manager, 2026-11-30): install --udp puts /multitransport
-in the user unit's ExecStart, an update keeps it, --no-udp takes it out; a host built without
-it, the session manager and the other platforms are refused; doctor says where UDP is offered
-and warns when it can't reach a client (a loopback address or a socket: SSH tunnels TCP only)."""
+in the user unit's ExecStart, or --udp in the session manager's (Boss Cong, 2026-11-30: it relays
+UDP to each user's shadow server); an update keeps it, --no-udp takes it out; a host built
+without it, the session manager on a socket and the other platforms are refused; doctor says
+where UDP is offered and warns when it can't reach a client (a loopback address or a socket:
+SSH tunnels TCP only)."""
 
 # ruff: noqa: E501  (the kit's unit lines below are copied as they are)
 from __future__ import annotations
@@ -71,13 +73,66 @@ def test_any_form_of_the_option_in_a_kit_unit():
 
 
 @linux_only
-def test_the_session_manager_unit_has_no_udp():
-    from rdp_kit_server.linux import UDP_SESMAN, with_udp
+def test_the_session_manager_unit_takes_udp_after_its_path():
+    from rdp_kit_server.linux import offers_udp, with_listen, with_udp
 
+    text = with_udp(with_listen(SESMAN_UNIT, lis.Listen("192.0.2.5", 4000)), True)
+    assert exec_line(text) == ("ExecStart=/opt/freerdp-host/bin/freerdp-shadow-sesman --udp --bind 192.0.2.5 "
+                               "--port 4000 --headless-group freerdp-headless --shadow "
+                               "/opt/freerdp-host/bin/freerdp-shadow-cli -- /gfx-av1 /gfx-av2")
+    assert offers_udp(text) and not offers_udp(SESMAN_UNIT)
+    assert "multitransport" not in text  # the session manager adds it for each shadow server itself
+    assert with_udp(text, True) == text  # never twice
+    assert with_udp(text, False) == with_listen(SESMAN_UNIT, lis.Listen("192.0.2.5", 4000))
     assert with_udp(SESMAN_UNIT, False) == SESMAN_UNIT
-    with pytest.raises(Stop, match="local socket") as e:
-        with_udp(SESMAN_UNIT, True)
-    assert str(e.value) == UDP_SESMAN
+
+
+@linux_only
+def test_the_session_manager_unit_reads_only_its_own_options():
+    from rdp_kit_server.linux import offers_udp, with_udp
+
+    # after "--" the options are the shadow server's: neither taken for the session manager's
+    # nor taken out
+    theirs = SESMAN_UNIT.replace("-- /gfx-av1", "-- --udp /multitransport /gfx-av1")
+    assert not offers_udp(theirs)
+    assert "-- --udp /multitransport /gfx-av1" in exec_line(with_udp(theirs, False))
+    assert exec_line(with_udp(theirs, True)).startswith(
+        "ExecStart=/opt/freerdp-host/bin/freerdp-shadow-sesman --udp --bind 127.0.0.1")
+    # a kit unit that has it already, elsewhere among the session manager's options
+    kits = SESMAN_UNIT.replace("--headless-group", "--udp --headless-group")
+    assert offers_udp(kits) and exec_line(with_udp(kits, True)).count("--udp") == 1
+    assert "--udp" not in exec_line(with_udp(kits, False))
+
+
+@linux_only
+def test_the_session_manager_on_a_socket_has_no_udp():
+    from rdp_kit_server.linux import UDP_SOCKET, with_listen, with_udp
+
+    on_socket = with_listen(SESMAN_UNIT, lis.Listen(socket=lis.DEFAULT_SOCKET))
+    with pytest.raises(Stop) as e:
+        with_udp(on_socket, True)
+    assert str(e.value) == UDP_SOCKET == ("--udp needs an address: the session manager on a socket "
+                                          "(--socket) has none for UDP; use --bind/--port")
+    assert with_udp(on_socket, False) == on_socket
+
+
+@linux_only
+def test_sesman_has_udp_reads_its_help_on_stderr(monkeypatch, tmp_path):
+    from rdp_kit_server import linux
+
+    relay = ("  --udp                    also RDP's UDP on --bind/--port, relayed to each user's\n"
+             "                           shadow server (not with --socket)\n")
+    for out, err, want in (("", relay, True), (relay, "", True), ("", "  --socket <path>\n", False),
+                           ("", "  --udp-port <n>\n", False), ("", "", False)):
+        asked = []
+
+        def run(cmd, out=out, err=err, asked=asked, **k):
+            asked.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, out, err)
+
+        monkeypatch.setattr(linux, "run", run)
+        assert linux.sesman_has_udp(tmp_path) is want, err
+        assert asked == [[str(tmp_path / "bin" / "freerdp-shadow-sesman"), "--help"]]
 
 
 @linux_only
@@ -102,7 +157,7 @@ def test_shadow_has_udp_reads_its_help(monkeypatch, tmp_path):
 
 @pytest.fixture
 def box(monkeypatch, tmp_path):
-    """linux.install of the user unit against folders in tmp_path: systemctl recorded, not run."""
+    """linux.install against folders in tmp_path: systemctl recorded, not run."""
     from rdp_kit_server import linux
     from rdp_kit_server.bundle import Server
 
@@ -126,6 +181,9 @@ def box(monkeypatch, tmp_path):
     monkeypatch.setattr(linux, "selinux_enabled", lambda: False)
     has_udp = [True]
     monkeypatch.setattr(linux, "shadow_has_udp", lambda path: has_udp[0])
+    sesman_udp = [True]
+    monkeypatch.setattr(linux, "sesman_has_udp", lambda path: sesman_udp[0])
+    monkeypatch.setattr(linux, "sesman_has_socket", lambda path: True)
     ran: list[list[str]] = []
 
     def run(cmd, check=True, timeout=120, quiet=False):
@@ -134,7 +192,7 @@ def box(monkeypatch, tmp_path):
 
     monkeypatch.setattr(linux, "run", run)
     return type("Box", (), {"linux": linux, "server": Server(server, "20261130.6", "k7", "a"),
-                            "ran": ran, "has_udp": has_udp, "tmp": tmp_path,
+                            "ran": ran, "has_udp": has_udp, "sesman_udp": sesman_udp, "tmp": tmp_path,
                             "unit": tmp_path / "home" / ".config" / "systemd" / "user" / linux.USER_UNIT,
                             "sesman_unit": tmp_path / "units" / linux.SESMAN})
 
@@ -200,14 +258,62 @@ def test_a_host_without_udp_is_refused_before_anything_changes(box):
 
 
 @linux_only
-def test_the_session_manager_is_refused(box):
-    from rdp_kit_server.linux import UDP_SESMAN
+def test_session_manager_udp_install_update_and_off(box, capsys):
+    linux = box.linux
+    mesh = lis.Listen("192.0.2.5")
+    record = linux.install("sesman", None, box.server, for_user="alice", listen=mesh, udp=True)
+    start = exec_line(box.sesman_unit.read_text(encoding="utf-8"))
+    assert "freerdp-shadow-sesman --udp --bind 192.0.2.5 --port 3388 " in start and "multitransport" not in start
+    assert record.udp and rec.load(box.tmp / "system").udp
 
+    record = linux.install("sesman", None, box.server, for_user="alice", listen=None, udp=None)
+    assert linux.offers_udp(box.sesman_unit.read_text(encoding="utf-8")) and record.udp and lis.of(record) == mesh
+    assert "UDP:" not in capsys.readouterr().out
+
+    record = linux.install("sesman", None, box.server, for_user="alice", listen=None, udp=False)
+    assert "--udp" not in box.sesman_unit.read_text(encoding="utf-8") and not record.udp
+    assert "== UDP: off now" in capsys.readouterr().out
+
+
+@linux_only
+def test_session_manager_without_the_relay_is_refused_before_anything_changes(box):
+    from rdp_kit_server.linux import UDP_MISSING, UDP_MISSING_SESMAN
+
+    box.sesman_udp[0] = False
     with pytest.raises(Stop) as e:
+        box.linux.install("sesman", None, box.server, for_user="alice", listen=lis.Listen("192.0.2.5"), udp=True)
+    assert str(e.value) == UDP_MISSING_SESMAN and "no UDP relay" in UDP_MISSING_SESMAN
+    assert not box.sesman_unit.exists() and rec.load(box.tmp / "system") is None and box.ran == []
+    # the relay, but a shadow server without /multitransport to hand the tunnel to
+    box.sesman_udp[0], box.has_udp[0] = True, False
+    with pytest.raises(Stop) as e:
+        box.linux.install("sesman", None, box.server, for_user="alice", listen=lis.Listen("192.0.2.5"), udp=True)
+    assert str(e.value) == UDP_MISSING and not box.sesman_unit.exists()
+
+
+@linux_only
+def test_session_manager_on_a_socket_refuses_udp(box, monkeypatch):
+    from rdp_kit_server.linux import UDP_SOCKET
+
+    (box.tmp / "run").mkdir()
+    sock = lis.Listen(socket=str(box.tmp / "run" / "s.socket"))  # never the host's /run
+    monkeypatch.setattr(box.linux, "_add_socket_group", lambda record, user: None)  # tested elsewhere
+    with pytest.raises(Stop) as e:
+        box.linux.install("sesman", None, box.server, for_user="alice", listen=sock, udp=True)
+    assert str(e.value) == UDP_SOCKET and not box.sesman_unit.exists()
+    # an update of a socket install asked for --udp: refused before it is stopped
+    box.linux.install("sesman", None, box.server, for_user="alice", listen=sock)
+    box.ran.clear()
+    with pytest.raises(Stop, match="needs an address"):
         box.linux.install("sesman", None, box.server, for_user="alice", listen=None, udp=True)
-    assert str(e.value) == UDP_SESMAN and not box.sesman_unit.exists()
-    box.linux.install("sesman", None, box.server, for_user="alice", listen=None, udp=False)
-    assert "multitransport" not in box.sesman_unit.read_text(encoding="utf-8")
+    assert box.ran == [] and "--udp" not in box.sesman_unit.read_text(encoding="utf-8")
+    # UDP on an address, then onto a socket: --no-udp with it
+    record = box.linux.install("sesman", None, box.server, for_user="alice", listen=lis.Listen("192.0.2.5"),
+                               udp=True)
+    with pytest.raises(Stop, match="needs an address"):
+        box.linux.install("sesman", None, box.server, for_user="alice", listen=sock)
+    record = box.linux.install("sesman", None, box.server, for_user="alice", listen=sock, udp=False)
+    assert not record.udp and "--udp" not in box.sesman_unit.read_text(encoding="utf-8")
 
 
 # --- the command line ----------------------------------------------------------------------
@@ -238,16 +344,34 @@ def test_other_platforms_refuse_udp(bundled, monkeypatch, capsys):
     for platform in ("win32", "darwin"):
         monkeypatch.setattr(cli.sys, "platform", platform)
         assert cli.main(["install", "--udp"]) == 2
-        assert ("rdp-kit-server: --udp is for Linux for now (your own desktop's server, --mode user-unit); "
-                "here the server offers TCP only") in capsys.readouterr().out
+        assert "rdp-kit-server: --udp is for Linux for now; here the server offers TCP only" in \
+            capsys.readouterr().out
 
 
 @linux_only
-def test_the_session_manager_mode_refuses_udp_at_once(bundled, monkeypatch, capsys):
+def test_the_session_manager_modes_pass_udp_on(bundled, monkeypatch, capsys):
+    from rdp_kit_server import linux
+
+    asked = []
+    monkeypatch.setattr(cli, "is_admin", lambda: False)
+    monkeypatch.setattr(cli, "run_as_admin", lambda inner, why: asked.append(inner) or 0)
+    monkeypatch.setattr(linux, "connect_lines", lambda record: [])
+    for mode in ("sesman", "headless"):
+        assert cli.main(["install", "--mode", mode, "--bind", "192.0.2.5", "--udp"]) == 0
+        args = cli._inner_parser().parse_args(asked[-1][1:])
+        assert args.mode == "sesman" and args.udp is True and args.bind == "192.0.2.5"
+        assert (args.headless_user is not None) == (mode == "headless")
+    assert cli.main(["install", "--mode", "sesman", "--no-udp"]) == 0
+    assert cli._inner_parser().parse_args(asked[-1][1:]).udp is False
+
+
+@linux_only
+def test_udp_with_a_socket_is_refused_at_once(bundled, monkeypatch, capsys):
     monkeypatch.setattr(cli, "_do", lambda args: pytest.fail("nothing runs"))
     monkeypatch.setattr(cli, "run_as_admin", lambda inner, why: pytest.fail("no admin rights asked"))
-    assert cli.main(["install", "--udp", "--mode", "sesman"]) == 2
-    assert "--udp works with your own desktop's server (--mode user-unit)" in capsys.readouterr().out
+    assert cli.main(["install", "--udp", "--socket", "--mode", "sesman"]) == 2
+    assert ("rdp-kit-server: --udp needs an address: the session manager on a socket (--socket) has none "
+            "for UDP; use --bind/--port") in capsys.readouterr().out
 
 
 @linux_only
@@ -313,6 +437,21 @@ def test_doctor_says_where_udp_is_offered(tmp_path):
     checks = udp_checks(_record(tmp_path, udp=True, bind="192.0.2.5", port=4000), unit)
     assert [(c.id, c.status, c.text) for c in checks] == [
         ("udp", OK, 'UDP offered on 192.0.2.5:4000 (for clients that tick "Use UDP")')]
+
+
+@linux_only
+def test_doctor_reads_the_session_managers_udp(tmp_path):
+    from rdp_kit_server.linux import udp_checks, with_listen, with_udp
+
+    unit = with_udp(with_listen(SESMAN_UNIT, lis.Listen("192.0.2.5")), True)
+    record = rec.new(tmp_path, mode="sesman", port=3388, server_version="1", kit_release="k", udp=True)
+    lis.store(record, lis.Listen("192.0.2.5"))
+    assert [(c.id, c.status, c.text) for c in udp_checks(record, unit)] == [
+        ("udp", OK, 'UDP offered on 192.0.2.5:3388 (for clients that tick "Use UDP")')]
+    assert [c.status for c in udp_checks(record, with_listen(SESMAN_UNIT, lis.Listen("192.0.2.5")))] == [OFF]
+    lis.store(record, lis.Listen())  # on 127.0.0.1: the same warning as the user unit's
+    checks = {c.id: c for c in udp_checks(record, with_udp(SESMAN_UNIT, True))}
+    assert checks["udp"].status == OK and checks["udp-tunnel"].status == WARN
 
 
 @linux_only

@@ -80,17 +80,16 @@ def cmd_install(args) -> int:
         raise Stop("--bind and --socket are for Linux for now; here the server listens on "
                    "127.0.0.1 (--port chooses the port)")
     if args.udp and not sys.platform.startswith("linux"):
-        raise Stop("--udp is for Linux for now (your own desktop's server, --mode user-unit); "
-                   "here the server offers TCP only")
+        raise Stop("--udp is for Linux for now; here the server offers TCP only")
     mode, headless, why = pick_mode(args.mode)
-    if args.udp and mode != "user-unit":
-        from rdp_kit_server.linux import UDP_SESMAN  # Linux only, as checked above
-
-        raise Stop(UDP_SESMAN)
     if asked and asked.socket and mode != "sesman":
         raise Stop("--socket is for the session manager (it listens for every user); this desktop "
                    "gets its own desktop's server, which listens on a port: add --mode sesman, "
                    "or leave --socket out")
+    if args.udp and asked and asked.socket:
+        from rdp_kit_server.linux import UDP_SOCKET  # Linux only, as checked above
+
+        raise Stop(UDP_SOCKET)
     who = installing_user()
     headless_user = who if headless else None
     say(f"rdp-kit-server {__version__}: the FreeRDP shadow server {server.version} "
@@ -375,10 +374,10 @@ def parser() -> argparse.ArgumentParser:
                         "every user), user-unit (your own desktop session, no root: any X11 desktop or "
                         "GNOME), headless (the session manager, and you get a headless GNOME)")
     i.add_argument("--udp", action=argparse.BooleanOptionalAction,
-                   help="Linux, your own desktop's server (--mode user-unit): also offer RDP's UDP "
-                        "transport on the same address and port, to clients that tick Use UDP. UDP "
-                        "can't cross an SSH tunnel: bind a mesh address with --bind. --no-udp turns "
-                        "it off; an update without either keeps what it has")
+                   help="Linux: also offer RDP's UDP transport on the same address and port, to "
+                        "clients that tick Use UDP (the session manager or your own desktop's server; "
+                        "not with --socket). UDP can't cross an SSH tunnel: bind a mesh address with "
+                        "--bind. --no-udp turns it off; an update without either keeps what it has")
     i.epilog = "--socket and --bind/--port can't be used together."
     i.set_defaults(run=cmd_install)
     u = sub.add_parser("uninstall", help="remove exactly what install put here")

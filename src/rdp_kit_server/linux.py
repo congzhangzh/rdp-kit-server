@@ -66,17 +66,25 @@ def why_admin(mode: str, port: int, headless_user: str | None) -> list[str]:
 
 SESMAN_LISTEN = re.compile(r"--bind \S+ --port \d+")
 CLI_LISTEN = re.compile(r"/bind-address:\S+ /port:\d+")
-# RDP's UDP transport (MS-RDPEMT), opt-in (the release manager, 2026-11-30): the shadow server
-# offers it with /multitransport and binds UDP on the address and port each client's TCP
-# connection came in on, so it follows --bind/--port by itself
+# RDP's UDP transport (MS-RDPEMT), opt-in (the release manager, 2026-11-30). The user unit's
+# shadow server offers it with /multitransport and binds UDP on the address and port each
+# client's TCP connection came in on, so it follows --bind/--port by itself. The session
+# manager (Boss Cong, 2026-11-30) takes --udp: it owns UDP on its own --bind/--port and relays
+# each tunnel to the user's shadow server, which it starts with /multitransport itself.
 UDP = "/multitransport"
+SESMAN_UDP = "--udp"
 # the option in an ExecStart= line, in any form a kit's unit could have it (+multitransport,
 # -multitransport, /multitransport:off); the last one is what the server goes by
 UDP_OPTION = re.compile(r"[ \t]([/+-])multitransport(?::(\S*))?(?=\s|$)")
-UDP_SESMAN = ("--udp works with your own desktop's server (--mode user-unit) for now: the session manager "
-              "hands each connection over a local socket, which has no address for UDP")
+# the session manager's own option, before its "--" (what follows is the shadow server's)
+SESMAN_UDP_OPTION = re.compile(r"[ \t]--udp(?=\s|$)")
+SESMAN_BINARY = re.compile(r"\S*freerdp-shadow-sesman(?=\s|$)")
+UDP_SOCKET = ("--udp needs an address: the session manager on a socket (--socket) has none for UDP; "
+              "use --bind/--port")
 UDP_MISSING = ("this host build has no UDP (FreeRDP built without WITH_RDPEUDP_SERVER); install a newer "
                "kit host (a newer rdp-kit-server carries it), or leave --udp out")
+UDP_MISSING_SESMAN = ("this host's session manager has no UDP relay (its --help has no --udp); install a "
+                      "newer kit host (a newer rdp-kit-server carries it), or leave --udp out")
 
 
 def with_listen(text: str, listen: lis.Listen) -> str:
@@ -110,17 +118,29 @@ def with_listen(text: str, listen: lis.Listen) -> str:
                    else f"/bind-address:{listen.bind} /port:{listen.port}")
 
 
+def _sesman_options(line: str) -> tuple[str, str]:
+    """A session manager ExecStart= line cut where its own options end: (its part, the rest
+    from " -- " on, the shadow server's options)."""
+    head, sep, tail = line.partition(" -- ")
+    return head, sep + tail
+
+
 def with_udp(text: str, udp: bool) -> str:
-    """The user unit with RDP's UDP transport offered (/multitransport, just after where it
-    listens) or not (any form of the option taken out). The session manager's unit is left as
-    it is: its server has no address for UDP."""
-    if "freerdp-shadow-sesman" in text:
-        if udp:
-            raise Stop(UDP_SESMAN)
-        return text
+    """The kit's unit with RDP's UDP transport offered or not (any form of the option taken out
+    first): the session manager's --udp just after its path, the user unit's /multitransport
+    just after where it listens."""
     lines = text.split("\n")
-    # with_listen ran first: one ExecStart= line, with one /bind-address /port in it
+    # with_listen ran first: one ExecStart= line, with one listener in it
     start = next(i for i, line in enumerate(lines) if line.startswith("ExecStart="))
+    if "freerdp-shadow-sesman" in text:
+        head, rest = _sesman_options(lines[start])
+        head = SESMAN_UDP_OPTION.sub("", head)
+        if udp:
+            if re.search(r"[ \t]--socket[ \t]", head):
+                raise Stop(UDP_SOCKET)
+            head = SESMAN_BINARY.sub(lambda m: f"{m[0]} {SESMAN_UDP}", head, count=1)
+        lines[start] = head + rest
+        return "\n".join(lines)
     line = UDP_OPTION.sub("", lines[start])
     if udp:
         line = CLI_LISTEN.sub(lambda m: f"{m[0]} {UDP}", line, count=1)
@@ -129,15 +149,18 @@ def with_udp(text: str, udp: bool) -> str:
 
 
 def offers_udp(text: str) -> bool:
-    """The unit's ExecStart= offers UDP (the unit on disk is what the server runs with): its
-    last /multitransport, +multitransport or /multitransport:on, and no -multitransport or
-    :off after it."""
+    """The unit's ExecStart= offers UDP (the unit on disk is what the server runs with): the
+    session manager's --udp (before its "--"), or the user unit's last /multitransport,
+    +multitransport or /multitransport:on, with no -multitransport or :off after it."""
     for line in text.split("\n"):
-        if line.startswith("ExecStart="):
-            found = UDP_OPTION.findall(line)
-            if found:
-                sign, value = found[-1]
-                return sign != "-" and value.lower() in ("", "on", "true", "1")
+        if not line.startswith("ExecStart="):
+            continue
+        if SESMAN_BINARY.search(_sesman_options(line)[0]):
+            return bool(SESMAN_UDP_OPTION.search(_sesman_options(line)[0]))
+        found = UDP_OPTION.findall(line)
+        if found:
+            sign, value = found[-1]
+            return sign != "-" and value.lower() in ("", "on", "true", "1")
     return False
 
 
@@ -147,6 +170,13 @@ def shadow_has_udp(server: Path) -> bool:
     out = run([str(server / "bin" / "freerdp-shadow-cli"), "/help"], check=False, quiet=True,
               timeout=20)
     return "multitransport" in out.stdout + out.stderr
+
+
+def sesman_has_udp(server: Path) -> bool:
+    """The session manager the bundle carries relays UDP: its --help lists --udp (on stderr)."""
+    out = run([str(server / "bin" / "freerdp-shadow-sesman"), "--help"], check=False, quiet=True,
+              timeout=20)
+    return re.search(r"(?<!\S)--udp(?!\S)", out.stdout + out.stderr) is not None
 
 
 def sesman_has_socket(server: Path) -> bool:
@@ -217,9 +247,13 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
         raise Stop("this release's server can't listen on a socket yet; use --bind/--port "
                    "(the default is 127.0.0.1:3388)")
     udp = (old.udp if old else False) if udp is None else udp
-    if udp and mode != "user-unit":
-        raise Stop(UDP_SESMAN)
-    if udp and not shadow_has_udp(server.path):  # asked before anything is stopped or changed
+    if udp and listen.socket:
+        raise Stop(UDP_SOCKET)
+    # asked before anything is stopped or changed; the session manager starts each user's
+    # shadow server with /multitransport, so that one must know it too
+    if udp and mode == "sesman" and not sesman_has_udp(server.path):
+        raise Stop(UDP_MISSING_SESMAN)
+    if udp and not shadow_has_udp(server.path):
         raise Stop(UDP_MISSING)
     if not old:
         why = busy(listen)

@@ -43,8 +43,9 @@ class Record:
     # a record from before 20261129.4 has neither: 127.0.0.1
     bind: str = "127.0.0.1"
     socket: str = ""
-    # Linux user unit: the server offers RDP's UDP transport (/multitransport), asked for by
-    # install --udp and kept by an update; a record from before it has none: off
+    # Linux: the server offers RDP's UDP transport (the user unit's /multitransport, the session
+    # manager's --udp), asked for by install --udp and kept by an update; a record from before
+    # it has none: off
     udp: bool = False
     tool_version: str = __version__
     installed: str = field(default_factory=lambda: time.strftime("%Y-%m-%d %H:%M:%S %z"))
