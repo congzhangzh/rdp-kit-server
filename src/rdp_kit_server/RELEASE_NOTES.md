@@ -3,6 +3,21 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261130.9
+
+- Carries the FreeRDP shadow server 20261130.10 from rdp-release-kit 20261130.11, now built on upstream FreeRDP 3.34.0.
+- **Linux: UDP on your own network (opt-in).** `install --mode user-unit --bind <address> --udp` offers RDP's UDP
+  transport beside TCP, for clients that reach the server directly (the same network or your mesh, not SSH).
+  `install --bind <address> --udp` does the same through the session manager: every user's session gets UDP, headless
+  ones included. Up to 256 connections use UDP at once; more stay on TCP. Not with `--socket`. `doctor` says where UDP
+  is offered and warns when the address is one an SSH tunnel can't carry UDP to.
+- **AV2, used when a client asks for it first, now looks sharper by default** (Q mode at qp 120). An area that just
+  changed may sharpen a few seconds later; `FREERDP_SHADOW_CODEC=av2:fixed-qp:on` in shadow.conf gives every frame the
+  same quality.
+- Also since 20261130.8: a client told which update rounds it missed refreshes the whole screen (no stale areas);
+  a GNOME without GDM is mentioned once, not at every login; the server's frame acknowledgements fixed for 3.34.0.
+- New in the README, in the four languages: UDP on your own network.
+
 ## 20261130.8
 
 - Carries the FreeRDP shadow server 20261130.6 from rdp-release-kit 20261130.7.
