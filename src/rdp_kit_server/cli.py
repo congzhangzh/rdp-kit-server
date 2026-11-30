@@ -79,7 +79,14 @@ def cmd_install(args) -> int:
     if (args.bind is not None or args.socket is not None) and not sys.platform.startswith("linux"):
         raise Stop("--bind and --socket are for Linux for now; here the server listens on "
                    "127.0.0.1 (--port chooses the port)")
+    if args.udp and not sys.platform.startswith("linux"):
+        raise Stop("--udp is for Linux for now (your own desktop's server, --mode user-unit); "
+                   "here the server offers TCP only")
     mode, headless, why = pick_mode(args.mode)
+    if args.udp and mode != "user-unit":
+        from rdp_kit_server.linux import UDP_SESMAN  # Linux only, as checked above
+
+        raise Stop(UDP_SESMAN)
     if asked and asked.socket and mode != "sesman":
         raise Stop("--socket is for the session manager (it listens for every user); this desktop "
                    "gets its own desktop's server, which listens on a port: add --mode sesman, "
@@ -94,6 +101,8 @@ def cmd_install(args) -> int:
              "--bundle", str(server.path), "--for-user", who]
     if headless_user:
         inner += ["--headless-user", headless_user]
+    if args.udp is not None:  # neither: an update keeps what it has
+        inner.append("--udp" if args.udp else "--no-udp")
     if p.needs_admin(mode) and not is_admin():
         why = p.why_admin(mode, asked.port if asked else DEFAULT_PORT, headless_user)
         if asked and asked.socket:
@@ -109,6 +118,10 @@ def cmd_install(args) -> int:
     where = lis.of(record) if record else (asked or lis.Listen())
     group = f" (group {lis.SOCKET_GROUP})" if where.socket else ""
     say(f"Installed: the FreeRDP shadow server {server.version} ({mode}), listening on {where.text()}{group}.")
+    if record and getattr(record, "udp", False):
+        say(f"It offers UDP on {where.text()} too, to clients that tick Use UDP.")
+        if where.local():
+            say("UDP can't cross an SSH tunnel (ssh -L): bind the mesh address with --bind for UDP.")
     if record:
         for line in p.connect_lines(record):
             say(line)
@@ -182,7 +195,7 @@ def _do(args) -> int:
             asked = lis.from_options(args.bind, args.port, args.socket)
             if sys.platform.startswith("linux"):  # None: an update keeps its listener
                 p.install(args.mode, asked.port if asked else None, server, args.headless_user,
-                          args.for_user, listen=asked)
+                          args.for_user, listen=asked, udp=args.udp)
             else:  # an update without --port keeps the port it has, as on Linux
                 had = rec.load(p.record_dir(args.mode))
                 port = asked.port if asked else (had.port if had else DEFAULT_PORT)
@@ -229,6 +242,7 @@ def _inner_parser() -> argparse.ArgumentParser:
     inner.add_argument("--port", type=int)  # these three only when install was given them
     inner.add_argument("--bind")
     inner.add_argument("--socket")
+    inner.add_argument("--udp", action=argparse.BooleanOptionalAction)  # None: keep it as it is
     inner.add_argument("--bundle")
     inner.add_argument("--headless-user")
     inner.add_argument("--for-user")
@@ -359,6 +373,11 @@ def parser() -> argparse.ArgumentParser:
                    help="Linux only; install picks it by your desktop: sesman (the session manager: GNOME, "
                         "every user), user-unit (your own desktop session, no root: any X11 desktop or "
                         "GNOME), headless (the session manager, and you get a headless GNOME)")
+    i.add_argument("--udp", action=argparse.BooleanOptionalAction,
+                   help="Linux, your own desktop's server (--mode user-unit): also offer RDP's UDP "
+                        "transport on the same address and port, to clients that tick Use UDP. UDP "
+                        "can't cross an SSH tunnel: bind a mesh address with --bind. --no-udp turns "
+                        "it off; an update without either keeps what it has")
     i.epilog = "--socket and --bind/--port can't be used together."
     i.set_defaults(run=cmd_install)
     u = sub.add_parser("uninstall", help="remove exactly what install put here")

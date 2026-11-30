@@ -24,7 +24,7 @@ from rdp_kit_server import drive
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server, manifest_version
-from rdp_kit_server.checks import FIX, INFO, OFF, OK, Check
+from rdp_kit_server.checks import FIX, INFO, OFF, OK, WARN, Check
 from rdp_kit_server.util import Stop, copy_server, listens, remove_tree, run, say, wait_listens
 
 SESMAN = "freerdp-shadow-sesman.service"
@@ -66,6 +66,17 @@ def why_admin(mode: str, port: int, headless_user: str | None) -> list[str]:
 
 SESMAN_LISTEN = re.compile(r"--bind \S+ --port \d+")
 CLI_LISTEN = re.compile(r"/bind-address:\S+ /port:\d+")
+# RDP's UDP transport (MS-RDPEMT), opt-in (the release manager, 2026-11-30): the shadow server
+# offers it with /multitransport and binds UDP on the address and port each client's TCP
+# connection came in on, so it follows --bind/--port by itself
+UDP = "/multitransport"
+# the option in an ExecStart= line, in any form a kit's unit could have it (+multitransport,
+# -multitransport, /multitransport:off); the last one is what the server goes by
+UDP_OPTION = re.compile(r"[ \t]([/+-])multitransport(?::(\S*))?(?=\s|$)")
+UDP_SESMAN = ("--udp is for your own desktop's server (--mode user-unit) for now: the session manager "
+              "hands each connection to its server over a Unix socket, which has no address for UDP")
+UDP_MISSING = ("this host build has no UDP (FreeRDP built without WITH_RDPEUDP_SERVER); install a newer "
+               "kit host (a newer rdp-kit-server carries it), or leave --udp out")
 
 
 def with_listen(text: str, listen: lis.Listen) -> str:
@@ -97,6 +108,45 @@ def with_listen(text: str, listen: lis.Listen) -> str:
         return text
     return on_exec(f"--bind {listen.bind} --port {listen.port}" if sesman
                    else f"/bind-address:{listen.bind} /port:{listen.port}")
+
+
+def with_udp(text: str, udp: bool) -> str:
+    """The user unit with RDP's UDP transport offered (/multitransport, just after where it
+    listens) or not (any form of the option taken out). The session manager's unit is left as
+    it is: its server has no address for UDP."""
+    if "freerdp-shadow-sesman" in text:
+        if udp:
+            raise Stop(UDP_SESMAN)
+        return text
+    lines = text.split("\n")
+    # with_listen ran first: one ExecStart= line, with one /bind-address /port in it
+    start = next(i for i, line in enumerate(lines) if line.startswith("ExecStart="))
+    line = UDP_OPTION.sub("", lines[start])
+    if udp:
+        line = CLI_LISTEN.sub(lambda m: f"{m[0]} {UDP}", line, count=1)
+    lines[start] = line
+    return "\n".join(lines)
+
+
+def offers_udp(text: str) -> bool:
+    """The unit's ExecStart= offers UDP (the unit on disk is what the server runs with): its
+    last /multitransport, +multitransport or /multitransport:on, and no -multitransport or
+    :off after it."""
+    for line in text.split("\n"):
+        if line.startswith("ExecStart="):
+            found = UDP_OPTION.findall(line)
+            if found:
+                sign, value = found[-1]
+                return sign != "-" and value.lower() in ("", "on", "true", "1")
+    return False
+
+
+def shadow_has_udp(server: Path) -> bool:
+    """The shadow server the bundle carries knows /multitransport: only a FreeRDP built with
+    WITH_RDPEUDP_SERVER has it (it lists it in its /help)."""
+    out = run([str(server / "bin" / "freerdp-shadow-cli"), "/help"], check=False, quiet=True,
+              timeout=20)
+    return "multitransport" in out.stdout + out.stderr
 
 
 def sesman_has_socket(server: Path) -> bool:
@@ -136,10 +186,12 @@ def _has_systemd() -> bool:
 
 
 def install(mode: str, port: int | None, server: Server, headless_user: str | None = None,
-            for_user: str | None = None, listen: lis.Listen | None = None) -> rec.Record:
+            for_user: str | None = None, listen: lis.Listen | None = None,
+            udp: bool | None = None) -> rec.Record:
     """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user).
     listen: what install was asked for; None keeps an update's listener (a first install:
-    127.0.0.1:3388); port is the platforms' shared signature, listen says it here."""
+    127.0.0.1:3388); port is the platforms' shared signature, listen says it here.
+    udp: --udp (True) or --no-udp (False); None keeps what an update has (a first install: off)."""
     if not _has_systemd():
         raise Stop("this computer does not run systemd; the kit's server needs it on Linux")
     folder = record_dir(mode)
@@ -164,13 +216,18 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
         # the product owner's words; its session manager's --help has no --socket
         raise Stop("this release's server can't listen on a socket yet; use --bind/--port "
                    "(the default is 127.0.0.1:3388)")
+    udp = (old.udp if old else False) if udp is None else udp
+    if udp and mode != "user-unit":
+        raise Stop(UDP_SESMAN)
+    if udp and not shadow_has_udp(server.path):  # asked before anything is stopped or changed
+        raise Stop(UDP_MISSING)
     if not old:
         why = busy(listen)
         if why:
             raise Stop(f"{why}. Stop it, or choose another: rdp-kit-server install --port <port> "
                        "(never 3389)" + (" or --socket <path>" if mode == "sesman" else ""))
         record = rec.new(folder, mode=mode, port=listen.port, server_version=server.version,
-                         kit_release=server.kit_release)
+                         kit_release=server.kit_release, udp=udp)
         lis.store(record, listen)
         record.save()
     else:
@@ -186,8 +243,11 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
                 raise Stop(f"{why}: it stays stopped. Choose another, or stop that one, then "
                            "rdp-kit-server install again")
             say(f"== it listened on {was.text()}, now on {listen.text()}")
+        if old.udp != udp:
+            say("== UDP: offered now" if udp else "== UDP: off now")
         record.updating_to(server.version, server.kit_release)
         lis.store(record, listen)
+        record.udp = udp
         record.save()
 
     def done(kind: str, **what) -> None:
@@ -224,7 +284,7 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
         units.mkdir(parents=True)
         for parent in created:
             done("emptydir", path=str(parent))
-    text = with_listen((server.path / unit).read_text(encoding="utf-8"), listen)
+    text = with_udp(with_listen((server.path / unit).read_text(encoding="utf-8"), listen), udp)
     (units / unit).write_text(text, encoding="utf-8")
     os.chmod(units / unit, 0o644)
     done("file", path=str(units / unit))
@@ -490,6 +550,11 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
         checks.append(Check("running", FIX, f"{unit} is {active or 'unknown'} ({enabled})",
                             f"{start}; its log: {log}"))
     checks.append(_version(opt, record, bundled))
+    try:
+        unit_text = ((SYSTEM_UNITS if sesman else user_units()) / unit).read_text(encoding="utf-8")
+    except OSError:
+        unit_text = None
+    checks.extend(udp_checks(record, unit_text))
     if sesman and (label := _selinux(opt / "bin" / "freerdp-shadow-sesman")):
         checks.append(label)
 
@@ -538,6 +603,22 @@ def _version(opt: Path, record: rec.Record, bundled: Server | None) -> Check:
                      f"(kit {bundled.kit_release}), installed {have}",
                      "rdp-kit-server install (it updates in place)")
     return Check("version", OK, f"the server is {have} (kit {record.kit_release})")
+
+
+def udp_checks(record: rec.Record, unit_text: str | None) -> list[Check]:
+    """Is UDP offered, and where: the unit's ExecStart= says it (the source of truth on disk),
+    the record when the unit can't be read. UDP never crosses an SSH tunnel (ssh -L forwards
+    TCP only), so on a loopback address or a socket no client gets it."""
+    on = offers_udp(unit_text) if unit_text is not None else record.udp
+    if not on:
+        return [Check("udp", OFF, "UDP: off")]
+    where = lis.of(record)
+    checks = [Check("udp", OK, f"UDP offered on {where.text()} (clients that tick Use UDP)")]
+    if where.local():
+        checks.append(Check("udp-tunnel", WARN, "UDP can't cross an SSH tunnel (ssh -L): bind the mesh "
+                            "address with --bind for UDP",
+                            "uvx rdp-kit-server install --bind <mesh address>"))
+    return checks
 
 
 def _camera(me: str) -> Check:
