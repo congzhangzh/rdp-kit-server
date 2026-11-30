@@ -185,16 +185,24 @@ else
     check "socket: tester can open it, a local user outside the group cannot" \
         'can_open tester && ! can_open outsider'
     userdel outsider 2> /dev/null
-    # a client session through the socket (FreeRDP's client takes a path for /v:), as root as above
+    # a client session through the socket (FreeRDP's client takes a path for /v:), as root as above,
+    # with the same waits as the session on the port: the session manager first starts tester's
+    # headless GNOME (it took 102 s on the runner in run 46328089410), then the shadow server
+    since=$(date '+%Y-%m-%d %H:%M:%S')
+    shadow_now() { journalctl _UID=1000 _SYSTEMD_USER_UNIT=freerdp-sesman-shadow.service --since "$since" -o cat --no-pager 2> /dev/null; }
     WLOG_LEVEL=DEBUG WLOG_APPENDER=FILE WLOG_FILEAPPENDER_OUTPUT_FILE_PATH="$OUT" \
         WLOG_FILEAPPENDER_OUTPUT_FILE_NAME=session-socket.wlog DISPLAY=:99 \
         "$CLIENT" /v:"$SOCK" /u:tester /p:"$PW" /cert:ignore /sec:tls /size:1280x800 /gfx:AV2:off \
         > "$OUT/session-socket.out" 2>&1 &
     CPID=$!
-    sleep 40
+    for _ in $(seq 150); do shadow_now | grep -q "is activated" && break; sleep 1; done
+    as "WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=$RUN/bus nohup foot sh -c 'while :; do date +%T.%N; sleep 0.2; done' > /tmp/foot-socket.log 2>&1 &"
+    sleep 25
     frames=$(grep -c "Got GFX RDPGFX_CODECID_AV1" "$OUT/session-socket.wlog" 2> /dev/null || true)
+    journalctl -u freerdp-shadow-sesman --since "$since" -o cat --no-pager > "$OUT/sesman-socket.log" 2>&1
+    shadow_now > "$OUT/shadow-socket.log"
     check "socket: a client session through it holds and gets at least 20 AV1 frames" \
-        'kill -0 $CPID && [ "${frames:-0}" -ge 20 ]' "$frames frames"
+        'kill -0 $CPID && [ "${frames:-0}" -ge 20 ]' "$frames frames; sesman: $(tail -1 "$OUT/sesman-socket.log")"
     kill $CPID 2> /dev/null
     sleep 2
     as "$TOOL install --mode headless" > "$OUT/install-socket-again.log" 2>&1
