@@ -119,9 +119,10 @@ def cmd_install(args) -> int:
     group = f" (group {lis.SOCKET_GROUP})" if where.socket else ""
     say(f"Installed: the FreeRDP shadow server {server.version} ({mode}), listening on {where.text()}{group}.")
     if record and getattr(record, "udp", False):
-        say(f"It offers UDP on {where.text()} too, to clients that tick Use UDP.")
+        say(f'It offers UDP on {where.text()} too, for clients that tick "Use UDP".')
         if where.local():
-            say("UDP can't cross an SSH tunnel (ssh -L): bind the mesh address with --bind for UDP.")
+            say("UDP can't cross an SSH tunnel (ssh -L), so clients on the tunnel stay on TCP. For UDP, bind an "
+                "address they reach directly (your mesh): uvx rdp-kit-server install --bind <mesh address>")
     if record:
         for line in p.connect_lines(record):
             say(line)

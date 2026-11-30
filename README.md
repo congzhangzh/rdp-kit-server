@@ -45,6 +45,21 @@ ssh -L 13388:/run/freerdp-sesman/sesman.socket <user>@<this computer>
 then open `127.0.0.1:13388` in a client. `<user>` must be in the group; add another user with `sudo usermod -aG
 freerdp-sesman <user>`.
 
+**Linux, your own desktop: UDP on your own network.** RDP can also carry the session over UDP, which can be smoother on
+a long or lossy link. UDP can't go through an SSH tunnel, so the client must reach this computer directly: on the same
+network, or over your own mesh. Install the server for your own desktop, on this computer's address in that network,
+with UDP:
+
+```
+uvx rdp-kit-server install --mode user-unit --bind <this computer's address on that network> --udp
+```
+
+Then tick **Use UDP when the server offers it** in RDP Kit Client (Advanced tab). A client that doesn't tick it uses TCP
+as before. If UDP drops during a session, the client reconnects over TCP by itself, and your desktop stays as it was. A
+firewall on this computer must let in both TCP and UDP on that port. Bind only an address that can't be reached from the
+internet. `uvx rdp-kit-server install --no-udp` turns UDP off again. The session manager (the default on GNOME, for
+every user) has no UDP yet; `--mode user-unit` serves the desktop you're logged in to.
+
 ## Moving from xrdp
 
 Our server can run beside xrdp, so you can try it and keep xrdp as the way back.
@@ -143,6 +158,14 @@ ssh -L 13388:/run/freerdp-sesman/sesman.socket <用户>@<这台电脑>
 
 然后在客户端中打开 `127.0.0.1:13388`。`<用户>` 必须在这个组里；用 `sudo usermod -aG freerdp-sesman <用户>` 加入其他用户。
 
+**Linux，你自己的桌面：在你自己的网络上用 UDP。** RDP 也可以通过 UDP 传输会话，在距离远或丢包的线路上可能更流畅。UDP 不能经过 SSH 隧道，所以客户端必须能直接到达这台电脑：在同一个网络里，或者通过你自己的网状网络。为你自己的桌面安装服务器，监听这台电脑在那个网络里的地址，并打开 UDP：
+
+```
+uvx rdp-kit-server install --mode user-unit --bind <这台电脑在那个网络里的地址> --udp
+```
+
+然后在 RDP Kit Client 里勾选**服务器支持时使用 UDP**（“高级”页）。不勾选的客户端照旧使用 TCP。如果会话中 UDP 断了，客户端会自动改用 TCP 重新连接，你的桌面保持原样。这台电脑上的防火墙必须在那个端口上同时放行 TCP 和 UDP。只绑定互联网上到达不了的地址。`uvx rdp-kit-server install --no-udp` 可以再关掉 UDP。会话管理器（GNOME 上的默认方式，供所有用户使用）暂时没有 UDP；`--mode user-unit` 提供的是你已经登录的桌面。
+
 ## 从 xrdp 迁移
 
 我们的服务器可以和 xrdp 同时运行，你可以先试用，xrdp 留作退路。
@@ -222,6 +245,14 @@ ssh -L 13388:/run/freerdp-sesman/sesman.socket <ユーザー>@<このコンピ�
 ```
 
 その後、クライアントで `127.0.0.1:13388` を開きます。`<ユーザー>` はこのグループに入っている必要があります。ほかのユーザーは `sudo usermod -aG freerdp-sesman <ユーザー>` で追加します。
+
+**Linux、自分のデスクトップ：自分のネットワークでUDP。** RDPはセッションをUDPで運ぶこともでき、遠い回線や損失のある回線で、より滑らかになることがあります。UDPはSSHトンネルを通れないので、クライアントはこのコンピューターに直接届く必要があります(同じネットワーク、または自分のメッシュ経由)。自分のデスクトップ用のサーバーを、そのネットワークでのこのコンピューターのアドレスで、UDP付きでインストールします：
+
+```
+uvx rdp-kit-server install --mode user-unit --bind <そのネットワークでのこのコンピューターのアドレス> --udp
+```
+
+次に、RDP Kit Clientで**サーバーが対応していればUDPを使う**にチェックを入れます(「詳細」タブ)。チェックしないクライアントは、これまでどおりTCPを使います。セッション中にUDPが切れると、クライアントは自分でTCPで再接続し、デスクトップはそのまま残ります。このコンピューターのファイアウォールでは、そのポートのTCPとUDPの両方を許可してください。インターネットから届かないアドレスだけにバインドしてください。`uvx rdp-kit-server install --no-udp`でUDPを再びオフにできます。セッションマネージャー(GNOMEでの既定、全ユーザー向け)にはまだUDPがありません。`--mode user-unit`は、ログインしているデスクトップを提供します。
 
 ## xrdp からの移行
 
@@ -308,6 +339,22 @@ ssh -L 13388:/run/freerdp-sesman/sesman.socket <utilisateur>@<cet ordinateur>
 
 puis ouvrez `127.0.0.1:13388` dans un client. `<utilisateur>` doit être dans le groupe ; ajoutez un autre utilisateur
 avec `sudo usermod -aG freerdp-sesman <utilisateur>`.
+
+**Linux, votre propre bureau : l’UDP sur votre propre réseau.** RDP peut aussi transporter la session en UDP, ce qui
+peut être plus fluide sur une liaison longue ou avec des pertes. L’UDP ne passe pas par un tunnel SSH : le client doit
+donc atteindre cet ordinateur directement, sur le même réseau ou par votre propre maillage. Installez le serveur de
+votre propre bureau, sur l’adresse de cet ordinateur dans ce réseau, avec l’UDP :
+
+```
+uvx rdp-kit-server install --mode user-unit --bind <adresse de cet ordinateur dans ce réseau> --udp
+```
+
+Cochez ensuite **Utiliser l’UDP si le serveur le propose** dans RDP Kit Client (onglet Avancé). Un client qui ne le
+coche pas reste en TCP, comme avant. Si l’UDP tombe pendant une session, le client se reconnecte en TCP de lui-même, et
+votre bureau reste tel quel. Un pare-feu sur cet ordinateur doit laisser passer le TCP et l’UDP sur ce port. Ne liez
+qu’une adresse injoignable depuis Internet. `uvx rdp-kit-server install --no-udp` désactive à nouveau l’UDP. Le
+gestionnaire de sessions (le mode par défaut sous GNOME, pour tous les utilisateurs) n’a pas encore l’UDP ; `--mode
+user-unit` sert le bureau où vous êtes connecté.
 
 ## Passer de xrdp à notre serveur
 

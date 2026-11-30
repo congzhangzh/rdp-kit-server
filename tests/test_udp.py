@@ -75,7 +75,7 @@ def test_the_session_manager_unit_has_no_udp():
     from rdp_kit_server.linux import UDP_SESMAN, with_udp
 
     assert with_udp(SESMAN_UNIT, False) == SESMAN_UNIT
-    with pytest.raises(Stop, match="Unix socket") as e:
+    with pytest.raises(Stop, match="local socket") as e:
         with_udp(SESMAN_UNIT, True)
     assert str(e.value) == UDP_SESMAN
 
@@ -247,7 +247,7 @@ def test_the_session_manager_mode_refuses_udp_at_once(bundled, monkeypatch, caps
     monkeypatch.setattr(cli, "_do", lambda args: pytest.fail("nothing runs"))
     monkeypatch.setattr(cli, "run_as_admin", lambda inner, why: pytest.fail("no admin rights asked"))
     assert cli.main(["install", "--udp", "--mode", "sesman"]) == 2
-    assert "--udp is for your own desktop's server (--mode user-unit)" in capsys.readouterr().out
+    assert "--udp works with your own desktop's server (--mode user-unit)" in capsys.readouterr().out
 
 
 @linux_only
@@ -286,8 +286,8 @@ def test_install_says_udp_and_warns_on_loopback(bundled, monkeypatch, capsys, tm
     monkeypatch.setattr(linux, "connect_lines", lambda record: [])
     assert cli.main(["install", "--mode", "user-unit", "--udp"]) == 0
     out = capsys.readouterr().out
-    assert "It offers UDP on 127.0.0.1:3388 too, to clients that tick Use UDP." in out
-    assert "UDP can't cross an SSH tunnel (ssh -L): bind the mesh address with --bind for UDP." in out
+    assert 'It offers UDP on 127.0.0.1:3388 too, for clients that tick "Use UDP".' in out
+    assert "UDP can't cross an SSH tunnel (ssh -L), so clients on the tunnel stay on TCP. For UDP, bind an address they reach directly (your mesh): uvx rdp-kit-server install --bind <mesh address>" in out
     assert cli.main(["install", "--mode", "user-unit", "--udp", "--bind", "192.0.2.5"]) == 0
     out = capsys.readouterr().out
     assert "It offers UDP on 192.0.2.5:3388 too" in out and "SSH tunnel" not in out
@@ -312,7 +312,7 @@ def test_doctor_says_where_udp_is_offered(tmp_path):
     unit = with_udp(with_listen(USER_UNIT, mesh), True)
     checks = udp_checks(_record(tmp_path, udp=True, bind="192.0.2.5", port=4000), unit)
     assert [(c.id, c.status, c.text) for c in checks] == [
-        ("udp", OK, "UDP offered on 192.0.2.5:4000 (clients that tick Use UDP)")]
+        ("udp", OK, 'UDP offered on 192.0.2.5:4000 (for clients that tick "Use UDP")')]
 
 
 @linux_only
@@ -332,7 +332,8 @@ def test_doctor_warns_udp_on_loopback_or_a_socket(tmp_path, monkeypatch, capsys)
         assert checks["udp"].status == OK, listen
         warn = checks["udp-tunnel"]
         assert warn.status == WARN
-        assert warn.text == "UDP can't cross an SSH tunnel (ssh -L): bind the mesh address with --bind for UDP"
+        assert warn.text == ("UDP can't cross an SSH tunnel (ssh -L), so clients on the tunnel stay on TCP. "
+                             "For UDP, bind an address they reach directly (your mesh)")
         assert warn.fix == "uvx rdp-kit-server install --bind <mesh address>"
     # a warning, not a failure: doctor's code stays 0
     monkeypatch.setattr(cli, "doctor_checks", lambda: (checks.values(), None))
@@ -364,7 +365,7 @@ def test_linux_doctor_reads_the_installed_unit(box, monkeypatch):
     monkeypatch.setattr(linux, "_xrdp", lambda: None)
     monkeypatch.setattr(linux.drive, "checks", lambda opt, home: [])
     checks = {c.id: c for c in linux.doctor(record, None) if c}
-    assert checks["udp"].text == "UDP offered on 192.0.2.5:3388 (clients that tick Use UDP)"
+    assert checks["udp"].text == 'UDP offered on 192.0.2.5:3388 (for clients that tick "Use UDP")'
     assert "udp-tunnel" not in checks
     box.unit.write_text(USER_UNIT, encoding="utf-8")  # taken out by hand: doctor says what runs
     assert {c.id: c for c in linux.doctor(record, None) if c}["udp"].status == OFF

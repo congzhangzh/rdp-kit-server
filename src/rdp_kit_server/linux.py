@@ -73,8 +73,8 @@ UDP = "/multitransport"
 # the option in an ExecStart= line, in any form a kit's unit could have it (+multitransport,
 # -multitransport, /multitransport:off); the last one is what the server goes by
 UDP_OPTION = re.compile(r"[ \t]([/+-])multitransport(?::(\S*))?(?=\s|$)")
-UDP_SESMAN = ("--udp is for your own desktop's server (--mode user-unit) for now: the session manager "
-              "hands each connection to its server over a Unix socket, which has no address for UDP")
+UDP_SESMAN = ("--udp works with your own desktop's server (--mode user-unit) for now: the session manager "
+              "hands each connection over a local socket, which has no address for UDP")
 UDP_MISSING = ("this host build has no UDP (FreeRDP built without WITH_RDPEUDP_SERVER); install a newer "
                "kit host (a newer rdp-kit-server carries it), or leave --udp out")
 
@@ -613,10 +613,10 @@ def udp_checks(record: rec.Record, unit_text: str | None) -> list[Check]:
     if not on:
         return [Check("udp", OFF, "UDP: off")]
     where = lis.of(record)
-    checks = [Check("udp", OK, f"UDP offered on {where.text()} (clients that tick Use UDP)")]
+    checks = [Check("udp", OK, f'UDP offered on {where.text()} (for clients that tick "Use UDP")')]
     if where.local():
-        checks.append(Check("udp-tunnel", WARN, "UDP can't cross an SSH tunnel (ssh -L): bind the mesh "
-                            "address with --bind for UDP",
+        checks.append(Check("udp-tunnel", WARN, "UDP can't cross an SSH tunnel (ssh -L), so clients on the "
+                            "tunnel stay on TCP. For UDP, bind an address they reach directly (your mesh)",
                             "uvx rdp-kit-server install --bind <mesh address>"))
     return checks
 
