@@ -3,6 +3,22 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261130.3
+
+- Carries the FreeRDP shadow server 20261130.1 from rdp-release-kit 20261130.2.
+- **Linux, GNOME: two monitors work again.** A client with two monitors (not spanned) got the whole desktop on one
+  of its screens, at half size, and its other screen stayed dark. The session manager made a monitor for each of the
+  client's monitors, but told the client it had one. Now each screen shows its own monitor. One monitor, or one
+  monitor picked, works as before. Not yet tried in a real two-monitor session.
+- **Fedora and other SELinux systems: the session manager starts.** Before, it failed with "Failed at step EXEC
+  spawning /opt/freerdp-host/bin/freerdp-shadow-sesman: Permission denied": install copied the server with the
+  SELinux label of uv's download cache, and systemd may not run a file labelled for a home folder. Install now
+  copies the files without their old labels and gives them the system's own (`restorecon`). An existing install is
+  fixed by running `uvx rdp-kit-server install` again, or by `sudo restorecon -R /opt/freerdp-host`.
+- **`doctor` checks the label** on SELinux systems and gives that command when it is wrong.
+- `doctor` names the rdp-kit-server that made an update, not the one of the first install.
+- 20261130.2 was tagged without its notes and published nothing.
+
 ## 20261130.1
 
 - Carries the FreeRDP shadow server 20261129.5 from rdp-release-kit 20261129.10, whose Linux session manager can
