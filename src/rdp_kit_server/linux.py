@@ -72,14 +72,21 @@ def with_listen(text: str, listen: lis.Listen) -> str:
     --bind/--port (or --socket and its group), the user unit's /bind-address and /port."""
     sesman = "freerdp-shadow-sesman" in text
     pattern = SESMAN_LISTEN if sesman else CLI_LISTEN
-    if len(pattern.findall(text)) != 1:
+    # only the ExecStart= line: the unit's comments may quote the same options (the kit's do)
+    lines = text.split("\n")
+    starts = [i for i, line in enumerate(lines) if line.startswith("ExecStart=")]
+    if len(starts) != 1 or len(pattern.findall(lines[starts[0]])) != 1:
         raise Stop("the kit's unit does not say where it listens the way rdp-kit-server knows "
-                   f"({pattern.pattern}): this rdp-kit-server does not fit its server")
+                   f"(one ExecStart= with {pattern.pattern}): this rdp-kit-server does not fit its server")
+
+    def on_exec(new: str) -> str:
+        lines[starts[0]] = pattern.sub(new, lines[starts[0]])
+        return "\n".join(lines)
+
     if listen.socket:
         if not sesman:
             raise Stop("--socket is for the session manager")
-        new = f"--socket {listen.socket} --socket-group {lis.SOCKET_GROUP}"
-        text = pattern.sub(new, text)
+        text = on_exec(f"--socket {listen.socket} --socket-group {lis.SOCKET_GROUP}")
         if posixpath.dirname(listen.socket) == lis.SOCKET_DIR and not re.search(
                 r"^RuntimeDirectory=", text, re.M):
             # systemd makes /run/freerdp-sesman (0755: users pass through it to the socket)
@@ -87,9 +94,8 @@ def with_listen(text: str, listen: lis.Listen) -> str:
             # does not make the folder
             text = text.replace("[Service]\n", "[Service]\nRuntimeDirectory=freerdp-sesman\n", 1)
         return text
-    new = (f"--bind {listen.bind} --port {listen.port}" if sesman
-           else f"/bind-address:{listen.bind} /port:{listen.port}")
-    return pattern.sub(new, text)
+    return on_exec(f"--bind {listen.bind} --port {listen.port}" if sesman
+                   else f"/bind-address:{listen.bind} /port:{listen.port}")
 
 
 def sesman_has_socket(server: Path) -> bool:

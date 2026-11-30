@@ -475,3 +475,32 @@ def test_install_is_for_the_sudo_user_not_root(monkeypatch):
         monkeypatch.setattr(cli.getpass, "getuser", lambda me=me: me)
         monkeypatch.setenv("SUDO_USER", sudo_user)
         assert cli.installing_user() == want, (me, sudo_user)
+
+
+# the kit's unit from 20261129.10 on: its comments quote the options install rewrites
+SESMAN_UNIT_10 = """[Service]
+ExecStart=/opt/freerdp-host/bin/freerdp-shadow-sesman --bind 127.0.0.1 --port 3388 --headless-group freerdp-headless --shadow /opt/freerdp-host/bin/freerdp-shadow-cli -- /gfx-av1 /gfx-av2
+# A Unix socket instead of 127.0.0.1:3388 (only root and one group may connect):
+# replace "--bind 127.0.0.1 --port 3388" with "--socket
+# /run/freerdp-sesman/sesman.socket --socket-group freerdp-sesman" (rdp-kit-server
+# install --socket does it), then a client comes in with
+RuntimeDirectory=freerdp-sesman
+RuntimeDirectoryMode=0755
+Restart=on-failure
+"""
+
+
+@linux_only
+def test_only_the_exec_line_is_rewritten_not_the_comments():
+    from rdp_kit_server.linux import with_listen
+
+    for listen in (lis.Listen(socket=lis.DEFAULT_SOCKET), lis.Listen("::1", 4000), lis.Listen()):
+        text = with_listen(SESMAN_UNIT_10, listen)
+        assert '# replace "--bind 127.0.0.1 --port 3388" with "--socket' in text  # the comment as it was
+        assert text.count("RuntimeDirectory=") == 1  # the kit's own, not a second one
+        start = [line for line in text.splitlines() if line.startswith("ExecStart=")][0]
+        assert " ".join(listen.inner_args()) in start or "--socket-group freerdp-sesman" in start
+    start = [ln for ln in with_listen(SESMAN_UNIT_10, lis.Listen(socket=lis.DEFAULT_SOCKET)).splitlines()
+             if ln.startswith("ExecStart=")][0]
+    assert f"--socket {lis.DEFAULT_SOCKET} --socket-group freerdp-sesman --headless-group" in start
+    assert "--bind" not in start
