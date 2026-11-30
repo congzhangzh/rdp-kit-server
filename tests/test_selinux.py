@@ -18,6 +18,10 @@ from rdp_kit_server.checks import FIX, OK
 
 linux_only = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux only")
 
+# POSIX modes and the Linux installer (it imports grp): Windows has neither; its copy is the
+# same copy_plain, without SELinux.
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX only")
+
 
 def _tree(source: Path) -> None:
     (source / "bin").mkdir(parents=True)
