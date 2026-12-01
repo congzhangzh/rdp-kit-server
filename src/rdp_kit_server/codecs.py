@@ -30,6 +30,8 @@ NONE_LEFT = "at least one of HEVC, AV1, AV2, H.264 stays enabled"
 # the product owner's words (codec switches v2): what --disable-h264 costs
 H264_OFF = ("Windows' own Remote Desktop and other standard clients use H.264; without it they get "
             "slower codecs.")
+# the product owner's words (switches release v1): Linux, instead of that warning
+H264_NONE_HERE = "This Linux server has no H.264 encoder, so --enable-h264 and --disable-h264 change nothing here."
 
 # a codec option in a server command line, in any form the kit's units and plists have it
 OPTION = re.compile(r"(?<!\S)[/+-]gfx-(?:av1|av2|hevc|avc420|avc444)(?::\S*)?(?!\S)"

@@ -133,3 +133,32 @@ def test_udp_and_codecs_together_in_the_user_unit(box):
     assert exec_line(box.unit.read_text(encoding="utf-8")).endswith(
         "/bind-address:192.0.2.5 /port:3388 /multitransport /sec:tls /gfx-av1:profile:high "
         "/gfx-av2:profile:high /gfx-hevc:i444 /gfx-avc420 /gfx-avc444 /codec:hevc:bit-depth:8")
+
+
+@pytest.mark.parametrize("platform, flag, said", [
+    ("linux", "--disable-h264", codecs.H264_NONE_HERE), ("linux", "--enable-h264", codecs.H264_NONE_HERE),
+    ("win32", "--disable-h264", f"--disable-h264: {codecs.H264_OFF}"), ("darwin", "--enable-h264", None)])
+def test_what_install_says_about_h264(platform, flag, said, monkeypatch, capsys, tmp_path):
+    from rdp_kit_server import bundle
+
+    server = tmp_path / "server"
+    server.mkdir()
+    (server / "MANIFEST").write_text("FreeRDP's shadow server 20261201.1\n", encoding="utf-8")
+    monkeypatch.setattr(bundle, "SERVER", server)
+    monkeypatch.setattr(cli.sys, "platform", platform)
+
+    class Elsewhere:
+        needs_admin = staticmethod(lambda mode: True)
+        why_admin = staticmethod(lambda mode, port, headless_user: [])
+        record_dir = staticmethod(lambda mode: tmp_path / "system")
+        connect_lines = staticmethod(lambda record: [])
+
+    monkeypatch.setattr(cli, "plat", lambda: Elsewhere)
+    monkeypatch.setattr(cli, "is_admin", lambda: False)
+    monkeypatch.setattr(cli, "run_as_admin", lambda inner, why: 0)
+    monkeypatch.setattr(cli, "pick_mode", lambda asked: ("sesman", False, ""))
+    assert cli.main(["install", flag]) == 0
+    out = capsys.readouterr().out
+    if said:
+        assert said in out
+    assert "H.264" not in out.replace(said or "", "")

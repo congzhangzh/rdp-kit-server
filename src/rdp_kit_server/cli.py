@@ -112,7 +112,9 @@ def cmd_install(args) -> int:
         inner.append("--enable-camera" if args.camera else "--disable-camera")
     if args.open_firewall:
         inner.append("--open-firewall")
-    if args.h264 is False:
+    if args.h264 is not None and sys.platform.startswith("linux"):
+        say(codecs.H264_NONE_HERE)
+    elif args.h264 is False:
         say(f"--disable-h264: {codecs.H264_OFF}")
     if p.needs_admin(mode) and not is_admin():
         why = p.why_admin(mode, asked.port if asked else DEFAULT_PORT, headless_user)
