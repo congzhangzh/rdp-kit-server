@@ -202,7 +202,7 @@ as "$TOOL doctor --json" > "$OUT/doctor-dropin.json" 2> /dev/null
 dcode=$?
 check "drop-in: install names the ExecStart one only, with the retire command; doctor warns; exit 0; files untouched" \
     '[ $code = 0 ] && grep -q "^!! $UNIT.d/pin.conf sets ExecStart= itself" "$OUT/install-dropin.log" &&
-     grep -q "To retire it: sudo mv .$UNIT.d/pin.conf" "$OUT/install-dropin.log" && ! grep -q encoder.conf "$OUT/install-dropin.log" &&
+     grep -q "To retire it by hand, when no one is connected: sudo mv .$UNIT.d/pin.conf" "$OUT/install-dropin.log" && ! grep -q encoder.conf "$OUT/install-dropin.log" &&
      [ "$(status dropin "$OUT/doctor-dropin.json")" = warn ] && [ $dcode = 0 ] && [ -f $UNIT.d/pin.conf ] && [ -f $UNIT.d/encoder.conf ]' \
     "exit $code, doctor $dcode"
 rm -rf $UNIT.d
