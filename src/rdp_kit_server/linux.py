@@ -226,7 +226,8 @@ def _pinning_dropin(record: rec.Record, path: Path, unit: str, system: bool) -> 
             record.add("dropin-moved", path=str(path), aside=str(aside))
             say(f"== moved aside {path} (uninstall puts it back)")
             return
-    say(f"!! {pinning_text(path)}. To retire it: {retire_command(path, unit, system)}")
+    say(f"!! {pinning_text(path)}. To retire it by hand, when no one is connected: "
+        f"{retire_command(path, unit, system)}")
 
 
 KIT_MANIFEST = "FreeRDP's shadow server"
@@ -272,6 +273,45 @@ def connected_to(unit_text: str) -> str | None:
     return f"port {number}" if out.returncode == 0 and out.stdout.strip() else None
 
 
+def connected_count(listen: lis.Listen) -> int:
+    """How many clients are connected to this listener now: its socket's connected ends, or the
+    established TCP connections on its port."""
+    if listen.socket:
+        return unix_connected(listen.socket)
+    out = run(["ss", "-Htn", "state", "established", f"( sport = :{listen.port} )"], check=False, quiet=True)
+    return len([line for line in out.stdout.splitlines() if line.strip()]) if out.returncode == 0 else 0
+
+
+def keeps_clients(unit_text: str) -> bool:
+    """The session manager's unit keeps its relays through a restart: KillMode=process (a kit unit
+    may set it; then stopping it ends only the session manager itself, not the clients' relays)."""
+    found = re.findall(r"(?m)^[ \t]*KillMode[ \t]*=[ \t]*(\S+)", unit_text)
+    return bool(found) and found[-1] == "process"
+
+
+def disconnect_ok(listen: lis.Listen) -> None:
+    """An update stops the server, and with the session manager that kills the relay of every
+    connected client (one child per client in the unit's cgroup, sesman.c:1742; systemd's
+    KillMode=control-group): their sessions stay and they can reconnect. Said before anything is
+    stopped; asked in a terminal (no: nothing changes), said once without one (the product
+    owner's words, 2026-12-01)."""
+    count = connected_count(listen)
+    if not count:
+        return
+    many = count > 1
+    text = (f"{count} client{'s' if many else ''} connected: updating disconnects {'them' if many else 'it'} for "
+            f"a moment ({'their sessions stay' if many else 'its session stays'}).")
+    if asks():
+        try:
+            answer = input(f"{text} Go on? [Y/n] ").strip().lower()
+        except EOFError:
+            answer = "n"
+        if answer not in ("", "y", "yes"):
+            raise Stop("not updated: nothing changed. Run install again when they're done.")
+        return
+    say(f"== {text}")
+
+
 def take_over(there: list[Path], unit: str, scope: str) -> None:
     """Stop the kit's hand install and rename what it put here aside (never deleted): systemd
     reads neither name. Not recorded: uninstall doesn't bring a hand install back."""
@@ -286,6 +326,16 @@ def take_over(there: list[Path], unit: str, scope: str) -> None:
         moved.append(f"{path} -> {aside.name}")
     run([*_systemd(scope), "daemon-reload"], check=False, quiet=True)
     say(f"== replaced the kit's own install by hand (kept, renamed: {'; '.join(moved)})")
+
+
+def retire_hint(path: Path, unit: str, system: bool) -> str:
+    """doctor's fix for a pinning drop-in: install first (it asks; like any update it restarts the
+    server, which disconnects connected clients for a moment), the manual way only when no one is
+    connected (the product owner's words, 2026-12-01)."""
+    server = "the session manager" if system else "your server"
+    return (f"{TOOL} install (it asks before moving it aside; like any update it restarts {server}, which "
+            "disconnects connected clients for a moment: they can reconnect)\n"
+            f"           or by hand, when no one is connected: {retire_command(path, unit, system)}")
 
 
 def offers_udp(text: str) -> bool:
@@ -414,6 +464,14 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
         record = old
         say(f"== updating {old.server_version} (kit {old.kit_release}) to {server.version} "
             f"(kit {server.kit_release})")
+        try:
+            installed = (units / unit).read_text(encoding="utf-8")
+        except OSError:
+            installed = ""
+        # the user unit's server is the one the clients talk to: an update always drops them;
+        # the session manager's relays survive only with KillMode=process in its unit
+        if mode != "sesman" or not keeps_clients(installed):
+            disconnect_ok(lis.of(old))
         run([*_systemd(scope), "stop", unit], check=False)
         was = lis.of(old)
         if was != listen:
@@ -784,9 +842,15 @@ def stop_idle_shadows(table: str | None = None) -> None:
             name = pwd.getpwuid(int(uid_dir.name)).pw_name
         except (KeyError, ValueError):
             continue
-        if unix_connected(str(sock), table):
-            say(f"== {name}'s shadow server has a client: it keeps its old settings until that client "
-                "disconnects and connects again")
+        busy = unix_connected(str(sock), table)
+        for _ in range(6 if table is None and busy else 0):  # the relays the restart killed: their
+            time.sleep(0.5)                                  # ends close within a moment
+            busy = unix_connected(str(sock))
+            if not busy:
+                break
+        if busy:
+            say(f"== {name}'s shadow server had a client: the update disconnected it for a moment (the session "
+                f"stays); this server keeps its old settings until it starts again (after {name} signs out).")
             continue
         out = run(["systemctl", "--user", f"--machine={name}@.host", "stop", "freerdp-sesman-shadow.service"],
                   check=False, quiet=True)
@@ -850,7 +914,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     checks.extend(udp_checks(record, unit_text))
     units = SYSTEM_UNITS if sesman else user_units()
     for path in pinning_dropins(units, unit):
-        checks.append(Check("dropin", WARN, pinning_text(path), retire_command(path, unit, sesman)))
+        checks.append(Check("dropin", WARN, pinning_text(path), retire_hint(path, unit, sesman)))
     checks.append(Check("video", INFO, codecs.summary(codecs.of(record), h264=False)))
     if sesman and (label := _selinux(opt / "bin" / "freerdp-shadow-sesman")):
         checks.append(label)

@@ -6,6 +6,14 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261130.20
+
+- **An update says before it disconnects anyone:** with the session manager an update restarts it, which disconnects
+  connected clients for a moment (their sessions stay); install now counts them and asks first in a terminal, and says
+  plainly which users' servers keep their old settings until they start again. The README's "Updates" note is corrected.
+- `doctor`'s hint for a drop-in that pins the server's arguments points to install first; the manual way only
+  when no one is connected.
+
 ## 20261130.19
 
 - **Every command the tool prints can be pasted as it is:** `uvx rdp-kit-server …` when you ran it through uvx,

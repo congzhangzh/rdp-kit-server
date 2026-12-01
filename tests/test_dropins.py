@@ -57,7 +57,8 @@ def test_install_says_it_and_leaves_the_file_alone(box, capsys):
     record = linux.install("sesman", None, box.server, video={"hevc": False})
     out = capsys.readouterr().out
     assert (f"!! {pin} sets ExecStart= itself: it pins the server's arguments, so install's --enable-/--disable- "
-            "switches, --max-chroma, --max-bit-depth, --bind and --port have no effect. To retire it: sudo mv") in out
+            "switches, --max-chroma, --max-bit-depth, --bind and --port have no effect. To retire it by hand, "
+            "when no one is connected: sudo mv") in out
     assert "encoder.conf" not in out and "retired-2026" not in out
     assert pin.read_text(encoding="utf-8") == PINNING  # never moved, never changed
     assert not any(str(pin) in str(i) for i in record.items)  # and not recorded
@@ -71,4 +72,7 @@ def test_doctor_warns(box, monkeypatch):
     monkeypatch.setattr(linux, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, "", ""))
     found = [c for c in linux.doctor(record, None) if c.id == "dropin"]
     assert [(c.status, c.text) for c in found] == [(WARN, linux.pinning_text(pin))]
-    assert found[0].fix == linux.retire_command(pin, linux.SESMAN, True)
+    first, manual = found[0].fix.split("\n")
+    assert first.startswith("uvx rdp-kit-server install (it asks before moving it aside; like any update it restarts "
+                            "the session manager, which disconnects connected clients for a moment")
+    assert manual.strip() == "or by hand, when no one is connected: " + linux.retire_command(pin, linux.SESMAN, True)

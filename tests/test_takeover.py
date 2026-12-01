@@ -49,7 +49,9 @@ def test_only_idle_shadow_servers_are_stopped(box, monkeypatch, capsys):
     table = BUSY.replace(SOCK, str(sock))
     linux.stop_idle_shadows(table)
     assert not any("stop" in c for c in box.ran)
-    assert f"{me.pw_name}'s shadow server has a client: it keeps its old settings" in capsys.readouterr().out
+    assert (f"{me.pw_name}'s shadow server had a client: the update disconnected it for a moment (the session "
+            f"stays); this server keeps its old settings until it starts again (after {me.pw_name} signs out).") \
+        in capsys.readouterr().out
     linux.stop_idle_shadows(IDLE.replace(SOCK, str(sock)))
     assert box.ran[-1] == ["systemctl", "--user", f"--machine={me.pw_name}@.host", "stop",
                            "freerdp-sesman-shadow.service"]

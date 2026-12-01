@@ -108,10 +108,11 @@ It removes exactly what install added (it kept a record), nothing else.
   says when one is still missing. Signed with a Developer ID: later updates should keep the permissions. The first
   update from an older, unsigned version asks once more: remove the old FreeRDP Shadow entry (−), then allow the new
   one.
-- **Updates:** running install again updates in place and keeps your choices. With the session manager, a user's server
-  with no client connected is stopped and starts with the new settings at the next connection; one with a client keeps
-  its old settings until that client connects again (install says which). If an older setting file of yours would stop
-  the new options from working, install asks before moving it aside, and uninstall puts it back.
+- **Updates:** running install again updates in place and keeps your choices. With the session manager, an update
+  briefly disconnects connected clients; their sessions stay, and they can reconnect at once. install asks first when
+  clients are connected. New settings reach a user's session the next time its server starts: at the next connection for
+  a user with no client connected, after signing out for the others. If an older setting file of yours would stop the
+  new options from working, install asks before moving it aside, and uninstall puts it back.
 - **Camera:** clients can share their camera into this desktop: Windows 11 and Windows Server 2025, and Linux with
   v4l2loopback. On Linux, `uvx rdp-kit-server install --enable-camera` sets it up (off by default): it loads
   v4l2loopback as "FreeRDP Camera", now and at every start, and adds you to the group `video`; then sign out completely
@@ -233,7 +234,7 @@ uvx rdp-kit-server uninstall
 
 - **Linux：** 安装时自动选择模式：GNOME 上用会话管理器（登录前也能连接）；其他桌面用你自己的桌面。用 `--mode sesman|user-unit|headless` 可自行指定。
 - **macOS：** FreeRDP Shadow 需要两项权限：“录屏与系统录音”和“辅助功能”。缺少时，如果你就在这台 Mac 前，install 会替你打开“系统设置”里的这两处，在那里允许 FreeRDP Shadow 即可。尚未允许时 `doctor` 会提示。已使用 Developer ID 签名：之后的更新应当会保留权限。从较早的未签名版本第一次更新时会再询问一次：先删除旧的 FreeRDP Shadow 条目（−），再允许新的。
-- **更新：** 再次运行 install 会就地更新，并保留你的选择。使用会话管理器时，没有客户端连接的用户服务器会被停止，下次连接时以新设置启动；有客户端连接的会保留旧设置，直到那个客户端重新连接（install 会告诉你是哪些）。如果你以前的某个设置文件会让新选项不起作用，install 会先问你，再把它移到一边；uninstall 会把它放回去。
+- **更新：** 再次运行 install 会就地更新，并保留你的选择。使用会话管理器时，更新会让已连接的客户端短暂断开；会话本身还在，可以马上重新连接。有客户端连接时，install 会先问你。新设置会在用户的服务器下次启动时生效：没有客户端连接的用户在下次连接时生效，其他用户在注销之后生效。如果你以前的某个设置文件会让新选项不起作用，install 会先问你，再把它移到一边；uninstall 会把它放回去。
 - **摄像头：** 客户端可以把摄像头共享到这个桌面：Windows 11 和 Windows Server 2025，以及装有 v4l2loopback 的 Linux。在 Linux 上，`uvx rdp-kit-server install --enable-camera` 会把它设置好（默认关闭）：以“FreeRDP Camera”的名字加载 v4l2loopback，现在和以后每次开机都会加载，并把你加入 `video` 组；之后请完全注销一次（或重启）。`--disable-camera` 撤销它，uninstall 会把它删掉。它会改动系统，所以在任何模式下，install 都会为这一步向你要一次密码（sudo）。如果没有装 v4l2loopback 软件包，install 会打印适合你的发行版的安装命令。macOS：暂不支持（需要两个 Apple 描述文件，并在真实的 Mac 上测试）。
 - **共享驱动器（Linux，预览）：** 客户端共享的文件夹或驱动器在连接期间会出现在 `~/RemoteDrives/<名字>`，断开后就消失。它是你自己的挂载，这台电脑上的其他人看不到。要共享，可以用 RDP Kit Client 的“设备”页 → “共享文件夹”；或者 FreeRDP 的 `/drive:<名字>,<文件夹>`；或者 Windows 远程桌面的“本地资源 → 详细信息… → 驱动器”。它需要软件包 `fuse3`；缺少时 `doctor` 会告诉你。
 - **已锁定的桌面：** 如果你的 GNOME 桌面已锁定，用你账户的密码通过 RDP 登录会把它解锁，你只需要输入一次密码。这时这台电脑自己的屏幕也会显示解锁后的桌面：坐在它前面的任何人都能看到并使用它。断开连接后它会重新锁定。
@@ -328,7 +329,7 @@ uvx rdp-kit-server uninstall
 
 - **Linux：** モードは自動で選びます。GNOME ではセッションマネージャー（ログイン前でも接続可能）、ほかのデスクトップでは自分のデスクトップ。`--mode sesman|user-unit|headless` で自分で選べます。
 - **macOS：** FreeRDP Shadow には二つの許可が必要です：画面収録とシステムオーディオ録音、およびアクセシビリティ。足りないときに Mac の前にいれば、install がシステム設定の両方の画面を開くので、そこで FreeRDP Shadow を許可してください。未許可なら `doctor` が知らせます。Developer ID で署名済み：以降の更新では許可が保持されるはずです。署名のない以前の版からの最初の更新では、もう一度確認されます。古い FreeRDP Shadow の項目を削除し（−）、新しいものを許可してください。
-- **更新：** install をもう一度実行すると、その場で更新され、選んだ設定は保たれます。セッションマネージャーでは、クライアントが接続していないユーザーのサーバーは停止され、次の接続で新しい設定で起動します。クライアントが接続しているサーバーは、そのクライアントが接続し直すまで古い設定のままです（どれがそうかは install が表示します）。以前の設定ファイルのせいで新しいオプションが効かない場合、install は確認してからそれを脇へ移し、uninstall で元に戻します。
+- **更新：** install をもう一度実行すると、その場で更新され、選んだ設定は保たれます。セッションマネージャーでは、更新すると接続中のクライアントが一瞬切断されます。セッションはそのまま残り、すぐに接続し直せます。クライアントが接続しているときは、install が先に確認します。新しい設定は、そのユーザーのサーバーが次に起動したときに反映されます。クライアントが接続していないユーザーは次の接続で、ほかのユーザーはサインアウトした後です。以前の設定ファイルのせいで新しいオプションが効かない場合、install は確認してからそれを脇へ移し、uninstall で元に戻します。
 - **カメラ：** クライアントのカメラをこのデスクトップで使えます：Windows 11 と Windows Server 2025、v4l2loopback を入れた Linux。Linux では `uvx rdp-kit-server install --enable-camera` で準備できます（既定はオフ）。v4l2loopback を「FreeRDP Camera」として今すぐと起動のたびに読み込み、あなたをグループ `video` に加えます。そのあと一度、完全にサインアウト（または再起動）してください。`--disable-camera` で元に戻り、uninstall で取り除かれます。システムを変更するので、どのモードでも install はその部分のために一度だけパスワード（sudo）を求めます。v4l2loopback のパッケージが入っていない場合は、install がお使いのディストリビューション用のコマンドを表示します。macOS：まだ未対応です（Apple のプロファイル2つと、実機の Mac でのテストが必要です）。
 - **共有ドライブ（Linux、プレビュー）：** クライアントが共有したフォルダーやドライブは、接続中は `~/RemoteDrives/<名前>` に現れ、切断すると消えます。あなた自身のマウントなので、このコンピューターのほかの人には見えません。共有するには、RDP Kit Client の「デバイス」タブ →「共有フォルダー」、FreeRDP の `/drive:<名前>,<フォルダー>`、または Windows のリモート デスクトップの「ローカル リソース → 詳細 → ドライブ」を使います。パッケージ `fuse3` が必要で、ないときは `doctor` が教えてくれます。
 - **ロックされたデスクトップ：** GNOME のデスクトップがロックされていても、自分のアカウントのパスワードで RDP からログインするとロックが解除されるので、パスワードは一度だけ入力すれば済みます。このとき、このコンピューター自体の画面にもロック解除されたデスクトップが表示されます。その前にいる人は誰でも見たり操作したりできます。切断すると再びロックされます。
@@ -456,11 +457,12 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
   deux endroits : autorisez-y FreeRDP Shadow. `doctor` signale ce qui manque encore. Signée avec un Developer ID : les
   mises à jour suivantes devraient conserver les autorisations. La première mise à jour depuis une ancienne version non
   signée les redemande une fois : retirez l’ancienne entrée FreeRDP Shadow (−), puis autorisez la nouvelle.
-- **Mises à jour :** relancer install met à jour sur place et garde vos choix. Avec le gestionnaire de sessions, le
-  serveur d’un utilisateur sans client connecté est arrêté et démarre avec les nouveaux réglages à la connexion
-  suivante ; un serveur avec un client garde les anciens jusqu’à ce que ce client se reconnecte (install dit lesquels).
-  Si un ancien fichier de réglages à vous empêche les nouvelles options d’agir, install demande avant de le mettre de
-  côté, et uninstall le remet en place.
+- **Mises à jour :** relancer install met à jour sur place et garde vos choix. Avec le gestionnaire de sessions, une
+  mise à jour déconnecte un instant les clients connectés ; leurs sessions restent, et ils peuvent se reconnecter
+  aussitôt. install demande d’abord quand des clients sont connectés. Les nouveaux réglages arrivent dans la session
+  d’un utilisateur au prochain démarrage de son serveur : à la connexion suivante pour un utilisateur sans client
+  connecté, après sa déconnexion de la session pour les autres. Si un ancien fichier de réglages à vous empêche les
+  nouvelles options d’agir, install demande avant de le mettre de côté, et uninstall le remet en place.
 - **Caméra :** les clients peuvent partager leur caméra dans ce bureau : Windows 11 et Windows Server 2025, et Linux
   avec v4l2loopback. Sous Linux, `uvx rdp-kit-server install --enable-camera` la prépare (désactivé par défaut) : il
   charge v4l2loopback sous le nom « FreeRDP Camera », maintenant et à chaque démarrage, et vous ajoute au groupe
