@@ -114,9 +114,9 @@ It removes exactly what install added (it kept a record), nothing else.
 - **Camera:** clients can share their camera into this desktop: Windows 11 and Windows Server 2025, and Linux with
   v4l2loopback. On Linux, `uvx rdp-kit-server install --enable-camera` sets it up (off by default): it loads
   v4l2loopback as "FreeRDP Camera", now and at every start, and adds you to the group `video`; then sign out completely
-  (or restart) once. `--disable-camera` takes it back, and uninstall removes it. It needs the session manager's install,
-  because it changes the system; with `--mode user-unit`, `doctor` prints the commands to do it by hand. On macOS: not
-  yet (it needs two Apple profiles and a test on a real Mac).
+  (or restart) once. `--disable-camera` takes it back, and uninstall removes it. It changes the system, so install asks
+  for your password once (sudo) for that part, in every mode. If the v4l2loopback package isn't installed, install
+  prints the command for your distribution. On macOS: not yet (it needs two Apple profiles and a test on a real Mac).
 - **Shared drives (Linux, preview):** a folder or drive the client shares appears in `~/RemoteDrives/<name>` while it's
   connected, and is gone when it leaves. It's your own mount, so nobody else on the computer sees it. To share one, use
   RDP Kit Client's Devices tab → Shared folders; FreeRDP's `/drive:<name>,<folder>`; or Windows Remote Desktop's Local
@@ -233,7 +233,7 @@ uvx rdp-kit-server uninstall
 - **Linux：** 安装时自动选择模式：GNOME 上用会话管理器（登录前也能连接）；其他桌面用你自己的桌面。用 `--mode sesman|user-unit|headless` 可自行指定。
 - **macOS：** 在"系统设置 > 隐私与安全性 > 录屏与系统录音"和"辅助功能"中允许 FreeRDP Shadow；尚未允许时 `doctor` 会提示。已使用 Developer ID 签名：之后的更新应当会保留权限。从较早的未签名版本第一次更新时会再询问一次：先删除旧的 FreeRDP Shadow 条目（−），再允许新的。
 - **更新：** 再次运行 install 会就地更新，并保留你的选择。使用会话管理器时，没有客户端连接的用户服务器会被停止，下次连接时以新设置启动；有客户端连接的会保留旧设置，直到那个客户端重新连接（install 会告诉你是哪些）。如果你以前的某个设置文件会让新选项不起作用，install 会先问你，再把它移到一边；uninstall 会把它放回去。
-- **摄像头：** 客户端可以把摄像头共享到这个桌面：Windows 11 和 Windows Server 2025，以及装有 v4l2loopback 的 Linux。在 Linux 上，`uvx rdp-kit-server install --enable-camera` 会把它设置好（默认关闭）：以“FreeRDP Camera”的名字加载 v4l2loopback，现在和以后每次开机都会加载，并把你加入 `video` 组；之后请完全注销一次（或重启）。`--disable-camera` 撤销它，uninstall 会把它删掉。它会改动系统，所以需要会话管理器的安装方式；用 `--mode user-unit` 时，`doctor` 会给出手动操作的命令。macOS：暂不支持（需要两个 Apple 描述文件，并在真实的 Mac 上测试）。
+- **摄像头：** 客户端可以把摄像头共享到这个桌面：Windows 11 和 Windows Server 2025，以及装有 v4l2loopback 的 Linux。在 Linux 上，`uvx rdp-kit-server install --enable-camera` 会把它设置好（默认关闭）：以“FreeRDP Camera”的名字加载 v4l2loopback，现在和以后每次开机都会加载，并把你加入 `video` 组；之后请完全注销一次（或重启）。`--disable-camera` 撤销它，uninstall 会把它删掉。它会改动系统，所以在任何模式下，install 都会为这一步向你要一次密码（sudo）。如果没有装 v4l2loopback 软件包，install 会打印适合你的发行版的安装命令。macOS：暂不支持（需要两个 Apple 描述文件，并在真实的 Mac 上测试）。
 - **共享驱动器（Linux，预览）：** 客户端共享的文件夹或驱动器在连接期间会出现在 `~/RemoteDrives/<名字>`，断开后就消失。它是你自己的挂载，这台电脑上的其他人看不到。要共享，可以用 RDP Kit Client 的“设备”页 → “共享文件夹”；或者 FreeRDP 的 `/drive:<名字>,<文件夹>`；或者 Windows 远程桌面的“本地资源 → 详细信息… → 驱动器”。它需要软件包 `fuse3`；缺少时 `doctor` 会告诉你。
 - **已锁定的桌面：** 如果你的 GNOME 桌面已锁定，用你账户的密码通过 RDP 登录会把它解锁，你只需要输入一次密码。这时这台电脑自己的屏幕也会显示解锁后的桌面：坐在它前面的任何人都能看到并使用它。断开连接后它会重新锁定。
 - **视频编解码器：** 服务器提供 HEVC、AV1 和 AV2；在 Windows 和 macOS 上还提供 H.264（Windows 自带的远程桌面用的就是它；Linux 服务器没有 H.264 编码器，所以 Windows 远程桌面从它那里得不到 H.264）。用 `--disable-hevc`、`--disable-av1`、`--disable-av2` 或 `--disable-h264` 关掉某一个，用 `--enable-…` 重新打开。客户端为每个编解码器选择颜色（4:4:4 文字清晰，4:2:0 数据更小）和位深（10 或 8）；服务器按客户端的要求发送，上限是 `--max-chroma`（默认 444）和 `--max-bit-depth`（默认 10；目前只对 HEVC 有效）。在 Windows 上，H.264 始终是 4:2:0（那里的 4:4:4 编码器画面会有块状）；在 macOS 上，HEVC 是 4:2:0，由 Mac 的硬件编码器编码。UDP：`--enable-udp` / `--disable-udp`（默认关闭）。
@@ -328,7 +328,7 @@ uvx rdp-kit-server uninstall
 - **Linux：** モードは自動で選びます。GNOME ではセッションマネージャー（ログイン前でも接続可能）、ほかのデスクトップでは自分のデスクトップ。`--mode sesman|user-unit|headless` で自分で選べます。
 - **macOS：** システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音、およびアクセシビリティで FreeRDP Shadow を許可してください。未許可なら `doctor` が知らせます。Developer ID で署名済み：以降の更新では許可が保持されるはずです。署名のない以前の版からの最初の更新では、もう一度確認されます。古い FreeRDP Shadow の項目を削除し（−）、新しいものを許可してください。
 - **更新：** install をもう一度実行すると、その場で更新され、選んだ設定は保たれます。セッションマネージャーでは、クライアントが接続していないユーザーのサーバーは停止され、次の接続で新しい設定で起動します。クライアントが接続しているサーバーは、そのクライアントが接続し直すまで古い設定のままです（どれがそうかは install が表示します）。以前の設定ファイルのせいで新しいオプションが効かない場合、install は確認してからそれを脇へ移し、uninstall で元に戻します。
-- **カメラ：** クライアントのカメラをこのデスクトップで使えます：Windows 11 と Windows Server 2025、v4l2loopback を入れた Linux。Linux では `uvx rdp-kit-server install --enable-camera` で準備できます（既定はオフ）。v4l2loopback を「FreeRDP Camera」として今すぐと起動のたびに読み込み、あなたをグループ `video` に加えます。そのあと一度、完全にサインアウト（または再起動）してください。`--disable-camera` で元に戻り、uninstall で取り除かれます。システムを変更するので、セッションマネージャーのインストールが必要です。`--mode user-unit` の場合は、`doctor` が手作業のコマンドを表示します。macOS：まだ未対応です（Apple のプロファイル2つと、実機の Mac でのテストが必要です）。
+- **カメラ：** クライアントのカメラをこのデスクトップで使えます：Windows 11 と Windows Server 2025、v4l2loopback を入れた Linux。Linux では `uvx rdp-kit-server install --enable-camera` で準備できます（既定はオフ）。v4l2loopback を「FreeRDP Camera」として今すぐと起動のたびに読み込み、あなたをグループ `video` に加えます。そのあと一度、完全にサインアウト（または再起動）してください。`--disable-camera` で元に戻り、uninstall で取り除かれます。システムを変更するので、どのモードでも install はその部分のために一度だけパスワード（sudo）を求めます。v4l2loopback のパッケージが入っていない場合は、install がお使いのディストリビューション用のコマンドを表示します。macOS：まだ未対応です（Apple のプロファイル2つと、実機の Mac でのテストが必要です）。
 - **共有ドライブ（Linux、プレビュー）：** クライアントが共有したフォルダーやドライブは、接続中は `~/RemoteDrives/<名前>` に現れ、切断すると消えます。あなた自身のマウントなので、このコンピューターのほかの人には見えません。共有するには、RDP Kit Client の「デバイス」タブ →「共有フォルダー」、FreeRDP の `/drive:<名前>,<フォルダー>`、または Windows のリモート デスクトップの「ローカル リソース → 詳細 → ドライブ」を使います。パッケージ `fuse3` が必要で、ないときは `doctor` が教えてくれます。
 - **ロックされたデスクトップ：** GNOME のデスクトップがロックされていても、自分のアカウントのパスワードで RDP からログインするとロックが解除されるので、パスワードは一度だけ入力すれば済みます。このとき、このコンピューター自体の画面にもロック解除されたデスクトップが表示されます。その前にいる人は誰でも見たり操作したりできます。切断すると再びロックされます。
 - **映像のコーデック：** サーバーは HEVC、AV1、AV2 を提供し、Windows と macOS では H.264 も提供します（Windows 自身のリモートデスクトップが使うもの。Linux のサーバーには H.264 のエンコーダーがないので、Windows のリモートデスクトップはそこから H.264 を受け取れません）。`--disable-hevc`、`--disable-av1`、`--disable-av2`、`--disable-h264` で一つずつオフにでき、`--enable-…` で戻せます。色（文字がくっきりする 4:4:4、データが小さい 4:2:0）とビット数（10 か 8）は、クライアントがコーデックごとに選びます。サーバーは求められたものを、`--max-chroma`（既定 444）と `--max-bit-depth`（既定 10。今は HEVC だけ）を上限として送ります。Windows では H.264 は常に 4:2:0 です（そこでの 4:4:4 のエンコーダーは画面がブロック状になるため）。macOS では HEVC は 4:2:0 で、Mac のハードウェアエンコーダーが使われます。UDP：`--enable-udp` / `--disable-udp`（既定はオフ）。
@@ -463,9 +463,9 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
   avec v4l2loopback. Sous Linux, `uvx rdp-kit-server install --enable-camera` la prépare (désactivé par défaut) : il
   charge v4l2loopback sous le nom « FreeRDP Camera », maintenant et à chaque démarrage, et vous ajoute au groupe
   `video` ; déconnectez-vous ensuite complètement une fois (ou redémarrez). `--disable-camera` l’annule, et uninstall
-  le retire. Il faut l’installation du gestionnaire de sessions, car cela modifie le système ; avec `--mode user-unit`,
-  `doctor` affiche les commandes à faire à la main. Sous macOS : pas encore (il faut deux profils Apple et un test sur
-  un vrai Mac).
+  le retire. Comme cela modifie le système, install vous demande une fois votre mot de passe (sudo) pour cette partie,
+  quel que soit le mode. Si le paquet v4l2loopback n’est pas installé, install affiche la commande pour votre
+  distribution. Sous macOS : pas encore (il faut deux profils Apple et un test sur un vrai Mac).
 - **Lecteurs partagés (Linux, aperçu) :** un dossier ou un lecteur partagé par le client apparaît dans
   `~/RemoteDrives/<nom>` pendant la connexion, et disparaît à son départ. C’est votre propre montage : personne d’autre
   sur l’ordinateur ne le voit. Pour en partager un : l’onglet Périphériques → Dossiers partagés de RDP Kit Client,

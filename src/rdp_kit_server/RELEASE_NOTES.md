@@ -6,6 +6,17 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261130.16
+
+- **An update tells you what changed for you:** install prints a short line for each change that matters to an existing
+  install, from your old version to this one.
+- **install says what's missing here, with the exact command:** the shared drives' fuse3 and /dev/fuse, a camera you
+  asked for that isn't ready yet, and KDE Plasma without a GPU (/dev/udmabuf, the group kvm). It installs no packages
+  itself.
+- **`--enable-camera` works with `--mode user-unit` too:** install asks for sudo once, for the camera's system part
+  only, and uninstall takes it back.
+- README, four languages: the Camera note says install asks for sudo once for the camera, in every mode.
+
 ## 20261130.15
 
 - **install replaces the kit's own hand install by itself:** a FreeRDP Shadow set up by hand from the kit's zip is
