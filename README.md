@@ -94,6 +94,11 @@ It removes exactly what install added (it kept a record), nothing else.
   uninstall says so; add `--end-sessions` to end them too.
 - **macOS:** a line stays in launchd's own list, saying the FreeRDP Shadow service was allowed (two, if you updated
   from an older, unsigned version); it starts nothing (macOS has no command to remove it).
+**When install says an earlier FreeRDP Shadow is already there:** a FreeRDP Shadow set up by hand (from the kit's zip)
+  is still installed, and rdp-kit-server won't remove what it didn't install. The message gives the exact commands to
+  remove it (on Windows, in an administrator PowerShell): paste them, then run install again. Linux: `systemctl --user
+  disable --now freerdp-shadow.service`, or for the session manager `sudo systemctl disable --now
+  freerdp-shadow-sesman.service`, then remove its unit file.
 
 ## Notes
 
@@ -103,8 +108,12 @@ It removes exactly what install added (it kept a record), nothing else.
   Accessibility; `doctor` says when it is still missing. Signed with a Developer ID: later updates should keep the
   permissions. The first update from an older, unsigned version asks once more: remove the old FreeRDP Shadow entry
   (−), then allow the new one.
-- **Camera:** clients can share their camera into this desktop: Windows 11 and Windows Server 2025, and Linux with
-  v4l2loopback. On macOS: not yet (it needs two Apple profiles and a test on a real Mac).
+**Camera:** clients can share their camera into this desktop: Windows 11 and Windows Server 2025, and Linux with
+  v4l2loopback. On Linux, `uvx rdp-kit-server install --enable-camera` sets it up (off by default): it loads
+  v4l2loopback as "FreeRDP Camera", now and at every start, and adds you to the group `video`; then sign out completely
+  (or restart) once. `--disable-camera` takes it back, and uninstall removes it. It needs the session manager's install,
+  because it changes the system; with `--mode user-unit`, `doctor` prints the commands to do it by hand. On macOS: not
+  yet (it needs two Apple profiles and a test on a real Mac).
 - **Shared drives (Linux, preview):** a folder or drive the client shares appears in `~/RemoteDrives/<name>` while it's
   connected, and is gone when it leaves. It's your own mount, so nobody else on the computer sees it. To share one, use
   RDP Kit Client's Devices tab → Shared folders; FreeRDP's `/drive:<name>,<folder>`; or Windows Remote Desktop's Local
@@ -112,8 +121,20 @@ It removes exactly what install added (it kept a record), nothing else.
 - **A locked desktop:** if your GNOME desktop is locked, logging in over RDP with your account's password unlocks it, so
   you type your password only once. The computer's own screen then shows the unlocked desktop too: anyone sitting at it
   can see and use it. It locks again when you disconnect.
+**Video codecs:** the server offers HEVC, AV1 and AV2, and on Windows and macOS also H.264 (which Windows' own Remote
+  Desktop uses; a Linux server has no H.264 encoder, so Windows' Remote Desktop gets no H.264 from it). Turn one off
+  with `--disable-hevc`, `--disable-av1`, `--disable-av2` or `--disable-h264`, and back on with `--enable-…`. Your
+  client chooses colour (4:4:4 for sharp text, 4:2:0 smaller) and bit depth (10 or 8) for each codec; the server sends
+  what it asks, up to `--max-chroma` (444 by default) and `--max-bit-depth` (10 by default; HEVC only for now). On
+  Windows, H.264 is always 4:2:0 (its 4:4:4 encoder there looks blocky); on macOS, HEVC is 4:2:0, from the Mac's
+  hardware encoder. UDP: `--enable-udp` / `--disable-udp` (off by default).
 - **Another address or port:** `--bind <address> --port <n>` (by default 127.0.0.1 and 3388). An address other than
-  127.0.0.1 or ::1 lets other computers reach the login screen directly, without SSH; `doctor` warns about it.
+  127.0.0.1 or ::1 lets other computers reach the login screen directly, without SSH; `doctor` warns about it. The same
+  on Windows and macOS, with `--enable-udp` for RDP's UDP. Bind your mesh or VPN address, not `0.0.0.0`, which opens it
+  on every network the computer is on, café Wi-Fi included. The firewall is never touched unless you add
+  `--open-firewall` (Windows: one rule for that address, private and domain networks only; macOS: the application
+  firewall lets the server in), and uninstall removes it again. On Linux, let the port in with your firewall's own tool
+  (firewalld, ufw).
 - **Choose your desktop:** a session the session manager starts for you is GNOME unless you choose another: write `plasma`, `sway` (or `gnome`) in the file `~/.config/freerdp/sesman/desktop` (`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`), and your next new session uses it. **KDE Plasma** (KWin 6.8 or newer) has the picture, keys and pointer, resizing and several monitors, the clipboard (text both ways, and files from your computer), sound, your shared drives, and reconnecting to the same session. With KDE, the main monitor's desktop can come out a little smaller than your window: up to 7 pixels narrower and 1 pixel shorter, and that thin edge stays black. It doesn't have yet: unlocking a locked desktop with your RDP login. Without a GPU, KWin draws in software through `/dev/udmabuf`, and your account must be able to open it: `ls -l /dev/udmabuf` shows its group (often `kvm`); add yourself with `sudo usermod -aG kvm $USER` (that group's name), then sign out and in again. **sway** (1.12 or newer): write `sway` in the same file. It has the picture, keys and pointer, resizing and several monitors, the clipboard (text both ways, and files from your computer), sound, your shared drives, and reconnecting to the same session. The mouse pointer is part of the picture, so it looks a little soft and can trail your hand slightly on a slow connection (on GNOME and KDE your own computer draws it). Other compositors built on wlroots may work too, with one monitor, but only sway is tested. Not yet: unlocking a locked desktop with your RDP login.
 - **Your own Plasma or sway:** if you're already logged in to KDE Plasma or sway on this computer, the session manager
   shares that desktop as it is: its own monitors, which your client scales. The computer's own screen shows everything
@@ -202,15 +223,17 @@ uvx rdp-kit-server uninstall
 
 - **Linux，会话管理器：** 它启动的无头 GNOME 会话会继续运行（里面可能有别人的工作），卸载时会提示；加上 `--end-sessions` 可一并结束。
 - **macOS：** launchd 自己的列表里会留下一行，记录 FreeRDP Shadow 服务曾被允许（如果你是从较早的未签名版本更新的，会有两行）；它不会启动任何东西（macOS 没有删除它的命令）。
+**install 提示已经有一个早先的 FreeRDP Shadow 时：** 还装着一个手动安装的 FreeRDP Shadow（来自 kit 的压缩包），rdp-kit-server 不会删除不是它装的东西。提示信息里有删除它的确切命令（Windows 上在管理员 PowerShell 里运行）：粘贴运行，然后再运行一次 install。Linux：`systemctl --user disable --now freerdp-shadow.service`，会话管理器则用 `sudo systemctl disable --now freerdp-shadow-sesman.service`，然后删除它的 unit 文件。
 
 ## 说明
 
 - **Linux：** 安装时自动选择模式：GNOME 上用会话管理器（登录前也能连接）；其他桌面用你自己的桌面。用 `--mode sesman|user-unit|headless` 可自行指定。
 - **macOS：** 在"系统设置 > 隐私与安全性 > 录屏与系统录音"和"辅助功能"中允许 FreeRDP Shadow；尚未允许时 `doctor` 会提示。已使用 Developer ID 签名：之后的更新应当会保留权限。从较早的未签名版本第一次更新时会再询问一次：先删除旧的 FreeRDP Shadow 条目（−），再允许新的。
-- **摄像头：** 客户端可以把摄像头共享到这个桌面：Windows 11 和 Windows Server 2025，以及装有 v4l2loopback 的 Linux。macOS：暂不支持（需要两个 Apple 描述文件，并在真实的 Mac 上测试）。
+**摄像头：** 客户端可以把摄像头共享到这个桌面：Windows 11 和 Windows Server 2025，以及装有 v4l2loopback 的 Linux。在 Linux 上，`uvx rdp-kit-server install --enable-camera` 会把它设置好（默认关闭）：以“FreeRDP Camera”的名字加载 v4l2loopback，现在和以后每次开机都会加载，并把你加入 `video` 组；之后请完全注销一次（或重启）。`--disable-camera` 撤销它，uninstall 会把它删掉。它会改动系统，所以需要会话管理器的安装方式；用 `--mode user-unit` 时，`doctor` 会给出手动操作的命令。macOS：暂不支持（需要两个 Apple 描述文件，并在真实的 Mac 上测试）。
 - **共享驱动器（Linux，预览）：** 客户端共享的文件夹或驱动器在连接期间会出现在 `~/RemoteDrives/<名字>`，断开后就消失。它是你自己的挂载，这台电脑上的其他人看不到。要共享，可以用 RDP Kit Client 的“设备”页 → “共享文件夹”；或者 FreeRDP 的 `/drive:<名字>,<文件夹>`；或者 Windows 远程桌面的“本地资源 → 详细信息… → 驱动器”。它需要软件包 `fuse3`；缺少时 `doctor` 会告诉你。
 - **已锁定的桌面：** 如果你的 GNOME 桌面已锁定，用你账户的密码通过 RDP 登录会把它解锁，你只需要输入一次密码。这时这台电脑自己的屏幕也会显示解锁后的桌面：坐在它前面的任何人都能看到并使用它。断开连接后它会重新锁定。
-- **其他地址或端口：** `--bind <地址> --port <端口>`（默认 127.0.0.1 和 3388）。如果地址不是 127.0.0.1 或 ::1，其他电脑就能不经过 SSH 直接看到登录界面；`doctor` 会对此发出警告。
+**视频编解码器：** 服务器提供 HEVC、AV1 和 AV2；在 Windows 和 macOS 上还提供 H.264（Windows 自带的远程桌面用的就是它；Linux 服务器没有 H.264 编码器，所以 Windows 远程桌面从它那里得不到 H.264）。用 `--disable-hevc`、`--disable-av1`、`--disable-av2` 或 `--disable-h264` 关掉某一个，用 `--enable-…` 重新打开。客户端为每个编解码器选择颜色（4:4:4 文字清晰，4:2:0 数据更小）和位深（10 或 8）；服务器按客户端的要求发送，上限是 `--max-chroma`（默认 444）和 `--max-bit-depth`（默认 10；目前只对 HEVC 有效）。在 Windows 上，H.264 始终是 4:2:0（那里的 4:4:4 编码器画面会有块状）；在 macOS 上，HEVC 是 4:2:0，由 Mac 的硬件编码器编码。UDP：`--enable-udp` / `--disable-udp`（默认关闭）。
+- **其他地址或端口：** `--bind <地址> --port <端口>`（默认 127.0.0.1 和 3388）。如果地址不是 127.0.0.1 或 ::1，其他电脑就能不经过 SSH 直接看到登录界面；`doctor` 会对此发出警告。Windows 和 macOS 上也一样，加 `--enable-udp` 可使用 RDP 的 UDP。请绑定你的组网或 VPN 地址，而不是 `0.0.0.0`：那会在这台电脑所在的每个网络上打开它，包括咖啡馆的 Wi-Fi。除非你加上 `--open-firewall`，否则不会改动防火墙（Windows：为这个地址加一条规则，只用于专用网络和域网络；macOS：让应用程序防火墙放行服务器），uninstall 会再把它删掉。在 Linux 上，请用防火墙自己的工具（firewalld、ufw）放行端口。
 - **选择你的桌面：**会话管理器为你启动的会话默认是 GNOME，除非你选择别的：在文件 `~/.config/freerdp/sesman/desktop` 中写入 `plasma`、`sway`（或 `gnome`）（`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`），你的下一个新会话就会使用它。**KDE Plasma**（KWin 6.8 或更新）支持画面、键盘和鼠标、调整大小和多个显示器、剪贴板（双向文字，以及从你的电脑复制的文件）、声音、你共享的驱动器，以及重新连接到同一个会话。使用 KDE 时，主显示器的桌面可能比你的窗口略小：最多窄 7 个像素、矮 1 个像素，那条细边保持黑色。暂时还不支持：用 RDP 登录解锁已锁定的桌面。没有 GPU 时，KWin 通过 `/dev/udmabuf` 用软件绘制，你的账户必须能打开它：`ls -l /dev/udmabuf` 会显示它的用户组（通常是 `kvm`）；用 `sudo usermod -aG kvm $USER`（换成那个组的名字）把自己加进去，然后注销再重新登录。 **sway**（1.12 或更新）：在同一个文件里写 `sway`。它支持画面、键盘和鼠标、调整大小和多个显示器、剪贴板（双向文字，以及从你的电脑复制的文件）、声音、你共享的驱动器，以及重新连接到同一个会话。鼠标指针是画面的一部分，所以看起来稍微模糊，在慢速连接上会比你的手稍慢一点（在 GNOME 和 KDE 上，指针由你自己的电脑来画）。其他基于 wlroots 的合成器也许也能用，但只有一个显示器，而且只有 sway 经过测试。暂时还不支持：用 RDP 登录解锁已锁定的桌面。
 - **你自己的 Plasma 或 sway：** 如果你已经在这台电脑上登录了 KDE Plasma 或 sway，会话管理器会按原样共享那个桌面：用它自己的显示器，由你的客户端缩放。这台电脑自己的屏幕会显示你做的一切，坐在它前面的任何人都能看到并使用。如果那个桌面已锁定，你会看到它的锁屏，并在那里输入密码；RDP 登录不能解锁 KDE 或 sway。断开连接时，连接时已锁定的 KDE 桌面会重新锁定。sway 桌面不会替你锁定，所以如果可能有人在那台电脑前，请在断开之前自己锁定它。
 
@@ -294,16 +317,18 @@ uvx rdp-kit-server uninstall
 
 - **Linux、セッションマネージャー：** 起動したヘッドレス GNOME セッションは動き続けます（誰かの作業が残っているかもしれません）。アンインストール時にそう表示します。`--end-sessions` を付けると、それらも終了します。
 - **macOS：** launchd 自身の一覧に、FreeRDP Shadow サービスが許可されたという一行が残ります（署名のない以前の版から更新した場合は二行）。何も起動しません（macOS にはそれを消すコマンドがありません）。
+**install が「以前の FreeRDP Shadow がすでにある」と言うとき：** 手でセットアップした FreeRDP Shadow（キットの zip から）がまだ入っていて、rdp-kit-server は自分で入れていないものは消しません。メッセージに削除用のコマンドがそのまま表示されます（Windows では管理者の PowerShell で）。それを貼り付けて実行し、もう一度 install を実行してください。Linux：`systemctl --user disable --now freerdp-shadow.service`、セッションマネージャーなら `sudo systemctl disable --now freerdp-shadow-sesman.service` の後、その unit ファイルを削除します。
 
 ## 注意
 
 - **Linux：** モードは自動で選びます。GNOME ではセッションマネージャー（ログイン前でも接続可能）、ほかのデスクトップでは自分のデスクトップ。`--mode sesman|user-unit|headless` で自分で選べます。
 - **macOS：** システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音、およびアクセシビリティで FreeRDP Shadow を許可してください。未許可なら `doctor` が知らせます。Developer ID で署名済み：以降の更新では許可が保持されるはずです。署名のない以前の版からの最初の更新では、もう一度確認されます。古い FreeRDP Shadow の項目を削除し（−）、新しいものを許可してください。
-- **カメラ：** クライアントのカメラをこのデスクトップで使えます：Windows 11 と Windows Server 2025、v4l2loopback を入れた Linux。macOS：まだ未対応です（Apple のプロファイル2つと、実機の Mac でのテストが必要です）。
+**カメラ：** クライアントのカメラをこのデスクトップで使えます：Windows 11 と Windows Server 2025、v4l2loopback を入れた Linux。Linux では `uvx rdp-kit-server install --enable-camera` で準備できます（既定はオフ）。v4l2loopback を「FreeRDP Camera」として今すぐと起動のたびに読み込み、あなたをグループ `video` に加えます。そのあと一度、完全にサインアウト（または再起動）してください。`--disable-camera` で元に戻り、uninstall で取り除かれます。システムを変更するので、セッションマネージャーのインストールが必要です。`--mode user-unit` の場合は、`doctor` が手作業のコマンドを表示します。macOS：まだ未対応です（Apple のプロファイル2つと、実機の Mac でのテストが必要です）。
 - **共有ドライブ（Linux、プレビュー）：** クライアントが共有したフォルダーやドライブは、接続中は `~/RemoteDrives/<名前>` に現れ、切断すると消えます。あなた自身のマウントなので、このコンピューターのほかの人には見えません。共有するには、RDP Kit Client の「デバイス」タブ →「共有フォルダー」、FreeRDP の `/drive:<名前>,<フォルダー>`、または Windows のリモート デスクトップの「ローカル リソース → 詳細 → ドライブ」を使います。パッケージ `fuse3` が必要で、ないときは `doctor` が教えてくれます。
 - **ロックされたデスクトップ：** GNOME のデスクトップがロックされていても、自分のアカウントのパスワードで RDP からログインするとロックが解除されるので、パスワードは一度だけ入力すれば済みます。このとき、このコンピューター自体の画面にもロック解除されたデスクトップが表示されます。その前にいる人は誰でも見たり操作したりできます。切断すると再びロックされます。
-- **別のアドレスやポート：** `--bind <アドレス> --port <番号>`（既定は 127.0.0.1 と 3388）。127.0.0.1 や ::1 以外のアドレスにすると、ほかのコンピューターが SSH を通さずにログイン画面へ直接届きます。`doctor` が警告します。
-- **デスクトップを選ぶ：**セッションマネージャーが始めるセッションは、別のものを選ばない限りGNOMEです。ファイル `~/.config/freerdp/sesman/desktop` に `plasma`、`sway`(または `gnome`)と書くと(`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`)、次の新しいセッションから使われます。**KDE Plasma**(KWin 6.8以降)では、画面、キーとポインター、サイズ変更と複数のモニター、クリップボード(双方向のテキストと、自分のコンピューターからのファイル)、音、共有したドライブ、同じセッションへの再接続が使えます。KDEでは、メインのモニターのデスクトップがウィンドウより少し小さくなることがあり(幅が最大7ピクセル、高さが1ピクセル)、その細い縁は黒いままです。まだできないこと：RDPのログインでロックされたデスクトップを解除すること。GPUがない場合、KWinは `/dev/udmabuf` を使ってソフトウェアで描画するため、自分のアカウントがそれを開ける必要があります。`ls -l /dev/udmabuf` でグループ(多くは `kvm`)を確認し、`sudo usermod -aG kvm $USER`(そのグループ名で)で自分を加えてから、サインアウトしてもう一度サインインしてください。 **sway**(1.12以降)：同じファイルに `sway` と書きます。画面、キーとポインター、サイズ変更と複数のモニター、クリップボード(双方向のテキストと、自分のコンピューターからのファイル)、音、共有したドライブ、同じセッションへの再接続が使えます。マウスポインターは画面の一部として送られるので、少しぼやけて見え、遅い接続では手の動きより少し遅れることがあります(GNOMEとKDEでは、自分のコンピューターがポインターを描きます)。wlrootsを使うほかのコンポジターでも動くかもしれませんが、モニターは1つだけで、テストしているのはswayだけです。まだできないこと：RDPのログインでロックされたデスクトップを解除すること。
+**映像のコーデック：** サーバーは HEVC、AV1、AV2 を提供し、Windows と macOS では H.264 も提供します（Windows 自身のリモートデスクトップが使うもの。Linux のサーバーには H.264 のエンコーダーがないので、Windows のリモートデスクトップはそこから H.264 を受け取れません）。`--disable-hevc`、`--disable-av1`、`--disable-av2`、`--disable-h264` で一つずつオフにでき、`--enable-…` で戻せます。色（文字がくっきりする 4:4:4、データが小さい 4:2:0）とビット数（10 か 8）は、クライアントがコーデックごとに選びます。サーバーは求められたものを、`--max-chroma`（既定 444）と `--max-bit-depth`（既定 10。今は HEVC だけ）を上限として送ります。Windows では H.264 は常に 4:2:0 です（そこでの 4:4:4 のエンコーダーは画面がブロック状になるため）。macOS では HEVC は 4:2:0 で、Mac のハードウェアエンコーダーが使われます。UDP：`--enable-udp` / `--disable-udp`（既定はオフ）。
+- **別のアドレスやポート：** `--bind <アドレス> --port <番号>`（既定は 127.0.0.1 と 3388）。127.0.0.1 や ::1 以外のアドレスにすると、ほかのコンピューターが SSH を通さずにログイン画面へ直接届きます。`doctor` が警告します。Windows と macOS でも同じで、`--enable-udp` で RDP の UDP を使えます。`0.0.0.0` ではなく、メッシュや VPN のアドレスを指定してください。`0.0.0.0` だと、カフェの Wi-Fi も含め、このコンピューターがつながっているすべてのネットワークに開きます。ファイアウォールは `--open-firewall` を付けない限り変更しません（Windows：そのアドレスに規則を1つ、プライベートとドメインのネットワークだけ。macOS：アプリケーションファイアウォールがサーバーを通します）。uninstall でまた取り除かれます。Linux では、ファイアウォール自身のツール（firewalld、ufw）でポートを開けてください。
+- **デスクトップを選ぶ：** セッションマネージャーが始めるセッションは、別のものを選ばない限り GNOME です。ファイル `~/.config/freerdp/sesman/desktop` に `plasma`、`sway`（または `gnome`）と書くと（`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`）、次の新しいセッションから使われます。**KDE Plasma**（KWin 6.8以降）では、画面、キーとポインター、サイズ変更と複数のモニター、クリップボード（双方向のテキストと、自分のコンピューターからのファイル）、音、共有したドライブ、同じセッションへの再接続が使えます。KDE では、メインのモニターのデスクトップがウィンドウより少し小さくなることがあり（幅が最大7ピクセル、高さが1ピクセル）、その細い縁は黒いままです。まだできないこと：RDP のログインでロックされたデスクトップを解除すること。GPU がない場合、KWin は `/dev/udmabuf` を使ってソフトウェアで描画するため、自分のアカウントがそれを開ける必要があります。`ls -l /dev/udmabuf` でグループ（多くは `kvm`）を確認し、`sudo usermod -aG kvm $USER`（そのグループ名で）で自分を加えてから、サインアウトしてもう一度サインインしてください。 **sway**（1.12以降）：同じファイルに `sway` と書きます。画面、キーとポインター、サイズ変更と複数のモニター、クリップボード（双方向のテキストと、自分のコンピューターからのファイル）、音、共有したドライブ、同じセッションへの再接続が使えます。マウスポインターは画面の一部として送られるので、少しぼやけて見え、遅い接続では手の動きより少し遅れることがあります（GNOME と KDE では、自分のコンピューターがポインターを描きます）。wlroots を使うほかのコンポジターでも動くかもしれませんが、モニターは1つだけで、テストしているのは sway だけです。まだできないこと：RDP のログインでロックされたデスクトップを解除すること。
 - **自分の Plasma または sway：** このコンピューターで KDE Plasma または sway にすでにログインしている場合、セッションマネージャーはそのデスクトップをそのまま共有します。そのデスクトップ自身のモニターを使い、クライアントが拡大縮小します。このコンピューター自体の画面には操作がすべて表示されるので、その前にいる人は誰でも見たり操作したりできます。そのデスクトップがロックされていれば、ロック画面が表示されるので、そこでパスワードを入力します。RDP のログインでは KDE や sway のロックは解除できません。切断すると、接続したときにロックされていた KDE のデスクトップは再びロックされます。sway のデスクトップは自動ではロックされないので、コンピューターの前に誰かがいるかもしれない場合は、切断する前に自分でロックしてください。
 
 ---
@@ -409,6 +434,11 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
 - **macOS :** une ligne reste dans la liste de launchd, indiquant que le service FreeRDP Shadow a été autorisé (deux,
   si vous avez mis à jour depuis une ancienne version non signée) ; elle ne lance rien (macOS n’a pas de commande pour
   la retirer).
+**Quand install signale qu’un ancien FreeRDP Shadow est déjà là :** un FreeRDP Shadow installé à la main (depuis le zip
+  du kit) est encore là, et rdp-kit-server ne supprime pas ce qu’il n’a pas installé. Le message donne les commandes
+  exactes pour le retirer (sous Windows, dans un PowerShell administrateur) : collez-les, puis relancez install. Linux :
+  `systemctl --user disable --now freerdp-shadow.service`, ou pour le gestionnaire de sessions `sudo systemctl disable
+  --now freerdp-shadow-sesman.service`, puis supprimez son fichier d’unité.
 
 ## Remarques
 
@@ -419,8 +449,13 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
   et de l’audio système, et Accessibilité ; `doctor` signale ce qui manque. Signée avec un Developer ID : les mises à
   jour suivantes devraient conserver les autorisations. La première mise à jour depuis une ancienne version non signée
   les redemande une fois : retirez l’ancienne entrée FreeRDP Shadow (−), puis autorisez la nouvelle.
-- **Caméra :** les clients peuvent partager leur caméra dans ce bureau : Windows 11 et Windows Server 2025, et Linux
-  avec v4l2loopback. Sous macOS : pas encore (il faut deux profils Apple et un test sur un vrai Mac).
+**Caméra :** les clients peuvent partager leur caméra dans ce bureau : Windows 11 et Windows Server 2025, et Linux avec
+  v4l2loopback. Sous Linux, `uvx rdp-kit-server install --enable-camera` la prépare (désactivé par défaut) : il charge
+  v4l2loopback sous le nom « FreeRDP Camera », maintenant et à chaque démarrage, et vous ajoute au groupe `video` ;
+  déconnectez-vous ensuite complètement une fois (ou redémarrez). `--disable-camera` l’annule, et uninstall le retire.
+  Il faut l’installation du gestionnaire de sessions, car cela modifie le système ; avec `--mode user-unit`, `doctor`
+  affiche les commandes à faire à la main. Sous macOS : pas encore (il faut deux profils Apple et un test sur un vrai
+  Mac).
 - **Lecteurs partagés (Linux, aperçu) :** un dossier ou un lecteur partagé par le client apparaît dans
   `~/RemoteDrives/<nom>` pendant la connexion, et disparaît à son départ. C’est votre propre montage : personne d’autre
   sur l’ordinateur ne le voit. Pour en partager un : l’onglet Périphériques → Dossiers partagés de RDP Kit Client,
@@ -429,9 +464,21 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
 - **Un bureau verrouillé :** si votre bureau GNOME est verrouillé, la connexion RDP avec le mot de passe de votre compte
   le déverrouille : vous ne tapez votre mot de passe qu’une fois. L’écran de l’ordinateur lui-même affiche alors aussi
   le bureau déverrouillé : toute personne devant lui peut le voir et s’en servir. Il se reverrouille à la déconnexion.
+**Codecs vidéo :** le serveur propose HEVC, AV1 et AV2, et aussi H.264 sous Windows et macOS (celui du Bureau à distance
+  de Windows ; un serveur Linux n’a pas d’encodeur H.264, donc le Bureau à distance de Windows ne reçoit pas de H.264 de
+  sa part). Désactivez-en un avec `--disable-hevc`, `--disable-av1`, `--disable-av2` ou `--disable-h264`, et
+  réactivez-le avec `--enable-…`. Votre client choisit la couleur (4:4:4 pour un texte net, 4:2:0 plus léger) et la
+  profondeur (10 ou 8 bits) pour chaque codec ; le serveur envoie ce qu’il demande, jusqu’à `--max-chroma` (444 par
+  défaut) et `--max-bit-depth` (10 par défaut ; HEVC seulement pour l’instant). Sous Windows, H.264 reste toujours en
+  4:2:0 (son encodeur 4:4:4 y donne une image en blocs) ; sous macOS, HEVC est en 4:2:0, par l’encodeur matériel du Mac.
+  UDP : `--enable-udp` / `--disable-udp` (désactivé par défaut).
 - **Une autre adresse ou un autre port :** `--bind <adresse> --port <n>` (par défaut 127.0.0.1 et 3388). Une adresse
   autre que 127.0.0.1 ou ::1 permet aux autres ordinateurs d’atteindre l’écran de connexion directement, sans SSH ;
-  `doctor` le signale.
+  `doctor` le signale. Pareil sous Windows et macOS, avec `--enable-udp` pour l’UDP de RDP. Liez l’adresse de votre
+  réseau maillé ou de votre VPN, pas `0.0.0.0`, qui l’ouvre sur tous les réseaux où se trouve l’ordinateur, Wi-Fi de
+  café compris. Le pare-feu n’est jamais modifié sans `--open-firewall` (Windows : une règle pour cette adresse, réseaux
+  privés et de domaine seulement ; macOS : le pare-feu d’applications laisse entrer le serveur), et uninstall la retire.
+  Sous Linux, ouvrez le port avec l’outil de votre pare-feu (firewalld, ufw).
 - **Choisir votre bureau :** une session que le gestionnaire de sessions lance pour vous est GNOME, sauf si vous en choisissez un autre : écrivez `plasma`, `sway` (ou `gnome`) dans le fichier `~/.config/freerdp/sesman/desktop` (`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`), et votre prochaine nouvelle session l’utilise. **KDE Plasma** (KWin 6.8 ou plus récent) a l’image, le clavier et le pointeur, le redimensionnement et plusieurs écrans, le presse-papiers (le texte dans les deux sens, et les fichiers venant de votre ordinateur), le son, vos lecteurs partagés et la reconnexion à la même session. Avec KDE, le bureau de l’écran principal peut être un peu plus petit que votre fenêtre : jusqu’à 7 pixels plus étroit et 1 pixel moins haut, et ce fin bord reste noir. Il n’a pas encore : le déverrouillage d’un bureau verrouillé par votre connexion RDP. Sans GPU, KWin dessine en logiciel grâce à `/dev/udmabuf`, et votre compte doit pouvoir l’ouvrir : `ls -l /dev/udmabuf` montre son groupe (souvent `kvm`) ; ajoutez-vous avec `sudo usermod -aG kvm $USER` (le nom de ce groupe), puis déconnectez-vous et reconnectez-vous. **sway** (1.12 ou plus récent) : écrivez `sway` dans le même fichier. Il a l’image, le clavier et le pointeur, le redimensionnement et plusieurs écrans, le presse-papiers (le texte dans les deux sens, et les fichiers venant de votre ordinateur), le son, vos lecteurs partagés et la reconnexion à la même session. Le pointeur de la souris fait partie de l’image : il paraît un peu flou et peut suivre votre main avec un léger retard sur une connexion lente (sous GNOME et KDE, c’est votre propre ordinateur qui le dessine). D’autres compositeurs basés sur wlroots peuvent aussi marcher, avec un seul écran, mais seul sway est testé. Pas encore : le déverrouillage d’un bureau verrouillé par votre connexion RDP.
 - **Votre propre Plasma ou sway :** si vous êtes déjà connecté à KDE Plasma ou sway sur cet ordinateur, le gestionnaire
   de sessions partage ce bureau tel quel : avec ses propres écrans, que votre client met à l’échelle. L’écran de

@@ -3,6 +3,28 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261130.14
+
+- **Video codecs, one switch each:** `--enable-` / `--disable-` `hevc`, `av1`, `av2` and `h264`, each on by default,
+  so the server now offers **HEVC by default** (4:4:4 on Linux and Windows; 4:2:0 from the Mac's hardware encoder on
+  macOS). Your client chooses colour and bit depth per codec; `--max-chroma 444|420` and `--max-bit-depth 10|8` set
+  the ceiling (bit depth: HEVC only for now). A Linux server has no H.264 encoder, so the H.264 switch changes nothing
+  there; on Windows, H.264 stays 4:2:0. Each choice is kept by an update. `doctor` shows a "Video" line.
+- **UDP's switch is renamed:** `--udp` / `--no-udp` are now `--enable-udp` / `--disable-udp` (the old names are
+  gone). An install that offered UDP keeps it.
+- **Windows and macOS: `--bind` and `--enable-udp`**, as on Linux. **`--open-firewall`** lets the server through
+  the firewall, never without it: on Windows one rule for the bound address, private and domain networks only; on
+  macOS the application firewall allows the server. Uninstall removes it.
+- **Linux: `--enable-camera`** (off by default) loads v4l2loopback as "FreeRDP Camera" now and at every start and
+  adds you to the group `video`; `--disable-camera` and uninstall take it back. It needs the session manager's
+  install. `doctor` names each camera state with its command.
+- **Linux: a drop-in that sets `ExecStart=` beside the unit** pins the server's arguments, so the switches would do
+  nothing: install says so with the command to retire it, and `doctor` warns. Install never moves it.
+- **An earlier FreeRDP Shadow installed by hand from the kit** is refused with the exact commands to remove it, ready
+  to paste (Windows: its own program, read from the service; macOS: the app's uninstaller, or the launchctl lines).
+- README, four languages: "Video codecs", the new "Camera", "Another address or port" for Windows and macOS and the
+  firewall, and the tip for an earlier FreeRDP Shadow in "Remove it".
+
 ## 20261130.13
 
 - Carries the FreeRDP shadow server 20261201.1 from rdp-release-kit 20261201.3.
