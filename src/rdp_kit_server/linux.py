@@ -20,6 +20,7 @@ import shutil
 import stat
 from pathlib import Path
 
+from rdp_kit_server import camera as cam
 from rdp_kit_server import codecs, drive
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
@@ -255,12 +256,13 @@ def _has_systemd() -> bool:
 
 def install(mode: str, port: int | None, server: Server, headless_user: str | None = None,
             for_user: str | None = None, listen: lis.Listen | None = None,
-            udp: bool | None = None, video: dict | None = None) -> rec.Record:
+            udp: bool | None = None, video: dict | None = None, camera: bool | None = None) -> rec.Record:
     """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user).
     listen: what install was asked for; None keeps an update's listener (a first install:
     127.0.0.1:3388); port is the platforms' shared signature, listen says it here.
     udp: --enable-udp (True) or --disable-udp (False); None keeps what an update has (a first
-    install: off). video: the codec switches asked for (codecs.merged), None each: keep."""
+    install: off). video: the codec switches asked for (codecs.merged), None each: keep.
+    camera: --enable-camera / --disable-camera (the session manager only: it needs root), None keeps."""
     if not _has_systemd():
         raise Stop("this computer does not run systemd; the kit's server needs it on Linux")
     folder = record_dir(mode)
@@ -287,6 +289,9 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
                    "(the default is 127.0.0.1:3388)")
     udp = (old.udp if old else False) if udp is None else udp
     chosen = codecs.merged(codecs.of(old) if old else None, video or {})
+    if camera and mode != "sesman":
+        raise Stop(cam.NOT_USER_UNIT)
+    camera_on = (old.camera if old else False) if camera is None else camera
     if udp and listen.socket:
         raise Stop(UDP_SOCKET)
     # asked before anything is stopped or changed; the session manager starts each user's
@@ -376,6 +381,14 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
 
     for path in pinning_dropins(units, unit):
         say(f"!! {pinning_text(path)}. To retire it: {retire_command(path, unit, scope == 'system')}")
+    # before the server starts: it opens "FreeRDP Camera" at its start
+    if camera_on:
+        cam.enable(record, for_user, drive.distro())
+    elif record.camera:
+        cam.disable(record, undo)
+    if record.camera != camera_on:
+        record.camera = camera_on
+        record.save()
     say(f"== starting {unit}")
     run([*_systemd(scope), "daemon-reload"])
     run([*_systemd(scope), "enable", "--now", unit])
@@ -555,6 +568,8 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
         scope = "user" if record.mode == "user-unit" else "system"
         run([*_systemd(scope), "daemon-reload"], check=False)
         run([*_systemd(scope), "reset-failed"], check=False, quiet=True)
+    elif kind == "camera-file":
+        cam.undo_file(Path(item["path"]))
     elif kind == "dir":
         if remove_tree(Path(item["path"])):
             say(f"== removed {item['path']}")
@@ -669,7 +684,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
         else:
             checks.append(Check("session", OK, "your desktop session starts it"))
 
-    checks.append(_camera(me))
+    checks.append(cam.check(me, drive.distro()))
     checks.append(_encoder(opt / "bin" / "freerdp-shadow-cli"))
     checks.extend(drive.checks(opt, Path.home()))  # the shadow server runs as this user
     xrdp = _xrdp()
@@ -704,28 +719,6 @@ def udp_checks(record: rec.Record, unit_text: str | None) -> list[Check]:
                             "tunnel stay on TCP. For UDP, bind an address they reach directly (your mesh)",
                             "uvx rdp-kit-server install --bind <mesh address>"))
     return checks
-
-
-def _camera(me: str) -> Check:
-    names = []
-    for name in Path("/sys/class/video4linux").glob("video*/name"):
-        try:
-            names.append((name.parent.name, name.read_text(encoding="utf-8").strip()))
-        except OSError:
-            pass
-    ours = [dev for dev, label in names if label == "FreeRDP Camera"]
-    if not ours:
-        loaded = Path("/sys/module/v4l2loopback").exists()
-        return Check("camera", INFO,
-                     "no \"FreeRDP Camera\" device: a client's camera will not show up here (optional)",
-                     ("sudo modprobe -r v4l2loopback; " if loaded else
-                      "install v4l2loopback (Debian, Ubuntu: sudo apt install v4l2loopback-dkms), then ")
-                     + "sudo modprobe v4l2loopback exclusive_caps=1 card_label=\"FreeRDP Camera\"")
-    dev = Path("/dev") / ours[0]
-    if not os.access(dev, os.W_OK):
-        return Check("camera", INFO, f"{dev} is \"FreeRDP Camera\" but {me or 'you'} cannot write it",
-                     'sudo usermod -aG video "$USER", then log in again')
-    return Check("camera", OK, f"{dev} is \"FreeRDP Camera\"")
 
 
 def _encoder(cli: Path) -> Check:

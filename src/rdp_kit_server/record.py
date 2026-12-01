@@ -51,6 +51,9 @@ class Record:
     # asked for by install --enable-/--disable-<codec>, --max-chroma, --max-bit-depth and kept by
     # an update; a record from before them has none: the defaults (codecs.of)
     video: dict = field(default_factory=dict)
+    # Linux: install --enable-camera loaded v4l2loopback as "FreeRDP Camera" and made it load at
+    # every boot (camera.py; its files and the group are items); off by default and in older records
+    camera: bool = False
     tool_version: str = __version__
     installed: str = field(default_factory=lambda: time.strftime("%Y-%m-%d %H:%M:%S %z"))
     # what was put where, in order; uninstall undoes them last first

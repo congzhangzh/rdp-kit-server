@@ -82,6 +82,9 @@ def cmd_install(args) -> int:
                    "127.0.0.1 (--port chooses the port)")
     if args.udp and not sys.platform.startswith("linux"):
         raise Stop("--enable-udp is for Linux for now; this server offers TCP only")
+    if args.camera is not None and not sys.platform.startswith("linux"):
+        raise Stop("--enable-camera and --disable-camera are for Linux (v4l2loopback); here a client's "
+                   "camera needs nothing installed")
     mode, headless, why = pick_mode(args.mode)
     if asked and asked.socket and mode != "sesman":
         raise Stop("--socket is for the session manager (it listens for every user); this desktop "
@@ -104,6 +107,8 @@ def cmd_install(args) -> int:
     if args.udp is not None:  # neither: an update keeps what it has
         inner.append("--enable-udp" if args.udp else "--disable-udp")
     inner += video_inner_args(args)
+    if args.camera is not None:
+        inner.append("--enable-camera" if args.camera else "--disable-camera")
     if args.h264 is False:
         say(f"--disable-h264: {codecs.H264_OFF}")
     if p.needs_admin(mode) and not is_admin():
@@ -153,6 +158,13 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
     parser.add_argument("--max-bit-depth", type=int, choices=codecs.BIT_DEPTHS, default=None,
                         help=h("the most bit depth the server sends: 10 (default) or 8; HEVC only "
                                "for now"))
+    pair = parser.add_mutually_exclusive_group()
+    pair.add_argument("--enable-camera", dest="camera", action="store_const", const=True, default=None,
+                      help=h("Linux session manager: load v4l2loopback as \"FreeRDP Camera\" now and at "
+                             "every boot, and add you to the group video, so a client's camera shows "
+                             "up here (off by default)"))
+    pair.add_argument("--disable-camera", dest="camera", action="store_const", const=False,
+                      help=h("take that back"))
     pair = parser.add_mutually_exclusive_group()
     pair.add_argument("--enable-udp", dest="udp", action="store_const", const=True, default=None,
                       help=h("Linux: also offer RDP's UDP transport on the same address and port, to "
@@ -246,7 +258,7 @@ def _do(args) -> int:
             video = video_asked(args)
             if sys.platform.startswith("linux"):  # None: an update keeps its listener
                 p.install(args.mode, asked.port if asked else None, server, args.headless_user,
-                          args.for_user, listen=asked, udp=args.udp, video=video)
+                          args.for_user, listen=asked, udp=args.udp, video=video, camera=args.camera)
             else:  # an update without --port keeps the port it has, as on Linux
                 had = rec.load(p.record_dir(args.mode))
                 port = asked.port if asked else (had.port if had else DEFAULT_PORT)

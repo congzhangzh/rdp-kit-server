@@ -385,7 +385,7 @@ def test_install_passes_udp_through_to_the_part_that_does_it(bundled, monkeypatc
 
     class Linux:  # _do on to linux.install, with --enable-udp as it was given
         @staticmethod
-        def install(mode, port, server, headless_user=None, for_user=None, listen=None, udp=None, video=None):
+        def install(mode, port, server, headless_user=None, for_user=None, listen=None, udp=None, video=None, camera=None):
             got.append(udp)
 
     monkeypatch.setattr(cli, "plat", lambda: Linux)
@@ -498,7 +498,7 @@ def test_doctor_believes_the_unit_and_falls_back_on_the_record(tmp_path):
 def test_linux_doctor_reads_the_installed_unit(box, monkeypatch):
     linux = box.linux
     record = linux.install("user-unit", None, box.server, listen=lis.Listen("192.0.2.5"), udp=True)
-    monkeypatch.setattr(linux, "_camera", lambda me: None)
+    monkeypatch.setattr(linux.cam, "check", lambda me, tool: None)
     monkeypatch.setattr(linux, "_encoder", lambda cli: None)
     monkeypatch.setattr(linux, "_ssh", lambda: None)
     monkeypatch.setattr(linux, "_xrdp", lambda: None)
