@@ -95,20 +95,25 @@ def in_group(user: str) -> bool:
         return False
 
 
-def enable(record, user: str | None, tool: str) -> None:
-    """--enable-camera, as root. Stops before changing anything when the module isn't installed or
-    another file sets its options."""
+def precheck(items: list[dict], tool: str) -> None:
+    """What would stop --enable-camera, asked before install stops or changes anything: the module
+    isn't installed, another file sets its options, or a file of ours is someone else's."""
     if not module_installed():
         raise Stop(f"--enable-camera needs the v4l2loopback module, which isn't installed: {install_command(tool)}")
     others = other_options()
     if others:
         raise Stop(f"{', '.join(map(str, others))} already sets options for v4l2loopback; two sets would "
                    f"fight. Add card_label=\"{LABEL}\" there by hand, or remove it, then run install again")
-    for path, text in ((LOAD_FILE, LOAD_TEXT), (OPTIONS_FILE, OPTIONS_TEXT)):
-        mine = any(i["kind"] == "camera-file" and i["path"] == str(path) for i in record.items)
+    for path in (LOAD_FILE, OPTIONS_FILE):
+        mine = any(i["kind"] == "camera-file" and i["path"] == str(path) for i in items)
         if path.exists() and not mine:
             raise Stop(f"{path} is there, but rdp-kit-server did not write it: remove it first, or leave "
                        "--enable-camera out")
+
+
+def enable(record, user: str | None, tool: str) -> None:
+    """--enable-camera, as root (precheck again: nothing is written when it stops)."""
+    precheck(record.items, tool)
     say("== the camera (v4l2loopback as \"FreeRDP Camera\")")
     for path, text in ((LOAD_FILE, LOAD_TEXT), (OPTIONS_FILE, OPTIONS_TEXT)):
         path.parent.mkdir(parents=True, exist_ok=True)

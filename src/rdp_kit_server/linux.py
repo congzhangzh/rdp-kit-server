@@ -292,6 +292,8 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
     if camera and mode != "sesman":
         raise Stop(cam.NOT_USER_UNIT)
     camera_on = (old.camera if old else False) if camera is None else camera
+    if camera_on:  # asked before anything is stopped or changed
+        cam.precheck(old.items if old else [], drive.distro())
     if udp and listen.socket:
         raise Stop(UDP_SOCKET)
     # asked before anything is stopped or changed; the session manager starts each user's

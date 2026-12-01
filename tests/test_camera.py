@@ -161,3 +161,13 @@ def test_the_users_own_desktop_refuses_it_before_anything_changes(box, host):
     with pytest.raises(Stop, match="this install runs without root"):
         box.linux.install("user-unit", None, box.server, camera=True)
     assert box.ran == [] and not cam.LOAD_FILE.exists()
+
+
+def test_an_update_asking_for_a_missing_module_stops_before_the_server_does(box, host):
+    linux = box.linux
+    linux.install("sesman", None, box.server, for_user="alice")
+    box.ran.clear()
+    host["installed"] = False
+    with pytest.raises(Stop, match="needs the v4l2loopback module"):
+        linux.install("sesman", None, box.server, for_user="alice", camera=True)
+    assert not any("stop" in cmd for cmd in box.ran)  # the session manager keeps running
