@@ -97,6 +97,7 @@ def cmd_install(args) -> int:
         raise Stop(UDP_SOCKET)
     who = installing_user()
     headless_user = who if headless else None
+    before = rec.load(p.record_dir(mode))  # an update: what it had, for "what changed for you"
     say(f"rdp-kit-server {__version__}: the FreeRDP shadow server {server.version} "
         f"(rdp-release-kit {server.kit_release})")
     if why:
@@ -139,8 +140,17 @@ def cmd_install(args) -> int:
     if record:
         for line in p.connect_lines(record):
             say(line)
+    if before:
+        from rdp_kit_server import notes
+
+        notes.say_update(before.tool_version, __version__, system_name(), say)
     say("Check it any time: rdp-kit-server doctor")
     return 0
+
+
+def system_name() -> str:
+    """linux, windows or macos: the names the release notes' update marks use."""
+    return {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
 
 
 def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
