@@ -116,6 +116,15 @@ def cmd_install(args) -> int:
         say(codecs.H264_NONE_HERE)
     elif args.h264 is False:
         say(f"--disable-h264: {codecs.H264_OFF}")
+    if mode == "user-unit" and args.camera is not None:
+        # the user unit runs without root; the camera's system part takes one sudo of its own, first,
+        # so a refusal there changes nothing else
+        step = ["_do", "camera", "--mode", "camera", "--for-user", who,
+                "--enable-camera" if args.camera else "--disable-camera"]
+        code = run_as_admin(step, camera_why(args.camera, who)) if not is_admin() else \
+            _do(_inner_parser().parse_args(step[1:]))
+        if code != 0:
+            return code
     if p.needs_admin(mode) and not is_admin():
         why = p.why_admin(mode, asked.port if asked else DEFAULT_PORT, headless_user)
         if asked and asked.socket:
@@ -213,6 +222,14 @@ def video_inner_args(args) -> list[str]:
     return out
 
 
+def camera_why(enable: bool, who: str) -> list[str]:
+    if enable:
+        return ['load v4l2loopback as "FreeRDP Camera", now and at every start (two files in /etc)',
+                f"add {who} to the group video (the camera device's group)",
+                "keep a record of it (so uninstall removes exactly that)"]
+    return ["take back what --enable-camera put here (its two files in /etc, the group video)"]
+
+
 def installing_user() -> str:
     """Who install is for: the user who ran it, also under `sudo uvx rdp-kit-server install`
     (then sudo's SUDO_USER, not root: their group, their certificate's home)."""
@@ -233,12 +250,16 @@ def _desktop() -> str:
 def cmd_uninstall(args) -> int:
     p = plat()
     records = rec.find()
+    if hasattr(p, "CAMERA"):  # Linux: a user-unit install's camera, set up with root rights
+        camera = rec.load(p.record_dir(p.CAMERA))
+        if camera:
+            records.append(camera)
     if not records:
         say("rdp-kit-server installed nothing here: nothing to remove.")
         return 0
     worst = 0
     for record in records:
-        system = record.path and record.path.parent == rec.system_dir()
+        system = bool(record.path) and rec.system_dir() in (record.path.parent, *record.path.parent.parents)
         inner = ["_do", "uninstall", "--mode", record.mode]
         if args.end_sessions:
             inner.append("--end-sessions")
@@ -274,6 +295,9 @@ def _do(args) -> int:
         bundle.SERVER = Path(args.bundle)
     p = plat()
     try:
+        if args.action == "camera":  # Linux, a user-unit install's --enable-/--disable-camera
+            p.camera_step(bool(args.camera), args.for_user)
+            return 0
         if args.action == "install":
             server = need_server()
             asked = lis.from_options(args.bind, args.port, args.socket)
@@ -323,7 +347,7 @@ def _do(args) -> int:
 
 def _inner_parser() -> argparse.ArgumentParser:
     inner = argparse.ArgumentParser(prog="rdp-kit-server _do", allow_abbrev=False)
-    inner.add_argument("action", choices=["install", "uninstall"])
+    inner.add_argument("action", choices=["install", "uninstall", "camera"])
     inner.add_argument("--mode", required=True)
     inner.add_argument("--port", type=int)  # these three only when install was given them
     inner.add_argument("--bind")

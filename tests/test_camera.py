@@ -157,10 +157,60 @@ def test_install_with_and_without_the_camera(box, host, capsys):
     assert not any(i["kind"] == "camera-file" for i in record.items)
 
 
-def test_the_users_own_desktop_refuses_it_before_anything_changes(box, host):
-    with pytest.raises(Stop, match="this install runs without root"):
-        box.linux.install("user-unit", None, box.server, camera=True)
-    assert box.ran == [] and not cam.LOAD_FILE.exists()
+def test_the_users_own_desktop_records_it_and_leaves_the_system_part_to_its_step(box, host, monkeypatch):
+    """C3: a user-unit install has no root; --enable-camera's system part is its own step with one
+    sudo (camera_step), before the install; the install only records the choice."""
+    monkeypatch.setattr(cam, "enable", lambda *a: pytest.fail("not in the user's install"))
+    record = box.linux.install("user-unit", None, box.server, camera=True)
+    assert record.camera and not cam.LOAD_FILE.exists()
+
+
+def test_the_camera_step_has_a_record_of_its_own(box, host, monkeypatch, tmp_path):
+    linux = box.linux
+    linux.camera_step(True, "alice")
+    folder = linux.record_dir(linux.CAMERA)
+    assert folder == tmp_path / "system" / "camera"
+    record = rec.load(folder)
+    assert record.camera and [i["kind"] for i in record.items] == ["camera-file", "camera-file", "member"]
+    assert cam.OPTIONS_FILE.exists() and "alice" in host["members"]
+    monkeypatch.setattr(linux, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, "", ""))
+    linux.camera_step(False, "alice")
+    assert rec.load(folder) is None and not cam.OPTIONS_FILE.exists()
+
+
+def test_install_runs_the_camera_step_first_and_uninstall_takes_it_back(box, host, monkeypatch, tmp_path):
+    from rdp_kit_server import bundle, cli
+
+    monkeypatch.setattr(bundle, "SERVER", box.server.path)
+    monkeypatch.setattr(cli, "is_admin", lambda: False)
+    monkeypatch.setattr(cli, "pick_mode", lambda asked: ("user-unit", False, ""))
+    asked = []
+
+    def run_as_admin(inner, why):
+        asked.append((inner, why))
+        return cli._do(cli._inner_parser().parse_args(inner[1:]))
+
+    monkeypatch.setattr(cli, "run_as_admin", run_as_admin)
+    monkeypatch.setattr(box.linux, "connect_lines", lambda record: [])
+    monkeypatch.setattr(box.linux, "install_hints", lambda record: [])
+    assert cli.main(["install", "--enable-camera"]) == 0
+    step, why = asked[0]
+    assert step[:3] == ["_do", "camera", "--mode"] and step[-1] == "--enable-camera"
+    assert why[0] == 'load v4l2loopback as "FreeRDP Camera", now and at every start (two files in /etc)'
+    assert rec.load(box.linux.record_dir(box.linux.CAMERA)) is not None and rec.load(tmp_path / "user").camera
+    # the module missing: the step stops, and the install doesn't run
+    host["installed"] = False
+    (tmp_path / "user" / "install.json").unlink()
+    assert cli.main(["install", "--enable-camera"]) == 2
+    assert rec.load(tmp_path / "user") is None
+    # uninstall finds the camera's record and takes it back with root rights
+    host["installed"] = True
+    asked.clear()
+    monkeypatch.setattr(box.linux, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, "", ""))
+    assert cli.main(["uninstall"]) == 0
+    assert any(inner[:4] == ["_do", "uninstall", "--mode", "camera"] for inner, _ in asked)
+    assert rec.load(box.linux.record_dir(box.linux.CAMERA)) is None and not cam.LOAD_FILE.exists()
+
 
 
 def test_an_update_asking_for_a_missing_module_stops_before_the_server_does(box, host):

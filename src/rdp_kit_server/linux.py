@@ -52,12 +52,17 @@ def user_units() -> Path:
     return Path(config) / "systemd" / "user"
 
 
+CAMERA = "camera"  # the record of --enable-camera's system part for a user-unit install (root's)
+
+
 def record_dir(mode: str) -> Path:
+    if mode == CAMERA:
+        return rec.system_dir() / CAMERA
     return rec.system_dir() if mode == "sesman" else rec.user_dir()
 
 
 def needs_admin(mode: str) -> bool:
-    return mode == "sesman"
+    return mode in ("sesman", CAMERA)
 
 
 def why_admin(mode: str, port: int, headless_user: str | None) -> list[str]:
@@ -379,10 +384,8 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
                    "(the default is 127.0.0.1:3388)")
     udp = (old.udp if old else False) if udp is None else udp
     chosen = codecs.merged(codecs.of(old) if old else None, video or {})
-    if camera and mode != "sesman":
-        raise Stop(cam.NOT_USER_UNIT)
     camera_on = (old.camera if old else False) if camera is None else camera
-    if camera_on:  # asked before anything is stopped or changed
+    if camera_on and mode == "sesman":  # asked before anything is stopped or changed
         cam.precheck(old.items if old else [], drive.distro())
     if udp and listen.socket:
         raise Stop(UDP_SOCKET)
@@ -476,9 +479,10 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
     for path in pinning_dropins(units, unit):
         _pinning_dropin(record, path, unit, scope == "system")
     # before the server starts: it opens "FreeRDP Camera" at its start
-    if camera_on:
+    # the user unit's camera is set up by its own step with root rights (camera_step), before this
+    if camera_on and mode == "sesman":
         cam.enable(record, for_user, drive.distro())
-    elif record.camera:
+    elif record.camera and mode == "sesman":
         cam.disable(record, undo)
     if record.camera != camera_on:
         record.camera = camera_on
@@ -887,6 +891,26 @@ def _ssh() -> Check:
 
 DESKTOP_CHOICE = Path(".config") / "freerdp" / "sesman" / "desktop"  # in the user's home
 UDMABUF = Path("/dev/udmabuf")
+
+
+def camera_step(enable: bool, for_user: str | None) -> None:
+    """--enable-camera / --disable-camera for a user-unit install: only the system part (the
+    module's two files in /etc, loading it, the group video) runs with root rights, with a record
+    of its own in /var/lib/rdp-kit-server/camera that uninstall takes back (C3, the product owner's
+    v2: one sudo, never a refusal)."""
+    folder = record_dir(CAMERA)
+    record = rec.load(folder) or rec.new(folder, mode=CAMERA, port=0, server_version="", kit_release="")
+    if enable:
+        record.save()
+        cam.enable(record, for_user, drive.distro())
+        record.camera = True
+        record.save()
+    else:
+        cam.disable(record, undo)
+        if record.items:
+            record.save()
+        else:
+            rec.remove(record)
 
 
 def _udmabuf(home: Path, me: str) -> Check | None:
