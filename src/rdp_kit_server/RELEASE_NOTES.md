@@ -5,11 +5,13 @@ only a tag that has one, and that section becomes the GitHub release.
 
 ## 20261130.14
 
-- **Video codecs, one switch each:** `--enable-` / `--disable-` `hevc`, `av1`, `av2` and `h264`, each on by default,
-  so the server now offers **HEVC by default** (4:4:4 on Linux and Windows; 4:2:0 from the Mac's hardware encoder on
-  macOS). Your client chooses colour and bit depth per codec; `--max-chroma 444|420` and `--max-bit-depth 10|8` set
-  the ceiling (bit depth: HEVC only for now). A Linux server has no H.264 encoder, so the H.264 switch changes nothing
-  there; on Windows, H.264 stays 4:2:0. Each choice is kept by an update. `doctor` shows a "Video" line.
+- **Video codecs, one switch each:** `--enable-` / `--disable-` `hevc`, `av1`, `av2` and `h264`, each on by default, so
+  the server now offers **HEVC by default** (4:4:4 on Linux and Windows; 4:2:0 from the Mac's hardware encoder on
+  macOS). Your client chooses colour and bit depth per codec; `--max-chroma 444|420` and `--max-bit-depth 10|8` set the
+  ceiling (bit depth: HEVC only for now). A Linux server has no H.264 encoder, so the H.264 switch changes nothing
+  there; on Windows, H.264 stays 4:2:0. Each choice is kept by an update. `doctor` shows a "Video" line. Our clients ask
+  for HEVC first, so they now get HEVC instead of AV1 (encoded in software on Linux and Windows); to get AV1 again, put
+  it first in the client, or install with `--disable-hevc`.
 - **UDP's switch is renamed:** `--udp` / `--no-udp` are now `--enable-udp` / `--disable-udp` (the old names are
   gone). An install that offered UDP keeps it.
 - **Windows and macOS: `--bind` and `--enable-udp`**, as on Linux. **`--open-firewall`** lets the server through
