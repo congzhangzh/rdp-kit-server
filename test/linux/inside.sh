@@ -124,6 +124,56 @@ code=$?
 check "install again (an update): exit 0, still listening, one record" \
     '[ $code = 0 ] && [ "$(listeners)" = "0100007F:0D3C" ] && grep -q updating "$OUT/install-again.log"' "exit $code"
 
+# the switches (the product owner's v2): the codecs in the unit, kept by an update; --udp is gone
+UNIT=/etc/systemd/system/freerdp-shadow-sesman.service
+check "switches: HEVC offered by default, 4:4:4, AV1 and AV2 at 4:4:4 (the unit's ExecStart)" \
+    'grep -q "^ExecStart=.* -- /gfx-av1:profile:high /gfx-av2:profile:high /gfx-hevc:i444 " $UNIT' \
+    "$(grep -o -- '-- .*' $UNIT | head -1)"
+as "$TOOL install --mode headless --disable-hevc --max-chroma 420 --max-bit-depth 8" > "$OUT/install-switches.log" 2>&1
+code=$?
+check "switches: --disable-hevc --max-chroma 420 reach the unit, and it listens again" \
+    '[ $code = 0 ] && grep -q "^ExecStart=.* -- /gfx-av1:profile:low /gfx-av2:profile:low /gfx-hevc:off /gfx-avc420 -gfx-avc444" $UNIT && [ "$(listeners)" = "0100007F:0D3C" ]' \
+    "exit $code"
+as "$TOOL install --mode headless" > "$OUT/install-keeps.log" 2>&1
+code=$?
+check "switches: an update without them keeps them" \
+    '[ $code = 0 ] && grep -q "/gfx-hevc:off" $UNIT && [ "$(listeners)" = "0100007F:0D3C" ]' "exit $code"
+as "$TOOL install --mode headless --enable-hevc --max-chroma 444" > "$OUT/install-hevc-back.log" 2>&1
+check "switches: --enable-hevc --max-chroma 444 put HEVC 4:4:4 back" 'grep -q "/gfx-hevc:i444" $UNIT'
+as "$TOOL install --mode headless --udp" > "$OUT/install-old-udp.log" 2>&1
+code=$?
+check "switches: the old --udp is refused, nothing done (renamed --enable-udp)" \
+    '[ $code = 2 ] && grep -q "unrecognized arguments: --udp" "$OUT/install-old-udp.log" && [ "$(listeners)" = "0100007F:0D3C" ]' \
+    "exit $code"
+as "$TOOL doctor" > "$OUT/doctor-switches.txt" 2>&1
+check "switches: doctor's Video line" 'grep -q "Video: HEVC, AV1, AV2 enabled; up to 4:4:4, 8-bit" "$OUT/doctor-switches.txt"' \
+    "$(grep 'Video:' "$OUT/doctor-switches.txt")"
+
+# a drop-in that sets ExecStart= pins the arguments: install names it with the retire command,
+# doctor warns (nothing to fix), and the file is never moved
+mkdir -p $UNIT.d
+printf '[Service]\nExecStart=\nExecStart=%s\n' "$(sed -n 's/^ExecStart=//p' $UNIT)" > $UNIT.d/pin.conf
+printf '[Service]\nEnvironment=FREERDP_SHADOW_CODEC=av1:cq-level:26\n' > $UNIT.d/encoder.conf
+as "$TOOL install --mode headless --disable-av2" > "$OUT/install-dropin.log" 2>&1
+code=$?
+as "$TOOL doctor --json" > "$OUT/doctor-dropin.json" 2> /dev/null
+dcode=$?
+check "drop-in: install names the ExecStart one only, with the retire command; doctor warns; exit 0; files untouched" \
+    '[ $code = 0 ] && grep -q "^!! $UNIT.d/pin.conf sets ExecStart= itself" "$OUT/install-dropin.log" &&
+     grep -q "To retire it: sudo mv .$UNIT.d/pin.conf" "$OUT/install-dropin.log" && ! grep -q encoder.conf "$OUT/install-dropin.log" &&
+     [ "$(status dropin "$OUT/doctor-dropin.json")" = warn ] && [ $dcode = 0 ] && [ -f $UNIT.d/pin.conf ] && [ -f $UNIT.d/encoder.conf ]' \
+    "exit $code, doctor $dcode"
+rm -rf $UNIT.d
+systemctl daemon-reload
+as "$TOOL install --mode headless --enable-av2" > "$OUT/install-after-dropin.log" 2>&1
+
+# --enable-camera: the container has no v4l2loopback, so it stops before the session manager does
+as "$TOOL install --mode headless --enable-camera" > "$OUT/install-camera.log" 2>&1
+code=$?
+check "camera: --enable-camera without the module stops at once: nothing written, still listening" \
+    '[ $code = 2 ] && grep -q "needs the v4l2loopback module" "$OUT/install-camera.log" && [ ! -e /etc/modprobe.d/freerdp-camera.conf ] &&
+     [ "$(systemctl is-active freerdp-shadow-sesman)" = active ] && [ "$(listeners)" = "0100007F:0D3C" ]' "exit $code"
+
 # the administrator's own settings beside the server's certificate (the USB switch lives there):
 # uninstall takes the certificate and keeps them
 SHADOW_DIR=/home/tester/.config/freerdp/shadow

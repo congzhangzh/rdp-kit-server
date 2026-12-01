@@ -105,6 +105,46 @@ Start-Sleep -Seconds 2
 $code = $LASTEXITCODE
 Check "install again (an update): exit 0 and listening" ($code -eq 0 -and (Listening 3388) -and (Select-String -Quiet -Path "$Out\install-again.log" -Pattern "updating")) "exit $code"
 
+# the switches (the product owner's v2): HEVC offered by default; --bind, --enable-udp and
+# --open-firewall; then back to 127.0.0.1, which takes its firewall rules away again
+function CliLine { (Get-CimInstance Win32_Process -Filter "Name='freerdp-shadow-cli.exe'" | Select-Object -First 1).CommandLine }
+$line = CliLine
+Check "switches: HEVC 4:4:4 offered by default, H.264 kept at 4:2:0" ($line -match '/gfx-hevc:i444' -and $line -match '-gfx-avc444') "$line"
+$ip = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+       Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1).IPAddress
+& $tool install --bind $ip --enable-udp --open-firewall 2>&1 | Tee-Object "$Out\install-bind.log"
+$code = $LASTEXITCODE
+Start-Sleep -Seconds 3
+$line = CliLine
+$l = Get-NetTCPConnection -State Listen -LocalPort 3388 -ErrorAction SilentlyContinue
+Check "switches: --bind $ip --enable-udp: the server's arguments, listening there" `
+    ($code -eq 0 -and $line -match "/bind-address:$([regex]::Escape($ip))" -and $line -match '/multitransport' -and
+     ($l | Where-Object { $_.LocalAddress -eq $ip })) "exit $code; $($l.LocalAddress); $line"
+$rules = @(Get-NetFirewallRule -DisplayName "rdp-kit-server FreeRDPShadow" -ErrorAction SilentlyContinue)
+$ports = $rules | Get-NetFirewallPortFilter
+$addrs = $rules | Get-NetFirewallAddressFilter
+Check "switches: --open-firewall: TCP and UDP rules for $ip on Private and Domain only" `
+    ($rules.Count -eq 2 -and -not ($rules | Where-Object { $_.Profile -match 'Public' -or $_.Profile -eq 'Any' }) -and
+     (@($ports.Protocol | Sort-Object) -join ',') -eq 'TCP,UDP' -and -not ($addrs | Where-Object { $_.LocalAddress -ne $ip })) `
+    "$($rules.Count) rules; $(@($rules.Profile) -join ','); $(@($ports.Protocol) -join ','); $(@($addrs.LocalAddress) -join ',')"
+& $tool doctor --json > "$Out\doctor-bind.json"
+$dcode = $LASTEXITCODE
+$d = (Get-Content "$Out\doctor-bind.json") -join "`n" | ConvertFrom-Json
+$udp = ($d.checks | Where-Object { $_.id -eq 'udp' }).status
+Check "switches: doctor says UDP offered, nothing to fix" ($udp -eq 'ok' -and $dcode -eq 0) "udp $udp, exit $dcode"
+& $tool install --bind 127.0.0.1 --disable-udp 2>&1 | Tee-Object "$Out\install-back.log"
+$code = $LASTEXITCODE
+Start-Sleep -Seconds 3
+$rules = @(Get-NetFirewallRule -DisplayName "rdp-kit-server FreeRDPShadow" -ErrorAction SilentlyContinue)
+$l = Get-NetTCPConnection -State Listen -LocalPort 3388 -ErrorAction SilentlyContinue
+Check "switches: back on 127.0.0.1 without UDP: no rule left, listening there only" `
+    ($code -eq 0 -and $rules.Count -eq 0 -and $l -and -not ($l | Where-Object { $_.LocalAddress -ne "127.0.0.1" }) -and
+     -not ((CliLine) -match '/multitransport')) "exit $code; $($rules.Count) rules; $($l.LocalAddress)"
+& $tool install --udp 2>&1 | Out-File "$Out\install-old-udp.log"
+$code = $LASTEXITCODE
+Check "switches: the old --udp is refused (renamed --enable-udp)" `
+    ($code -eq 2 -and (Select-String -Quiet -Path "$Out\install-old-udp.log" -Pattern "unrecognized arguments: --udp")) "exit $code"
+
 & $tool uninstall 2>&1 | Tee-Object "$Out\uninstall.log"
 $code = $LASTEXITCODE
 Check "uninstall: exit 0" ($code -eq 0) "exit $code"
@@ -112,6 +152,19 @@ Start-Sleep -Seconds 3
 $json = (& $tool doctor --json) -join "`n"
 $code = $LASTEXITCODE
 Check "doctor after uninstall: not installed (exit 2)" ($code -eq 2 -and ($json | ConvertFrom-Json).installed -eq $false) "exit $code"
+# a FreeRDPShadow rdp-kit-server didn't install (a hand install from the kit): refused once, with
+# the exact command, and nothing changed
+sc.exe create FreeRDPShadow binPath= "`"$env:WINDIR\System32\notepad.exe`" run" | Out-File "$Out\foreign.log"
+& $tool install 2>&1 | Tee-Object "$Out\install-foreign.log"
+$code = $LASTEXITCODE
+$said = @(Select-String -Path "$Out\install-foreign.log" -SimpleMatch -Pattern "already installed, but not by rdp-kit-server")
+Check "foreign service: refused once, with the exact command, nothing installed" `
+    ($code -eq 2 -and $said.Count -eq 1 -and
+     (Select-String -Quiet -SimpleMatch -Path "$Out\install-foreign.log" -Pattern "& `"$env:WINDIR\System32\notepad.exe`" uninstall") -and
+     -not (Test-Path "$env:ProgramData\rdp-kit-server\install.json")) "exit $code; said $($said.Count) times"
+sc.exe delete FreeRDPShadow | Out-File -Append "$Out\foreign.log"
+Start-Sleep -Seconds 2
+
 $after = Snapshot
 $after | Out-File "$Out\after.txt"
 $left = Compare-Object $before $after | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }

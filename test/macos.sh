@@ -129,6 +129,34 @@ fi
 code=$?
 check "install again (an update): exit 0" "$(ok '[ $code = 0 ] && grep -q updating "$OUT/install-again.log"')" "exit $code"
 
+# the switches (the product owner's v2): the daemon's arguments after the kit's own; --bind,
+# --enable-udp, --open-firewall (the Application Firewall allows the server), then back
+PLIST=/Library/LaunchDaemons/$ID.daemon.plist
+daemon_args() {  # the daemon's arguments on one line, space-separated
+    /usr/libexec/PlistBuddy -c "Print :ProgramArguments" "$PLIST" 2> /dev/null | sed -n 's/^ *//; /^[^{}]/p' | grep -v '^Array' | tr '\n' ' '
+}
+check "switches: HEVC offered (4:2:0 here), after the kit's own options" \
+    "$(ok 'daemon_args | grep -q -- "/gfx-hevc:i420 /gfx-avc420 -gfx-avc444"')" "$(daemon_args)"
+IP=$(ipconfig getifaddr en0 || ipconfig getifaddr en1)
+FW=/usr/libexec/ApplicationFirewall/socketfilterfw
+"$TOOL" install --bind "$IP" --enable-udp --open-firewall > "$OUT/install-bind.log" 2>&1
+code=$?
+cat "$OUT/install-bind.log"
+check "switches: --bind $IP --enable-udp reach the daemon's arguments" \
+    "$(ok '[ $code = 0 ] && daemon_args | grep -q "/bind-address:$IP" && daemon_args | grep -q /multitransport')" \
+    "exit $code; $(daemon_args)"
+check "switches: --open-firewall: the Application Firewall lists the server" \
+    "$(ok 'sudo $FW --listapps | grep -q "$APP/Contents/MacOS/freerdp-shadow-cli"')"
+"$TOOL" install --bind 127.0.0.1 --disable-udp > "$OUT/install-back.log" 2>&1
+code=$?
+check "switches: back on 127.0.0.1 without UDP" \
+    "$(ok '[ $code = 0 ] && ! daemon_args | grep -q "/bind-address:$IP" && ! daemon_args | grep -q /multitransport')" \
+    "exit $code; $(daemon_args)"
+"$TOOL" install --udp > "$OUT/install-old-udp.log" 2>&1
+code=$?
+check "switches: the old --udp is refused (renamed --enable-udp)" \
+    "$(ok '[ $code = 2 ] && grep -q "unrecognized arguments: --udp" "$OUT/install-old-udp.log"')" "exit $code"
+
 "$TOOL" uninstall > "$OUT/uninstall.log" 2>&1
 code=$?
 cat "$OUT/uninstall.log"
@@ -138,6 +166,9 @@ sleep 5
 code=$?
 check "doctor after uninstall: not installed (exit 2)" \
     "$(ok '[ $code = 2 ] && grep -q "\"installed\": false" "$OUT/doctor-after.json"')" "exit $code"
+
+check "uninstall: the Application Firewall no longer lists the server" \
+    "$(ok '! sudo $FW --listapps | grep -q "$APP/Contents/MacOS/freerdp-shadow-cli"')"
 
 # the update from an install of the old id, by rdp-kit-server $OLD_VERSION from PyPI
 if [ "$ID" = "$LEGACY" ]; then
