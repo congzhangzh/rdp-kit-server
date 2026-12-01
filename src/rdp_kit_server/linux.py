@@ -393,6 +393,8 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
         record.save()
     say(f"== starting {unit}")
     run([*_systemd(scope), "daemon-reload"])
+    # several installs in a row restart it often: systemd's start limit (5 in 10 s) would refuse
+    run([*_systemd(scope), "reset-failed", unit], check=False, quiet=True)
     run([*_systemd(scope), "enable", "--now", unit])
     if mode == "sesman" and not _wait_listen(listen, 15):
         raise Stop(f"{unit} started but does not listen on {listen.text()}: "

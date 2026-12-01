@@ -109,11 +109,11 @@ for _ in $(seq 150); do shadow | grep -q "is activated" && break; sleep 1; done
 # something that changes on the screen, so frames keep coming
 as "WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=$RUN/bus nohup foot sh -c 'while :; do date +%T.%N; sleep 0.2; done' > /tmp/foot.log 2>&1 &"
 sleep 25
-frames=$(grep -c "Got GFX RDPGFX_CODECID_AV1" "$OUT/session.wlog" 2> /dev/null || true)
+frames=$(grep -c "Got GFX RDPGFX_CODECID_HEVC" "$OUT/session.wlog" 2> /dev/null || true)
 journalctl -u freerdp-shadow-sesman -o cat --no-pager > "$OUT/sesman.log" 2>&1
 shadow > "$OUT/shadow.log"
 check "session: tester logs in (PAM) to a headless GNOME of its own" 'grep -q "is activated" "$OUT/shadow.log"'
-check "session: the client holds and gets at least 20 AV1 frames" 'kill -0 $CPID && [ "${frames:-0}" -ge 20 ]' \
+check "session: the client holds and gets at least 20 HEVC frames (offered by default; the client asks for it first)" 'kill -0 $CPID && [ "${frames:-0}" -ge 20 ]' \
     "$frames frames"
 kill $CPID 2> /dev/null
 sleep 2
@@ -242,7 +242,7 @@ else
     shadow_now() { journalctl _UID=1000 _SYSTEMD_USER_UNIT=freerdp-sesman-shadow.service --since "$since" -o cat --no-pager 2> /dev/null; }
     WLOG_LEVEL=DEBUG WLOG_APPENDER=FILE WLOG_FILEAPPENDER_OUTPUT_FILE_PATH="$OUT" \
         WLOG_FILEAPPENDER_OUTPUT_FILE_NAME=session-socket.wlog DISPLAY=:99 \
-        "$CLIENT" /v:"$SOCK" /u:tester /p:"$PW" /cert:ignore /sec:tls /size:1280x800 /gfx:AV2:off \
+        "$CLIENT" /v:"$SOCK" /u:tester /p:"$PW" /cert:ignore /sec:tls /size:1280x800 /gfx:AV1:on \
         > "$OUT/session-socket.out" 2>&1 &
     CPID=$!
     for _ in $(seq 150); do shadow_now | grep -q "is activated" && break; sleep 1; done
@@ -251,7 +251,7 @@ else
     frames=$(grep -c "Got GFX RDPGFX_CODECID_AV1" "$OUT/session-socket.wlog" 2> /dev/null || true)
     journalctl -u freerdp-shadow-sesman --since "$since" -o cat --no-pager > "$OUT/sesman-socket.log" 2>&1
     shadow_now > "$OUT/shadow-socket.log"
-    check "socket: a client session through it holds and gets at least 20 AV1 frames" \
+    check "socket: a client session through it, asking for AV1 first, holds and gets at least 20 AV1 frames" \
         'kill -0 $CPID && [ "${frames:-0}" -ge 20 ]' "$frames frames; sesman: $(tail -1 "$OUT/sesman-socket.log")"
     kill $CPID 2> /dev/null
     sleep 2
@@ -311,8 +311,8 @@ CPID=$!
 sleep 8
 asd "WAYLAND_DISPLAY=wayland-0 nohup foot sh -c 'while :; do date +%T.%N; sleep 0.2; done' > /tmp/foot2.log 2>&1 &"
 sleep 20
-frames=$(grep -c "Got GFX RDPGFX_CODECID_AV1" "$OUT/session-user.wlog" 2> /dev/null || true)
-check "user unit: the client holds and gets at least 20 AV1 frames" 'kill -0 $CPID && [ "${frames:-0}" -ge 20 ]' "$frames frames"
+frames=$(grep -c "Got GFX RDPGFX_CODECID_HEVC" "$OUT/session-user.wlog" 2> /dev/null || true)
+check "user unit: the client holds and gets at least 20 HEVC frames" 'kill -0 $CPID && [ "${frames:-0}" -ge 20 ]' "$frames frames"
 kill $CPID 2> /dev/null
 sleep 2
 asd "$TOOL uninstall" > "$OUT/uninstall-user.log" 2>&1
