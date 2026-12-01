@@ -244,6 +244,48 @@ def _desktop() -> str:
     return os.environ.get("XDG_CURRENT_DESKTOP", "")
 
 
+# --- desktop -----------------------------------------------------------------------------
+
+
+def cmd_desktop(args) -> int:
+    """C6: the session manager's desktop for your next new session, as yourself (no root)."""
+    if not sys.platform.startswith("linux"):
+        raise Stop("desktop is for Linux's session manager")
+    from pathlib import Path
+
+    from rdp_kit_server import desktop, drive
+    from rdp_kit_server import linux as lx
+
+    home = Path.home()
+    now = desktop.chosen(home)
+    if not args.word:
+        if now in desktop.WORDS:
+            say(f"Your next new session from the session manager: {desktop.NAMES[now]} ({desktop.path(home)}).")
+        elif now:
+            say(f"{desktop.path(home)} says {now!r}, which the session manager doesn't know: it starts GNOME. "
+                "Choose one: rdp-kit-server desktop gnome|plasma|sway")
+        else:
+            say("Your next new session from the session manager: GNOME (the default). "
+                "Another: rdp-kit-server desktop plasma|sway")
+        return 0
+    target = desktop.choose(home, args.word)
+    say(f"Your next new session from the session manager: {desktop.NAMES[args.word]} (written to {target}).")
+    say("A session you already have keeps its desktop: sign out of it for the next one to be "
+        f"{desktop.NAMES[args.word]}.")
+    notes = [c for c in (desktop.readiness(args.word, drive.distro()),) if c]
+    if args.word == "plasma":
+        kde = lx._udmabuf(home, os.environ.get("USER") or "")
+        if kde:
+            notes.append(kde)
+    if not any(r.mode == "sesman" for r in rec.find()):
+        notes.append(Check("desktop", INFO, "the session manager isn't installed here, and only it reads this "
+                           "choice", "uvx rdp-kit-server install --mode sesman (or --mode headless)"))
+    for note in notes:
+        say(f"Note: {note.text}")
+        say(f"   -> {note.fix}")
+    return 0
+
+
 # --- uninstall ---------------------------------------------------------------------------
 
 
@@ -491,6 +533,11 @@ def parser() -> argparse.ArgumentParser:
     u.add_argument("--end-sessions", action="store_true",
                    help="Linux session manager: also end the headless GNOME sessions it started")
     u.set_defaults(run=cmd_uninstall)
+    k = sub.add_parser("desktop", help="Linux session manager: the desktop of your next new session",
+                       allow_abbrev=False)
+    k.add_argument("word", nargs="?", choices=["gnome", "plasma", "sway"],
+                   help="gnome (the default), plasma or sway; without it, says which one you have")
+    k.set_defaults(run=cmd_desktop)
     d = sub.add_parser("doctor", help="check it, read-only, with a fix for each problem")
     d.add_argument("--json", action="store_true")
     d.set_defaults(run=cmd_doctor)
