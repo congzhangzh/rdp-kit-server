@@ -157,6 +157,35 @@ def with_video(text: str, video: codecs.Video) -> str:
     return "\n".join(lines)
 
 
+def pinning_dropins(units: Path, unit: str) -> list[Path]:
+    """The drop-ins beside the unit (<unit>.d/*.conf, the only names systemd reads there) that set
+    ExecStart= themselves: they replace the unit's command line, so what install writes there
+    (the listener, UDP, the codecs) has no effect. Not ours: install never moves or changes
+    them (the release manager, 2026-12-01: a product that moves the admin's files is a
+    surprise); it and doctor say so, with the command to retire one."""
+    found = []
+    for path in sorted((units / f"{unit}.d").glob("*.conf")):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if re.search(r"^[ \t]*ExecStart[ \t]*=", text, re.M):
+            found.append(path)
+    return found
+
+
+def pinning_text(path: Path) -> str:
+    return (f"{path} sets ExecStart= itself: it pins the server's arguments, so install's "
+            "--enable-/--disable- switches, --max-chroma, --max-bit-depth, --bind and --port have no effect")
+
+
+def retire_command(path: Path, unit: str, system: bool) -> str:
+    """The exact command to retire a pinning drop-in: renamed beside itself, never deleted."""
+    sudo, ctl = ("sudo ", "sudo systemctl") if system else ("", "systemctl --user")
+    return (f"{sudo}mv '{path}' '{path}.retired-'$(date +%Y%m%d-%H%M) && {ctl} daemon-reload && "
+            f"{ctl} restart {unit.removesuffix('.service')}")
+
+
 def offers_udp(text: str) -> bool:
     """The unit's ExecStart= offers UDP (the unit on disk is what the server runs with): the
     session manager's --udp (before its "--"), or the user unit's last /multitransport,
@@ -345,6 +374,8 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
     if listen.socket:
         _add_socket_group(record, for_user)
 
+    for path in pinning_dropins(units, unit):
+        say(f"!! {pinning_text(path)}. To retire it: {retire_command(path, unit, scope == 'system')}")
     say(f"== starting {unit}")
     run([*_systemd(scope), "daemon-reload"])
     run([*_systemd(scope), "enable", "--now", unit])
@@ -605,6 +636,9 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     except OSError:
         unit_text = None
     checks.extend(udp_checks(record, unit_text))
+    units = SYSTEM_UNITS if sesman else user_units()
+    for path in pinning_dropins(units, unit):
+        checks.append(Check("dropin", WARN, pinning_text(path), retire_command(path, unit, sesman)))
     checks.append(Check("video", INFO, codecs.summary(codecs.of(record), h264=False)))
     if sesman and (label := _selinux(opt / "bin" / "freerdp-shadow-sesman")):
         checks.append(label)
