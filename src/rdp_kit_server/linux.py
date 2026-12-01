@@ -617,6 +617,12 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
                 "&& systemctl --user start freerdp-shadow"))
         else:
             checks.append(Check("session", OK, "your desktop session starts it"))
+        if "KDE" in desktop.upper() and os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland":
+            checks.append(Check(
+                "kde-monitors", WARN, "KDE Plasma with your own desktop's server (the user unit): this version can "
+                "change your real monitor's resolution when someone connects (Display Settings puts it back). "
+                "Until a later release, switch to the session manager.",
+                "uvx rdp-kit-server uninstall && uvx rdp-kit-server install --mode headless"))
 
     checks.append(_camera(me))
     checks.append(_encoder(opt / "bin" / "freerdp-shadow-cli"))

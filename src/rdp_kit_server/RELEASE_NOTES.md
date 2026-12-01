@@ -3,6 +3,13 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261130.11
+
+- **Safety: on KDE Plasma (Wayland), install no longer sets up the server for your own desktop**, which could change
+  your real monitor's resolution when someone connected (Display Settings puts it back). Use the session manager
+  (`--mode headless`, with `plasma` in `~/.config/freerdp/sesman/desktop`). `doctor` warns about an existing one.
+  Carries the same server as 20261130.10 (rdp-release-kit 20261201.1).
+
 ## 20261130.10
 
 - Carries the FreeRDP shadow server 20261130.11 from rdp-release-kit 20261201.1.

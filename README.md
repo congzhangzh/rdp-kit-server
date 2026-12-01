@@ -96,6 +96,7 @@ It removes exactly what install added (it kept a record), nothing else.
 
 ## Notes
 
+- **KDE Plasma: use the session manager for now.** On a KDE Plasma desktop, this version's server for your own desktop (the user unit) can change your real monitor's resolution when someone connects (Display Settings puts it back), so install refuses it there. Use the session manager instead, `uvx rdp-kit-server install --mode headless`, and write `plasma` in `~/.config/freerdp/sesman/desktop`: when you aren't logged in at the computer, a connection gets a separate Plasma session of your own. Sharing the Plasma desktop you're logged in to comes in a later release.
 - **Linux:** install picks the mode itself: on GNOME the session manager (sessions also before anyone logs in);
   on another desktop, your own desktop. `--mode sesman|user-unit|headless` chooses it yourself.
 - **macOS:** allow FreeRDP Shadow in System Settings > Privacy & Security > Screen & System Audio Recording and
@@ -196,6 +197,7 @@ uvx rdp-kit-server uninstall
 
 ## 说明
 
+- **KDE Plasma：暂时请使用会话管理器。** 在 KDE Plasma 桌面上，这个版本为你自己桌面提供的服务器（用户单元）在有人连接时可能会改变你真实显示器的分辨率（可以在“显示设置”里改回来），所以安装时会拒绝它。请改用会话管理器：`uvx rdp-kit-server install --mode headless`，并在 `~/.config/freerdp/sesman/desktop` 中写入 `plasma`：当你没有在这台电脑上登录时，连接会得到一个单独的、属于你自己的 Plasma 会话。共享你已经登录的 Plasma 桌面，会在之后的版本里提供。
 - **Linux：** 安装时自动选择模式：GNOME 上用会话管理器（登录前也能连接）；其他桌面用你自己的桌面。用 `--mode sesman|user-unit|headless` 可自行指定。
 - **macOS：** 在"系统设置 > 隐私与安全性 > 录屏与系统录音"和"辅助功能"中允许 FreeRDP Shadow；尚未允许时 `doctor` 会提示。已使用 Developer ID 签名：之后的更新应当会保留权限。从较早的未签名版本第一次更新时会再询问一次：先删除旧的 FreeRDP Shadow 条目（−），再允许新的。
 - **摄像头：** 客户端可以把摄像头共享到这个桌面：Windows 11 和 Windows Server 2025，以及装有 v4l2loopback 的 Linux。macOS：暂不支持（需要两个 Apple 描述文件，并在真实的 Mac 上测试）。
@@ -285,6 +287,7 @@ uvx rdp-kit-server uninstall
 
 ## 注意
 
+- **KDE Plasma：当面はセッションマネージャーを使ってください。** KDE Plasmaのデスクトップでは、このバージョンの自分のデスクトップ用サーバー(ユーザーユニット)が、誰かが接続したときに実際のモニターの解像度を変えてしまうことがあります(「ディスプレイの設定」で戻せます)。そのため、インストールはそれを断ります。代わりにセッションマネージャーを使ってください：`uvx rdp-kit-server install --mode headless` を実行し、`~/.config/freerdp/sesman/desktop` に `plasma` と書きます。このコンピューターでログインしていないとき、接続には別のあなた自身のPlasmaセッションが用意されます。ログインしているPlasmaのデスクトップの共有は、今後のリリースで提供します。
 - **Linux：** モードは自動で選びます。GNOME ではセッションマネージャー（ログイン前でも接続可能）、ほかのデスクトップでは自分のデスクトップ。`--mode sesman|user-unit|headless` で自分で選べます。
 - **macOS：** システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音、およびアクセシビリティで FreeRDP Shadow を許可してください。未許可なら `doctor` が知らせます。Developer ID で署名済み：以降の更新では許可が保持されるはずです。署名のない以前の版からの最初の更新では、もう一度確認されます。古い FreeRDP Shadow の項目を削除し（−）、新しいものを許可してください。
 - **カメラ：** クライアントのカメラをこのデスクトップで使えます：Windows 11 と Windows Server 2025、v4l2loopback を入れた Linux。macOS：まだ未対応です（Apple のプロファイル2つと、実機の Mac でのテストが必要です）。
@@ -398,6 +401,7 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
 
 ## Remarques
 
+- **KDE Plasma : utilisez le gestionnaire de sessions pour l’instant.** Sur un bureau KDE Plasma, le serveur de votre propre bureau (l’unité utilisateur) de cette version peut changer la résolution de votre vrai écran quand quelqu’un se connecte (Paramètres d’affichage la remet), donc l’installation le refuse. Utilisez plutôt le gestionnaire de sessions, `uvx rdp-kit-server install --mode headless`, et écrivez `plasma` dans `~/.config/freerdp/sesman/desktop` : quand vous n’êtes pas connecté sur l’ordinateur, une connexion reçoit une session Plasma séparée, à vous. Le partage du bureau Plasma où vous êtes connecté arrive dans une prochaine version.
 - **Linux :** l’installation choisit le mode elle-même : sous GNOME, le gestionnaire de sessions (sessions possibles
   avant toute connexion) ; sur un autre bureau, votre propre bureau. `--mode sesman|user-unit|headless` le choisit à
   votre place.
