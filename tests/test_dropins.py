@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import subprocess
 
-from test_udp import box, linux_only  # noqa: F401  (box: a fixture)
+from test_udp import linux_only
 
 from rdp_kit_server import record as rec
 from rdp_kit_server.checks import WARN

@@ -3,6 +3,8 @@
 Windows: one rule per protocol for the bound address, Private and Domain only; macOS: the
 Application Firewall allows the server's program. Recorded; uninstall takes them back."""
 
+# ruff: noqa: E501  (sc.exe qc's line below is copied as Windows prints it)
+
 from __future__ import annotations
 
 import subprocess
@@ -95,6 +97,7 @@ def test_windows_never_opens_the_firewall_unasked_or_for_loopback(win, capsys):
 # --- an install by hand from the kit: the refusal names the exact command -------------------
 
 
+# sc.exe qc's own output, a line as long as Windows prints it
 QC = r"""[SC] QueryServiceConfig SUCCESS
 
 SERVICE_NAME: FreeRDPShadow

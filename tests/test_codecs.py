@@ -6,7 +6,7 @@ kept by an update; the server's options carry a value each, so a later one wins 
 from __future__ import annotations
 
 import pytest
-from test_udp import SESMAN_UNIT, USER_UNIT, box, exec_line, linux_only  # noqa: F401  (box: a fixture)
+from test_udp import SESMAN_UNIT, USER_UNIT, exec_line, linux_only
 
 from rdp_kit_server import cli, codecs
 from rdp_kit_server import record as rec

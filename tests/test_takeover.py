@@ -11,7 +11,7 @@ import os
 import subprocess
 
 import pytest
-from test_udp import box, linux_only  # noqa: F401  (box: a fixture)
+from test_udp import linux_only
 
 from rdp_kit_server import record as rec
 from rdp_kit_server import windows
@@ -51,7 +51,8 @@ def test_only_idle_shadow_servers_are_stopped(box, monkeypatch, capsys):
     assert not any("stop" in c for c in box.ran)
     assert f"{me.pw_name}'s shadow server has a client: it keeps its old settings" in capsys.readouterr().out
     linux.stop_idle_shadows(IDLE.replace(SOCK, str(sock)))
-    assert box.ran[-1] == ["systemctl", "--user", f"--machine={me.pw_name}@.host", "stop", "freerdp-sesman-shadow.service"]
+    assert box.ran[-1] == ["systemctl", "--user", f"--machine={me.pw_name}@.host", "stop",
+                           "freerdp-sesman-shadow.service"]
     assert "had no client: stopped, it starts with the new settings at the next connection" in capsys.readouterr().out
 
 

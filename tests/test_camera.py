@@ -7,7 +7,7 @@ from __future__ import annotations
 import subprocess
 
 import pytest
-from test_udp import box, linux_only  # noqa: F401  (box: a fixture)
+from test_udp import linux_only
 
 from rdp_kit_server import camera as cam
 from rdp_kit_server import record as rec

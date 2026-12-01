@@ -11,8 +11,7 @@ import shutil
 import sys
 from dataclasses import asdict
 
-from rdp_kit_server import DEFAULT_PORT, __version__, bundle
-from rdp_kit_server import codecs
+from rdp_kit_server import DEFAULT_PORT, __version__, bundle, codecs
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, WARN, Check
