@@ -3,6 +3,23 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261130.13
+
+- Carries the FreeRDP shadow server 20261201.1 from rdp-release-kit 20261201.3.
+- **GNOME: after you close a full-screen video, game or window, the remote picture no longer stays frozen on it;** the
+  desktop shows within a moment.
+- **Typing while a video plays is faster:** the server now reads your keys while it encodes the picture, instead of
+  between pictures. Measured on a test machine, a key reaches the screen in about 150 ms instead of 240 at 1080p with
+  AV1 (290 instead of 440 at 1440p with AV2).
+- **UDP: when the connection gets slower, the server now lowers AV1's bit rate to fit it at once,** and raises it
+  again slowly once the link is steady, so the picture keeps moving instead of piling up. AV2 at its default quality
+  setting and TCP connections are unchanged.
+- **KDE Plasma: when you share the Plasma you're logged in to, a desktop that was locked when you connected is locked
+  again when the last client leaves** (or the server stops); one that wasn't locked is left as it is. sway isn't
+  locked again for you: lock it yourself before you disconnect if someone could be at the computer.
+- README, four languages: "Moving from xrdp" points to "Choose your desktop" (KDE Plasma and sway are no longer
+  "later"); "Choose your desktop" has sway's part; new in Notes: "Your own Plasma or sway".
+
 ## 20261130.12
 
 - Carries the FreeRDP shadow server 20261130.12 from rdp-release-kit 20261201.2.

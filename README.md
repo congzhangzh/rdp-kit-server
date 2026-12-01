@@ -73,9 +73,9 @@ Our server can run beside xrdp, so you can try it and keep xrdp as the way back.
 
 What changes:
 
-- **Your desktop:** you log in straight into your own GNOME session. There's no xrdp login screen, and no choice of
-  desktop: KDE and sway sessions come later. On an X11 desktop (Xfce, MATE…), install shares the desktop you're logged
-  in to; it doesn't start X11 sessions of its own.
+- **Your desktop:** you log in straight into your own GNOME session. There's no xrdp login screen; to start KDE Plasma
+  or sway instead of GNOME, see "Choose your desktop". On an X11 desktop (Xfce, MATE…), install shares the desktop
+  you're logged in to; it doesn't start X11 sessions of its own.
 - **Files:** copy and paste files and pictures both ways, in GNOME too (xrdp does that only in Xorg sessions).
 - **Your drives:** a drive the client shares appears in `~/RemoteDrives/<name>` (xrdp: `~/thinclient_drives`).
 - **The same session again:** a reconnect takes you back to the session you left, as with xrdp.
@@ -113,7 +113,13 @@ It removes exactly what install added (it kept a record), nothing else.
   can see and use it. It locks again when you disconnect.
 - **Another address or port:** `--bind <address> --port <n>` (by default 127.0.0.1 and 3388). An address other than
   127.0.0.1 or ::1 lets other computers reach the login screen directly, without SSH; `doctor` warns about it.
-- **Choose your desktop:** a session the session manager starts for you is GNOME unless you choose another: write `plasma`, `sway` (or `gnome`) in the file `~/.config/freerdp/sesman/desktop` (`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`), and your next new session uses it. **KDE Plasma** (KWin 6.8 or newer) has the picture, keys and pointer, resizing and several monitors, the clipboard (text both ways, and files from your computer), sound, your shared drives, and reconnecting to the same session. With KDE, the main monitor's desktop can come out a little smaller than your window: up to 7 pixels narrower and 1 pixel shorter, and that thin edge stays black. It doesn't have yet: unlocking a locked desktop with your RDP login. Without a GPU, KWin draws in software through `/dev/udmabuf`, and your account must be able to open it: `ls -l /dev/udmabuf` shows its group (often `kvm`); add yourself with `sudo usermod -aG kvm $USER` (that group's name), then sign out and in again.
+- **Choose your desktop:** a session the session manager starts for you is GNOME unless you choose another: write `plasma`, `sway` (or `gnome`) in the file `~/.config/freerdp/sesman/desktop` (`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`), and your next new session uses it. **KDE Plasma** (KWin 6.8 or newer) has the picture, keys and pointer, resizing and several monitors, the clipboard (text both ways, and files from your computer), sound, your shared drives, and reconnecting to the same session. With KDE, the main monitor's desktop can come out a little smaller than your window: up to 7 pixels narrower and 1 pixel shorter, and that thin edge stays black. It doesn't have yet: unlocking a locked desktop with your RDP login. Without a GPU, KWin draws in software through `/dev/udmabuf`, and your account must be able to open it: `ls -l /dev/udmabuf` shows its group (often `kvm`); add yourself with `sudo usermod -aG kvm $USER` (that group's name), then sign out and in again. **sway** (1.12 or newer): write `sway` in the same file. It has the picture, keys and pointer, resizing and several monitors, the clipboard (text both ways, and files from your computer), sound, your shared drives, and reconnecting to the same session. The mouse pointer is part of the picture, so it looks a little soft and can trail your hand slightly on a slow connection (on GNOME and KDE your own computer draws it). Other compositors built on wlroots may work too, with one monitor, but only sway is tested. Not yet: unlocking a locked desktop with your RDP login.
+- **Your own Plasma or sway:** if you're already logged in to KDE Plasma or sway on this computer, the session manager
+  shares that desktop as it is: its own monitors, which your client scales. The computer's own screen shows everything
+  you do, so anyone sitting at it can see and use it. If that desktop is locked, you see its lock screen and type your
+  password there; the RDP login can't unlock KDE or sway. When you disconnect, a KDE desktop that was locked when you
+  connected is locked again. A sway desktop isn't locked for you, so lock it yourself before you disconnect if someone
+  could be at the computer.
 
 ---
 
@@ -177,7 +183,7 @@ uvx rdp-kit-server install --bind <这台电脑在那个网络里的地址> --ud
 
 有什么不同：
 
-- **你的桌面：** 直接登录进你自己的 GNOME 会话。没有 xrdp 的登录界面，也不能选桌面：KDE 和 sway 会话以后支持。在 X11 桌面（Xfce、MATE 等）上，install 会共享你已经登录的桌面，但不会自己启动 X11 会话。
+- **你的桌面：** 直接登录进你自己的 GNOME 会话。没有 xrdp 的登录界面；想启动 KDE Plasma 或 sway 而不是 GNOME，请看“选择你的桌面”。在 X11 桌面（Xfce、MATE 等）上，install 会共享你已经登录的桌面，但不会自己启动 X11 会话。
 - **文件：** 文件和图片可以双向复制粘贴，GNOME 里也可以（xrdp 只在 Xorg 会话里可以）。
 - **你的驱动器：** 客户端共享的驱动器出现在 `~/RemoteDrives/<名字>`（xrdp 是 `~/thinclient_drives`）。
 - **回到同一个会话：** 重新连接会回到你离开的会话，和 xrdp 一样。
@@ -202,7 +208,8 @@ uvx rdp-kit-server uninstall
 - **共享驱动器（Linux，预览）：** 客户端共享的文件夹或驱动器在连接期间会出现在 `~/RemoteDrives/<名字>`，断开后就消失。它是你自己的挂载，这台电脑上的其他人看不到。要共享，可以用 RDP Kit Client 的“设备”页 → “共享文件夹”；或者 FreeRDP 的 `/drive:<名字>,<文件夹>`；或者 Windows 远程桌面的“本地资源 → 详细信息… → 驱动器”。它需要软件包 `fuse3`；缺少时 `doctor` 会告诉你。
 - **已锁定的桌面：** 如果你的 GNOME 桌面已锁定，用你账户的密码通过 RDP 登录会把它解锁，你只需要输入一次密码。这时这台电脑自己的屏幕也会显示解锁后的桌面：坐在它前面的任何人都能看到并使用它。断开连接后它会重新锁定。
 - **其他地址或端口：** `--bind <地址> --port <端口>`（默认 127.0.0.1 和 3388）。如果地址不是 127.0.0.1 或 ::1，其他电脑就能不经过 SSH 直接看到登录界面；`doctor` 会对此发出警告。
-- **选择你的桌面：**会话管理器为你启动的会话默认是 GNOME，除非你选择别的：在文件 `~/.config/freerdp/sesman/desktop` 中写入 `plasma`、`sway`（或 `gnome`）（`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`），你的下一个新会话就会使用它。**KDE Plasma**（KWin 6.8 或更新）支持画面、键盘和鼠标、调整大小和多个显示器、剪贴板（双向文字，以及从你的电脑复制的文件）、声音、你共享的驱动器，以及重新连接到同一个会话。使用 KDE 时，主显示器的桌面可能比你的窗口略小：最多窄 7 个像素、矮 1 个像素，那条细边保持黑色。暂时还不支持：用 RDP 登录解锁已锁定的桌面。没有 GPU 时，KWin 通过 `/dev/udmabuf` 用软件绘制，你的账户必须能打开它：`ls -l /dev/udmabuf` 会显示它的用户组（通常是 `kvm`）；用 `sudo usermod -aG kvm $USER`（换成那个组的名字）把自己加进去，然后注销再重新登录。
+- **选择你的桌面：**会话管理器为你启动的会话默认是 GNOME，除非你选择别的：在文件 `~/.config/freerdp/sesman/desktop` 中写入 `plasma`、`sway`（或 `gnome`）（`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`），你的下一个新会话就会使用它。**KDE Plasma**（KWin 6.8 或更新）支持画面、键盘和鼠标、调整大小和多个显示器、剪贴板（双向文字，以及从你的电脑复制的文件）、声音、你共享的驱动器，以及重新连接到同一个会话。使用 KDE 时，主显示器的桌面可能比你的窗口略小：最多窄 7 个像素、矮 1 个像素，那条细边保持黑色。暂时还不支持：用 RDP 登录解锁已锁定的桌面。没有 GPU 时，KWin 通过 `/dev/udmabuf` 用软件绘制，你的账户必须能打开它：`ls -l /dev/udmabuf` 会显示它的用户组（通常是 `kvm`）；用 `sudo usermod -aG kvm $USER`（换成那个组的名字）把自己加进去，然后注销再重新登录。 **sway**（1.12 或更新）：在同一个文件里写 `sway`。它支持画面、键盘和鼠标、调整大小和多个显示器、剪贴板（双向文字，以及从你的电脑复制的文件）、声音、你共享的驱动器，以及重新连接到同一个会话。鼠标指针是画面的一部分，所以看起来稍微模糊，在慢速连接上会比你的手稍慢一点（在 GNOME 和 KDE 上，指针由你自己的电脑来画）。其他基于 wlroots 的合成器也许也能用，但只有一个显示器，而且只有 sway 经过测试。暂时还不支持：用 RDP 登录解锁已锁定的桌面。
+- **你自己的 Plasma 或 sway：** 如果你已经在这台电脑上登录了 KDE Plasma 或 sway，会话管理器会按原样共享那个桌面：用它自己的显示器，由你的客户端缩放。这台电脑自己的屏幕会显示你做的一切，坐在它前面的任何人都能看到并使用。如果那个桌面已锁定，你会看到它的锁屏，并在那里输入密码；RDP 登录不能解锁 KDE 或 sway。断开连接时，连接时已锁定的 KDE 桌面会重新锁定。sway 桌面不会替你锁定，所以如果可能有人在那台电脑前，请在断开之前自己锁定它。
 
 ---
 
@@ -266,7 +273,7 @@ GNOMEではこれがセッションマネージャーで、すべてのユーザ
 
 変わること：
 
-- **デスクトップ：** 自分の GNOME セッションに直接ログインします。xrdp のログイン画面もデスクトップの選択もありません。KDE と sway のセッションは今後対応します。X11 のデスクトップ（Xfce、MATE など）では、install はログイン中のデスクトップを共有しますが、X11 のセッションを自分で起動することはありません。
+- **デスクトップ：** 自分の GNOME セッションに直接ログインします。xrdp のログイン画面はありません。GNOME の代わりに KDE Plasma や sway を始めるには、「デスクトップを選ぶ」を見てください。X11 のデスクトップ（Xfce、MATE など）では、install はログイン中のデスクトップを共有しますが、X11 のセッションを自分で起動することはありません。
 - **ファイル：** ファイルや画像を双方向にコピー＆ペーストでき、GNOME でも使えます（xrdp は Xorg のセッションだけ）。
 - **ドライブ：** クライアントが共有したドライブは `~/RemoteDrives/<名前>` に現れます（xrdp は `~/thinclient_drives`）。
 - **同じセッションに戻る：** 再接続すると、xrdp と同じく、離れたセッションに戻ります。
@@ -291,7 +298,8 @@ uvx rdp-kit-server uninstall
 - **共有ドライブ（Linux、プレビュー）：** クライアントが共有したフォルダーやドライブは、接続中は `~/RemoteDrives/<名前>` に現れ、切断すると消えます。あなた自身のマウントなので、このコンピューターのほかの人には見えません。共有するには、RDP Kit Client の「デバイス」タブ →「共有フォルダー」、FreeRDP の `/drive:<名前>,<フォルダー>`、または Windows のリモート デスクトップの「ローカル リソース → 詳細 → ドライブ」を使います。パッケージ `fuse3` が必要で、ないときは `doctor` が教えてくれます。
 - **ロックされたデスクトップ：** GNOME のデスクトップがロックされていても、自分のアカウントのパスワードで RDP からログインするとロックが解除されるので、パスワードは一度だけ入力すれば済みます。このとき、このコンピューター自体の画面にもロック解除されたデスクトップが表示されます。その前にいる人は誰でも見たり操作したりできます。切断すると再びロックされます。
 - **別のアドレスやポート：** `--bind <アドレス> --port <番号>`（既定は 127.0.0.1 と 3388）。127.0.0.1 や ::1 以外のアドレスにすると、ほかのコンピューターが SSH を通さずにログイン画面へ直接届きます。`doctor` が警告します。
-- **デスクトップを選ぶ：**セッションマネージャーが始めるセッションは、別のものを選ばない限りGNOMEです。ファイル `~/.config/freerdp/sesman/desktop` に `plasma`、`sway`(または `gnome`)と書くと(`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`)、次の新しいセッションから使われます。**KDE Plasma**(KWin 6.8以降)では、画面、キーとポインター、サイズ変更と複数のモニター、クリップボード(双方向のテキストと、自分のコンピューターからのファイル)、音、共有したドライブ、同じセッションへの再接続が使えます。KDEでは、メインのモニターのデスクトップがウィンドウより少し小さくなることがあり(幅が最大7ピクセル、高さが1ピクセル)、その細い縁は黒いままです。まだできないこと：RDPのログインでロックされたデスクトップを解除すること。GPUがない場合、KWinは `/dev/udmabuf` を使ってソフトウェアで描画するため、自分のアカウントがそれを開ける必要があります。`ls -l /dev/udmabuf` でグループ(多くは `kvm`)を確認し、`sudo usermod -aG kvm $USER`(そのグループ名で)で自分を加えてから、サインアウトしてもう一度サインインしてください。
+- **デスクトップを選ぶ：**セッションマネージャーが始めるセッションは、別のものを選ばない限りGNOMEです。ファイル `~/.config/freerdp/sesman/desktop` に `plasma`、`sway`(または `gnome`)と書くと(`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`)、次の新しいセッションから使われます。**KDE Plasma**(KWin 6.8以降)では、画面、キーとポインター、サイズ変更と複数のモニター、クリップボード(双方向のテキストと、自分のコンピューターからのファイル)、音、共有したドライブ、同じセッションへの再接続が使えます。KDEでは、メインのモニターのデスクトップがウィンドウより少し小さくなることがあり(幅が最大7ピクセル、高さが1ピクセル)、その細い縁は黒いままです。まだできないこと：RDPのログインでロックされたデスクトップを解除すること。GPUがない場合、KWinは `/dev/udmabuf` を使ってソフトウェアで描画するため、自分のアカウントがそれを開ける必要があります。`ls -l /dev/udmabuf` でグループ(多くは `kvm`)を確認し、`sudo usermod -aG kvm $USER`(そのグループ名で)で自分を加えてから、サインアウトしてもう一度サインインしてください。 **sway**(1.12以降)：同じファイルに `sway` と書きます。画面、キーとポインター、サイズ変更と複数のモニター、クリップボード(双方向のテキストと、自分のコンピューターからのファイル)、音、共有したドライブ、同じセッションへの再接続が使えます。マウスポインターは画面の一部として送られるので、少しぼやけて見え、遅い接続では手の動きより少し遅れることがあります(GNOMEとKDEでは、自分のコンピューターがポインターを描きます)。wlrootsを使うほかのコンポジターでも動くかもしれませんが、モニターは1つだけで、テストしているのはswayだけです。まだできないこと：RDPのログインでロックされたデスクトップを解除すること。
+- **自分の Plasma または sway：** このコンピューターで KDE Plasma または sway にすでにログインしている場合、セッションマネージャーはそのデスクトップをそのまま共有します。そのデスクトップ自身のモニターを使い、クライアントが拡大縮小します。このコンピューター自体の画面には操作がすべて表示されるので、その前にいる人は誰でも見たり操作したりできます。そのデスクトップがロックされていれば、ロック画面が表示されるので、そこでパスワードを入力します。RDP のログインでは KDE や sway のロックは解除できません。切断すると、接続したときにロックされていた KDE のデスクトップは再びロックされます。sway のデスクトップは自動ではロックされないので、コンピューターの前に誰かがいるかもしれない場合は、切断する前に自分でロックしてください。
 
 ---
 
@@ -373,9 +381,9 @@ Notre serveur peut tourner à côté de xrdp : essayez-le, et gardez xrdp comme 
 
 Ce qui change :
 
-- **Votre bureau :** vous entrez directement dans votre propre session GNOME. Pas d’écran de connexion xrdp ni de
-  choix de bureau : les sessions KDE et sway viendront plus tard. Sur un bureau X11 (Xfce, MATE…), install partage le
-  bureau sur lequel vous êtes connecté ; il ne lance pas de session X11 lui-même.
+- **Votre bureau :** vous entrez directement dans votre propre session GNOME. Pas d’écran de connexion xrdp ; pour
+  lancer KDE Plasma ou sway au lieu de GNOME, voir « Choisir votre bureau ». Sur un bureau X11 (Xfce, MATE…), install
+  partage le bureau sur lequel vous êtes connecté ; il ne lance pas de session X11 lui-même.
 - **Les fichiers :** copiez-collez fichiers et images dans les deux sens, sous GNOME aussi (xrdp ne le fait que dans
   les sessions Xorg).
 - **Vos lecteurs :** un lecteur partagé par le client apparaît dans `~/RemoteDrives/<nom>` (xrdp : `~/thinclient_drives`).
@@ -418,5 +426,12 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
 - **Une autre adresse ou un autre port :** `--bind <adresse> --port <n>` (par défaut 127.0.0.1 et 3388). Une adresse
   autre que 127.0.0.1 ou ::1 permet aux autres ordinateurs d’atteindre l’écran de connexion directement, sans SSH ;
   `doctor` le signale.
-- **Choisir votre bureau :** une session que le gestionnaire de sessions lance pour vous est GNOME, sauf si vous en choisissez un autre : écrivez `plasma`, `sway` (ou `gnome`) dans le fichier `~/.config/freerdp/sesman/desktop` (`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`), et votre prochaine nouvelle session l'utilise. **KDE Plasma** (KWin 6.8 ou plus récent) a l'image, le clavier et le pointeur, le redimensionnement et plusieurs écrans, le presse-papiers (le texte dans les deux sens, et les fichiers venant de votre ordinateur), le son, vos lecteurs partagés et la reconnexion à la même session. Avec KDE, le bureau de l'écran principal peut être un peu plus petit que votre fenêtre : jusqu'à 7 pixels plus étroit et 1 pixel moins haut, et ce fin bord reste noir. Il n'a pas encore : le déverrouillage d'un bureau verrouillé par votre connexion RDP. Sans GPU, KWin dessine en logiciel grâce à `/dev/udmabuf`, et votre compte doit pouvoir l'ouvrir : `ls -l /dev/udmabuf` montre son groupe (souvent `kvm`) ; ajoutez-vous avec `sudo usermod -aG kvm $USER` (le nom de ce groupe), puis déconnectez-vous et reconnectez-vous.
+- **Choisir votre bureau :** une session que le gestionnaire de sessions lance pour vous est GNOME, sauf si vous en choisissez un autre : écrivez `plasma`, `sway` (ou `gnome`) dans le fichier `~/.config/freerdp/sesman/desktop` (`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`), et votre prochaine nouvelle session l’utilise. **KDE Plasma** (KWin 6.8 ou plus récent) a l’image, le clavier et le pointeur, le redimensionnement et plusieurs écrans, le presse-papiers (le texte dans les deux sens, et les fichiers venant de votre ordinateur), le son, vos lecteurs partagés et la reconnexion à la même session. Avec KDE, le bureau de l’écran principal peut être un peu plus petit que votre fenêtre : jusqu’à 7 pixels plus étroit et 1 pixel moins haut, et ce fin bord reste noir. Il n’a pas encore : le déverrouillage d’un bureau verrouillé par votre connexion RDP. Sans GPU, KWin dessine en logiciel grâce à `/dev/udmabuf`, et votre compte doit pouvoir l’ouvrir : `ls -l /dev/udmabuf` montre son groupe (souvent `kvm`) ; ajoutez-vous avec `sudo usermod -aG kvm $USER` (le nom de ce groupe), puis déconnectez-vous et reconnectez-vous. **sway** (1.12 ou plus récent) : écrivez `sway` dans le même fichier. Il a l’image, le clavier et le pointeur, le redimensionnement et plusieurs écrans, le presse-papiers (le texte dans les deux sens, et les fichiers venant de votre ordinateur), le son, vos lecteurs partagés et la reconnexion à la même session. Le pointeur de la souris fait partie de l’image : il paraît un peu flou et peut suivre votre main avec un léger retard sur une connexion lente (sous GNOME et KDE, c’est votre propre ordinateur qui le dessine). D’autres compositeurs basés sur wlroots peuvent aussi marcher, avec un seul écran, mais seul sway est testé. Pas encore : le déverrouillage d’un bureau verrouillé par votre connexion RDP.
+- **Votre propre Plasma ou sway :** si vous êtes déjà connecté à KDE Plasma ou sway sur cet ordinateur, le gestionnaire
+  de sessions partage ce bureau tel quel : avec ses propres écrans, que votre client met à l’échelle. L’écran de
+  l’ordinateur lui-même montre tout ce que vous faites : toute personne devant lui peut le voir et s’en servir. Si ce
+  bureau est verrouillé, vous voyez son écran de verrouillage et y tapez votre mot de passe ; la connexion RDP ne peut
+  pas déverrouiller KDE ni sway. À la déconnexion, un bureau KDE qui était verrouillé quand vous vous êtes connecté est
+  verrouillé de nouveau. Un bureau sway n’est pas verrouillé pour vous : verrouillez-le vous-même avant de vous
+  déconnecter si quelqu’un peut se trouver devant l’ordinateur.
 
