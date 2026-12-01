@@ -839,6 +839,9 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     checks.append(cam.check(me, drive.distro()))
     checks.append(_encoder(opt / "bin" / "freerdp-shadow-cli"))
     checks.extend(drive.checks(opt, Path.home()))  # the shadow server runs as this user
+    kde = _udmabuf(Path.home(), me)
+    if kde:
+        checks.append(kde)
     xrdp = _xrdp()
     if xrdp:
         checks.append(xrdp)
@@ -880,6 +883,54 @@ def _ssh() -> Check:
         return Check("ssh", OK, "SSH server on port 22: ok (clients reach this server through it)")
     return Check("ssh", INFO, "no SSH server: clients can't reach this computer yet",
                  "Debian, Ubuntu: sudo apt install openssh-server; Fedora: sudo systemctl enable --now sshd")
+
+
+DESKTOP_CHOICE = Path(".config") / "freerdp" / "sesman" / "desktop"  # in the user's home
+UDMABUF = Path("/dev/udmabuf")
+
+
+def _udmabuf(home: Path, me: str) -> Check | None:
+    """KDE Plasma without a GPU draws through /dev/udmabuf (KWin in software), so the user must be
+    able to open it; most often it belongs to a group (kvm) the user isn't in. Said when Plasma is
+    what this user gets: chosen for the session manager, or the desktop they're on."""
+    try:
+        chosen = (home / DESKTOP_CHOICE).read_text(encoding="utf-8").strip().lower()
+    except OSError:
+        chosen = ""
+    if chosen != "plasma" and "KDE" not in os.environ.get("XDG_CURRENT_DESKTOP", "").upper():
+        return None
+    try:
+        st = UDMABUF.stat()
+    except OSError:
+        return None
+    if os.access(UDMABUF, os.R_OK | os.W_OK):
+        return None
+    try:
+        group = grp.getgrgid(st.st_gid).gr_name
+    except KeyError:
+        group = str(st.st_gid)
+    return Check("udmabuf", INFO, f"KDE Plasma without a GPU draws through {UDMABUF}, which {me or 'your user'} "
+                 f"can't open (its group: {group})", f'sudo usermod -aG {group} "$USER", then sign out completely '
+                 "and in again")
+
+
+def install_hints(record: rec.Record) -> list[Check]:
+    """What install says after it's done, for what matters on this computer and isn't ready yet:
+    the shared drives' needs (fuse3: they're on by default), KDE's /dev/udmabuf when Plasma is
+    the desktop, the camera when --enable-camera asked for it. Each with its exact command (Boss
+    Cong's rule: the tool gives the hint, with sudo, when it matters; never "see the README").
+    Runs as the user who installed (after the part with root rights)."""
+    me = os.environ.get("USER") or ""
+    opt = OPT if record.mode == "sesman" else user_opt()
+    hints = [c for c in drive.checks(opt, Path.home()) if c.status != OK and c.fix]
+    kde = _udmabuf(Path.home(), me)
+    if kde:
+        hints.append(kde)
+    if record.camera:
+        camera = cam.check(me, drive.distro())
+        if camera.status != OK:
+            hints.append(camera)
+    return hints
 
 
 def connect_lines(record: rec.Record) -> list[str]:

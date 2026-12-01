@@ -140,6 +140,9 @@ def cmd_install(args) -> int:
     if record:
         for line in p.connect_lines(record):
             say(line)
+        for hint in getattr(p, "install_hints", lambda r: [])(record):
+            say(f"Note: {hint.text}")
+            say(f"   -> {hint.fix}")
     if before:
         from rdp_kit_server import notes
 
