@@ -53,7 +53,7 @@ your own mesh. Install the server on this computer's address in that network, wi
 uvx rdp-kit-server install --bind <this computer's address on that network> --udp
 ```
 
-On GNOME that's the session manager, and every user's session gets UDP. Then tick **Use UDP when
+On GNOME that's the session manager, and every user's session gets UDP, headless sessions too. Then tick **Use UDP when
 the server offers it** in RDP Kit Client (Advanced tab). A client that doesn't tick it uses TCP as before. If UDP drops
 during a session, the client reconnects over TCP by itself, and your desktop stays as it was. A firewall on this
 computer must let in both TCP and UDP on that port. Bind only an address that can't be reached from the internet. A
@@ -113,6 +113,7 @@ It removes exactly what install added (it kept a record), nothing else.
   can see and use it. It locks again when you disconnect.
 - **Another address or port:** `--bind <address> --port <n>` (by default 127.0.0.1 and 3388). An address other than
   127.0.0.1 or ::1 lets other computers reach the login screen directly, without SSH; `doctor` warns about it.
+- **Choose your desktop:** a session the session manager starts for you is GNOME unless you choose another: write `plasma` (or `gnome`) in the file `~/.config/freerdp/sesman/desktop` (`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`), and your next new session uses it. **KDE Plasma** (KWin 6.8 or newer) has the picture, keys and pointer, resizing and several monitors, the clipboard (text both ways, and files from your computer), sound where the session has a sound output, your shared drives, and reconnecting to the same session. With KDE, the main monitor's desktop can come out a little smaller than your window: up to 7 pixels narrower and 1 pixel shorter, and that thin edge stays black. It doesn't have yet: unlocking a locked desktop with your RDP login, and sharing a Plasma desktop you're already logged in to (only sessions the session manager starts). Without a GPU, KWin draws in software through `/dev/udmabuf`, and your account must be able to open it: `ls -l /dev/udmabuf` shows its group (often `kvm`); add yourself with `sudo usermod -aG kvm $USER` (that group's name), then sign out and in again.
 
 ---
 
@@ -164,7 +165,7 @@ ssh -L 13388:/run/freerdp-sesman/sesman.socket <用户>@<这台电脑>
 uvx rdp-kit-server install --bind <这台电脑在那个网络里的地址> --udp
 ```
 
-在 GNOME 上这就是会话管理器，每个用户的会话都能用 UDP。然后在 RDP Kit Client 里勾选**服务器支持时使用 UDP**（“高级”页）。不勾选的客户端照旧使用 TCP。如果会话中 UDP 断了，客户端会自动改用 TCP 重新连接，你的桌面保持原样。这台电脑上的防火墙必须在那个端口上同时放行 TCP 和 UDP。只绑定互联网上到达不了的地址。已经在运行的会话，要等它的服务器重新启动后（你注销之后，或者更新之后）才会用上 UDP。`uvx rdp-kit-server install --no-udp` 可以再关掉 UDP。使用 `--socket` 时没有 UDP：套接字没有网络地址。
+在 GNOME 上这就是会话管理器，每个用户的会话都能用 UDP，无头会话也一样。然后在 RDP Kit Client 里勾选**服务器支持时使用 UDP**（“高级”页）。不勾选的客户端照旧使用 TCP。如果会话中 UDP 断了，客户端会自动改用 TCP 重新连接，你的桌面保持原样。这台电脑上的防火墙必须在那个端口上同时放行 TCP 和 UDP。只绑定互联网上到达不了的地址。已经在运行的会话，要等它的服务器重新启动后（你注销之后，或者更新之后）才会用上 UDP。`uvx rdp-kit-server install --no-udp` 可以再关掉 UDP。使用 `--socket` 时没有 UDP：套接字没有网络地址。
 
 ## 从 xrdp 迁移
 
@@ -201,6 +202,7 @@ uvx rdp-kit-server uninstall
 - **共享驱动器（Linux，预览）：** 客户端共享的文件夹或驱动器在连接期间会出现在 `~/RemoteDrives/<名字>`，断开后就消失。它是你自己的挂载，这台电脑上的其他人看不到。要共享，可以用 RDP Kit Client 的“设备”页 → “共享文件夹”；或者 FreeRDP 的 `/drive:<名字>,<文件夹>`；或者 Windows 远程桌面的“本地资源 → 详细信息… → 驱动器”。它需要软件包 `fuse3`；缺少时 `doctor` 会告诉你。
 - **已锁定的桌面：** 如果你的 GNOME 桌面已锁定，用你账户的密码通过 RDP 登录会把它解锁，你只需要输入一次密码。这时这台电脑自己的屏幕也会显示解锁后的桌面：坐在它前面的任何人都能看到并使用它。断开连接后它会重新锁定。
 - **其他地址或端口：** `--bind <地址> --port <端口>`（默认 127.0.0.1 和 3388）。如果地址不是 127.0.0.1 或 ::1，其他电脑就能不经过 SSH 直接看到登录界面；`doctor` 会对此发出警告。
+- **选择你的桌面：**会话管理器为你启动的会话默认是 GNOME，除非你选择别的：在文件 `~/.config/freerdp/sesman/desktop` 中写入 `plasma`（或 `gnome`）（`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`），你的下一个新会话就会使用它。**KDE Plasma**（KWin 6.8 或更新）支持画面、键盘和鼠标、调整大小和多个显示器、剪贴板（双向文字，以及从你的电脑复制的文件）、声音（会话有声音输出时）、你共享的驱动器，以及重新连接到同一个会话。使用 KDE 时，主显示器的桌面可能比你的窗口略小：最多窄 7 个像素、矮 1 个像素，那条细边保持黑色。暂时还不支持：用 RDP 登录解锁已锁定的桌面，以及共享你已经登录的 Plasma 桌面（只支持会话管理器启动的会话）。没有 GPU 时，KWin 通过 `/dev/udmabuf` 用软件绘制，你的账户必须能打开它：`ls -l /dev/udmabuf` 会显示它的用户组（通常是 `kvm`）；用 `sudo usermod -aG kvm $USER`（换成那个组的名字）把自己加进去，然后注销再重新登录。
 
 ---
 
@@ -252,7 +254,7 @@ ssh -L 13388:/run/freerdp-sesman/sesman.socket <ユーザー>@<このコンピ�
 uvx rdp-kit-server install --bind <そのネットワークでのこのコンピューターのアドレス> --udp
 ```
 
-GNOMEではこれがセッションマネージャーで、すべてのユーザーのセッションがUDPを使えます。次に、RDP Kit Clientで**サーバーが対応していればUDPを使う**にチェックを入れます(「詳細」タブ)。チェックしないクライアントは、これまでどおりTCPを使います。セッション中にUDPが切れると、クライアントは自分でTCPで再接続し、デスクトップはそのまま残ります。このコンピューターのファイアウォールでは、そのポートのTCPとUDPの両方を許可してください。インターネットから届かないアドレスだけにバインドしてください。すでに動いているセッションは、そのサーバーが次に起動したとき(サインアウトの後や更新の後)からUDPを使います。`uvx rdp-kit-server install --no-udp`でUDPを再びオフにできます。`--socket`ではUDPは使えません。ソケットにはネットワークのアドレスがないからです。
+GNOMEではこれがセッションマネージャーで、すべてのユーザーのセッションがUDPを使えます。ヘッドレスのセッションも同じです。次に、RDP Kit Clientで**サーバーが対応していればUDPを使う**にチェックを入れます(「詳細」タブ)。チェックしないクライアントは、これまでどおりTCPを使います。セッション中にUDPが切れると、クライアントは自分でTCPで再接続し、デスクトップはそのまま残ります。このコンピューターのファイアウォールでは、そのポートのTCPとUDPの両方を許可してください。インターネットから届かないアドレスだけにバインドしてください。すでに動いているセッションは、そのサーバーが次に起動したとき(サインアウトの後や更新の後)からUDPを使います。`uvx rdp-kit-server install --no-udp`でUDPを再びオフにできます。`--socket`ではUDPは使えません。ソケットにはネットワークのアドレスがないからです。
 
 ## xrdp からの移行
 
@@ -289,6 +291,7 @@ uvx rdp-kit-server uninstall
 - **共有ドライブ（Linux、プレビュー）：** クライアントが共有したフォルダーやドライブは、接続中は `~/RemoteDrives/<名前>` に現れ、切断すると消えます。あなた自身のマウントなので、このコンピューターのほかの人には見えません。共有するには、RDP Kit Client の「デバイス」タブ →「共有フォルダー」、FreeRDP の `/drive:<名前>,<フォルダー>`、または Windows のリモート デスクトップの「ローカル リソース → 詳細 → ドライブ」を使います。パッケージ `fuse3` が必要で、ないときは `doctor` が教えてくれます。
 - **ロックされたデスクトップ：** GNOME のデスクトップがロックされていても、自分のアカウントのパスワードで RDP からログインするとロックが解除されるので、パスワードは一度だけ入力すれば済みます。このとき、このコンピューター自体の画面にもロック解除されたデスクトップが表示されます。その前にいる人は誰でも見たり操作したりできます。切断すると再びロックされます。
 - **別のアドレスやポート：** `--bind <アドレス> --port <番号>`（既定は 127.0.0.1 と 3388）。127.0.0.1 や ::1 以外のアドレスにすると、ほかのコンピューターが SSH を通さずにログイン画面へ直接届きます。`doctor` が警告します。
+- **デスクトップを選ぶ：**セッションマネージャーが始めるセッションは、別のものを選ばない限りGNOMEです。ファイル `~/.config/freerdp/sesman/desktop` に `plasma`(または `gnome`)と書くと(`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`)、次の新しいセッションから使われます。**KDE Plasma**(KWin 6.8以降)では、画面、キーとポインター、サイズ変更と複数のモニター、クリップボード(双方向のテキストと、自分のコンピューターからのファイル)、音(セッションに音声出力がある場合)、共有したドライブ、同じセッションへの再接続が使えます。KDEでは、メインのモニターのデスクトップがウィンドウより少し小さくなることがあり(幅が最大7ピクセル、高さが1ピクセル)、その細い縁は黒いままです。まだできないこと：RDPのログインでロックされたデスクトップを解除すること、すでにログインしているPlasmaのデスクトップを共有すること(セッションマネージャーが始めるセッションだけです)。GPUがない場合、KWinは `/dev/udmabuf` を使ってソフトウェアで描画するため、自分のアカウントがそれを開ける必要があります。`ls -l /dev/udmabuf` でグループ(多くは `kvm`)を確認し、`sudo usermod -aG kvm $USER`(そのグループ名で)で自分を加えてから、サインアウトしてもう一度サインインしてください。
 
 ---
 
@@ -349,7 +352,7 @@ ordinateur dans ce réseau, avec l’UDP :
 uvx rdp-kit-server install --bind <adresse de cet ordinateur dans ce réseau> --udp
 ```
 
-Sous GNOME, c’est le gestionnaire de sessions : la session de chaque utilisateur a l’UDP.
+Sous GNOME, c’est le gestionnaire de sessions : la session de chaque utilisateur a l’UDP, les sessions sans écran aussi.
 Cochez ensuite **Utiliser l’UDP si le serveur le propose** dans RDP Kit Client (onglet Avancé). Un client qui ne le
 coche pas reste en TCP, comme avant. Si l’UDP tombe pendant une session, le client se reconnecte en TCP de lui-même, et
 votre bureau reste tel quel. Un pare-feu sur cet ordinateur doit laisser passer le TCP et l’UDP sur ce port. Ne liez
@@ -415,3 +418,5 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
 - **Une autre adresse ou un autre port :** `--bind <adresse> --port <n>` (par défaut 127.0.0.1 et 3388). Une adresse
   autre que 127.0.0.1 ou ::1 permet aux autres ordinateurs d’atteindre l’écran de connexion directement, sans SSH ;
   `doctor` le signale.
+- **Choisir votre bureau :** une session que le gestionnaire de sessions lance pour vous est GNOME, sauf si vous en choisissez un autre : écrivez `plasma` (ou `gnome`) dans le fichier `~/.config/freerdp/sesman/desktop` (`mkdir -p ~/.config/freerdp/sesman && echo plasma > ~/.config/freerdp/sesman/desktop`), et votre prochaine nouvelle session l'utilise. **KDE Plasma** (KWin 6.8 ou plus récent) a l'image, le clavier et le pointeur, le redimensionnement et plusieurs écrans, le presse-papiers (le texte dans les deux sens, et les fichiers venant de votre ordinateur), le son là où la session a une sortie audio, vos lecteurs partagés et la reconnexion à la même session. Avec KDE, le bureau de l'écran principal peut être un peu plus petit que votre fenêtre : jusqu'à 7 pixels plus étroit et 1 pixel moins haut, et ce fin bord reste noir. Il n'a pas encore : le déverrouillage d'un bureau verrouillé par votre connexion RDP, ni le partage d'un bureau Plasma où vous êtes déjà connecté (seulement les sessions lancées par le gestionnaire de sessions). Sans GPU, KWin dessine en logiciel grâce à `/dev/udmabuf`, et votre compte doit pouvoir l'ouvrir : `ls -l /dev/udmabuf` montre son groupe (souvent `kvm`) ; ajoutez-vous avec `sudo usermod -aG kvm $USER` (le nom de ce groupe), puis déconnectez-vous et reconnectez-vous.
+

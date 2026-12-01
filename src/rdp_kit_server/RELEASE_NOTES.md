@@ -3,6 +3,16 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261130.10
+
+- Carries the FreeRDP shadow server 20261130.11 from rdp-release-kit 20261201.1.
+- **Linux: KDE Plasma (KWin 6.8+) in the session manager.** Write `plasma` in `~/.config/freerdp/sesman/desktop` and
+  your next new session is a KDE Plasma: picture, input, the client's size, several monitors, the clipboard with files
+  from your computer, shared drives. Sound where the session has a sound output. New in the README's Notes, in the four
+  languages: "Choose your desktop".
+- **UDP through the session manager now proven for headless sessions too** (README, four languages). Picture frames
+  now wait while the UDP link is full instead of piling up, and a client whose UDP went silent reconnects over TCP.
+
 ## 20261130.9
 
 - Carries the FreeRDP shadow server 20261130.10 from rdp-release-kit 20261130.11, now built on upstream FreeRDP 3.34.0.
