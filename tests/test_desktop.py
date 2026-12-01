@@ -85,3 +85,16 @@ def test_kde_alias_and_unknown_words_are_not_accepted(capsys):
     for word in ("kde", "xfce"):
         with pytest.raises(SystemExit):
             cli.parser().parse_args(["desktop", word])
+
+
+def test_doctor_says_the_desktop_and_what_stops_it(home, monkeypatch):
+    _versions(monkeypatch, {"gnome-shell": "GNOME Shell 51.0\n"})
+    checks = desktop.doctor_checks(home, "apt")
+    assert [c.text for c in checks] == [
+        "Desktop for a new session: GNOME (change it: uvx rdp-kit-server desktop gnome|plasma|sway)"]
+    desktop.choose(home, "plasma")
+    checks = desktop.doctor_checks(home, "apt")
+    assert checks[0].text.startswith("Desktop for a new session: KDE Plasma")
+    assert checks[1].fix == "sudo apt install kde-plasma-desktop"
+    desktop.path(home).write_text("xfce\n", encoding="utf-8")
+    assert "says 'xfce', which the session manager doesn't know" in desktop.doctor_checks(home, "apt")[0].text

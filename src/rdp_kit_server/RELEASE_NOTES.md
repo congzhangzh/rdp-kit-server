@@ -6,6 +6,14 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261130.17
+
+- **`uvx rdp-kit-server desktop plasma|sway|gnome`** chooses the desktop of your next new session from the session
+  manager, in place of writing the file by hand. It says when that desktop is missing or too old here (or KDE without a
+  GPU can't open /dev/udmabuf), with the command to fix it; `desktop` alone says which one you have.
+- `doctor` says which desktop a new session gets, and what stops it here.
+- README, four languages: "Choose your desktop" with the command.
+
 ## 20261130.16
 
 - **An update tells you what changed for you:** install prints a short line for each change that matters to an existing

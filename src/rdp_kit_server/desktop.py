@@ -88,3 +88,18 @@ def readiness(word: str, tool: str) -> Check | None:
         return Check("desktop", INFO, f"{NAMES[word]} here is {have[0]}.{have[1]}; a session needs {label} or newer",
                      "update it from your distribution (or choose another desktop)")
     return None
+
+
+def doctor_checks(home: Path, tool: str) -> list[Check]:
+    """doctor's lines where a session manager is installed: which desktop a new session gets (the
+    product owner's words), and what stops it here, with the command."""
+    now = chosen(home)
+    word = now if now in WORDS else "gnome"
+    text = f"Desktop for a new session: {NAMES[word]} (change it: uvx rdp-kit-server desktop gnome|plasma|sway)"
+    if now and now not in WORDS:
+        text += f"; {path(home)} says {now!r}, which the session manager doesn't know"
+    checks = [Check("desktop", INFO, text)]
+    ready = readiness(word, tool)
+    if ready:
+        checks.append(ready)
+    return checks

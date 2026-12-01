@@ -817,6 +817,9 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     desktop = os.environ.get("XDG_CURRENT_DESKTOP", "")
     me = os.environ.get("USER") or ""
     if sesman:
+        from rdp_kit_server import desktop as choice  # "desktop" below is the running one's name
+
+        checks.extend(choice.doctor_checks(Path.home(), drive.distro()))
         headless = me and me in _group_members(HEADLESS)
         if "GNOME" in desktop.upper():
             checks.append(Check("session", OK, "GNOME session: the session manager hands you yours"))
