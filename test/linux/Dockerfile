@@ -12,7 +12,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
         xvfb xauth \
         libpulse0 libxcursor1 libxi6 libxrandr2 libxss1 libxkbcommon0 \
         libxdamage1 libxinerama1 libxtst6 libxfixes3 libxext6 \
-        procps psmisc iproute2 xz-utils ca-certificates sudo passwd \
+        procps psmisc iproute2 xz-utils ca-certificates sudo passwd ufw \
         python3 python3-venv \
     && rm -rf /var/lib/apt/lists/*
 # what a container has no use for, and what would fail in one: upower (pulled in by

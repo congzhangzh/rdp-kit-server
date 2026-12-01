@@ -377,5 +377,25 @@ diff "$OUT/before-user.txt" "$OUT/after-user.txt" > "$OUT/left-user.diff"
 check "user unit: nothing left behind" '[ ! -s "$OUT/left-user.diff" ]' "$(grep -c '^[<>]' "$OUT/left-user.diff") lines differ"
 cat "$OUT/left-user.diff"
 
+# ---- --open-firewall on Linux (C9): ufw switched on in this container only (its own network
+# namespace, NET_ADMIN given for it: the runner's own firewall is never touched); the rule for the
+# bound address is there after install and gone after uninstall
+if ufw --force enable > "$OUT/ufw-enable.log" 2>&1; then
+    IP=$(hostname -I | awk '{print $1}')
+    as "$TOOL install --mode sesman --bind $IP --open-firewall" > "$OUT/install-ufw.log" 2>&1
+    code=$?
+    ufw status > "$OUT/ufw-after-install.txt" 2>&1
+    as "$TOOL uninstall" > "$OUT/uninstall-ufw.log" 2>&1
+    ucode=$?
+    ufw status > "$OUT/ufw-after-uninstall.txt" 2>&1
+    check "firewall: --open-firewall lets port 3388 in on $IP (ufw); uninstall takes it out (C9)" \
+        '[ $code = 0 ] && grep -q "ufw: letting port 3388 in" "$OUT/install-ufw.log" &&
+         grep -q "^$IP 3388/tcp .*ALLOW" "$OUT/ufw-after-install.txt" && [ $ucode = 0 ] &&
+         ! grep -q "3388" "$OUT/ufw-after-uninstall.txt"' "exit $code, uninstall $ucode"
+    ufw --force disable > /dev/null 2>&1
+else
+    echo "INFO  firewall: ufw can't run in this container, the C9 check is skipped ($(tail -1 "$OUT/ufw-enable.log"))"
+fi
+
 echo "== $pass passed, $fail failed"
 [ $fail = 0 ]

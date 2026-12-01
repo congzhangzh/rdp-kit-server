@@ -87,7 +87,8 @@ jobs:
       - name: install -> doctor -> session -> update -> uninstall -> nothing left, in a container
         env:
           PODMAN: /usr/local/bin/podman-root
-          RUN_OPTS: --security-opt apparmor=unconfined
+          # NET_ADMIN: ufw inside the container (its own network namespace), for the --open-firewall check
+          RUN_OPTS: --security-opt apparmor=unconfined --cap-add NET_ADMIN
         run: |
           mkdir wheels && cp dist/*manylinux_2_34_${{ matrix.arch }}.whl wheels/
           test/linux.sh wheels client/sdl3-freerdp-*.tar.xz out
