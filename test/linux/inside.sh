@@ -150,6 +150,9 @@ check "idle test: a client shows as a connected end on the shadow socket, none o
     "during $during, after $after, the shadow server $shadow_up"
 
 # install again: the update path, the same record
+# as if 20261130.13 had made the install: the update says what changed since (C12, from the
+# wheel's own release notes)
+python3 -c "import json, pathlib; p = pathlib.Path('/var/lib/rdp-kit-server/install.json'); d = json.loads(p.read_text(encoding='utf-8')); d['tool_version'] = '20261130.13'; p.write_text(json.dumps(d, indent=2) + '\n', encoding='utf-8')"
 as "$TOOL install --mode headless" > "$OUT/install-again.log" 2>&1
 code=$?
 check "install again (an update): exit 0, still listening, one record" \
@@ -158,6 +161,10 @@ check "install again: the idle shadow server is stopped, to start with the new s
     'grep -q "tester.s shadow server had no client: stopped" "$OUT/install-again.log" &&
      [ "$(systemctl --user -M tester@ is-active freerdp-sesman-shadow 2> /dev/null)" != active ]' \
     "$(grep "shadow server" "$OUT/install-again.log")"
+check "install again: it says what changed since 20261130.13, from the release notes (C12)" \
+    'grep -q "^What changed for you since 20261130.13:" "$OUT/install-again.log" &&
+     grep -q "^  - Video codecs, one switch each:" "$OUT/install-again.log" && grep -q "^  - UDP.s switch is renamed:" "$OUT/install-again.log"' \
+    "$(grep -A1 "What changed" "$OUT/install-again.log" | tail -1 | cut -c1-80)"
 
 # the switches (the product owner's v2): the codecs in the unit, kept by an update; --udp is gone
 UNIT=/etc/systemd/system/freerdp-shadow-sesman.service
@@ -350,6 +357,15 @@ frames=$(grep -c "Got GFX RDPGFX_CODECID_HEVC" "$OUT/session-user.wlog" 2> /dev/
 check "user unit: the client holds and gets at least 20 HEVC frames" 'kill -0 $CPID && [ "${frames:-0}" -ge 20 ]' "$frames frames"
 kill $CPID 2> /dev/null
 sleep 2
+# --enable-camera with this no-root install: one sudo for the camera's system part, first (C3);
+# the container has no v4l2loopback, so it stops there and nothing changes
+asd "$TOOL install --mode user-unit --enable-camera" > "$OUT/install-user-camera.log" 2>&1
+code=$?
+check "user unit: --enable-camera asks for sudo for the camera only; without the module it stops, nothing changed" \
+    '[ $code = 2 ] && grep -q "load v4l2loopback as .FreeRDP Camera." "$OUT/install-user-camera.log" &&
+     grep -q "needs the v4l2loopback module" "$OUT/install-user-camera.log" && [ ! -e /var/lib/rdp-kit-server/camera ] &&
+     [ ! -e /etc/modprobe.d/freerdp-camera.conf ]' "exit $code"
+
 asd "$TOOL uninstall" > "$OUT/uninstall-user.log" 2>&1
 code=$?
 cat "$OUT/uninstall-user.log"
