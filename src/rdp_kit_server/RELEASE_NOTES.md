@@ -10,7 +10,8 @@ release page doesn't show it.
 
 - **Every command the tool prints can be pasted as it is:** `uvx rdp-kit-server …` when you ran it through uvx,
   `rdp-kit-server …` when it is a `uv tool install`.
-- `doctor`'s hint for another desktop names the right options: `install --mode user-unit` or `--mode headless`.
+- `doctor`'s hint for a desktop the session manager doesn't serve now names the real options,
+  `install --mode user-unit` or `--mode headless`.
 
 ## 20261130.18
 
