@@ -21,8 +21,8 @@ import stat
 import time
 from pathlib import Path
 
+from rdp_kit_server import TOOL, codecs, drive
 from rdp_kit_server import camera as cam
-from rdp_kit_server import codecs, drive
 from rdp_kit_server import firewall as fw
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
@@ -372,9 +372,9 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
     other = rec.load(rec.user_dir() if mode == "sesman" else rec.system_dir())
     if other:
         raise Stop(f"rdp-kit-server already installed the server here as {other.mode}: "
-                   "run rdp-kit-server uninstall first")
+                   f"run {TOOL} uninstall first")
     if old and old.mode != mode:
-        raise Stop(f"rdp-kit-server installed it as {old.mode}: run rdp-kit-server uninstall first")
+        raise Stop(f"rdp-kit-server installed it as {old.mode}: run {TOOL} uninstall first")
     opt, units, unit, scope = ((OPT, SYSTEM_UNITS, SESMAN, "system") if mode == "sesman"
                                else (user_opt(), user_units(), USER_UNIT, "user"))
     hand = None if old else hand_install(opt, units / unit, mode)  # checked again just before it's replaced
@@ -403,7 +403,7 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
     if not old:
         why = busy(listen)
         if why:
-            raise Stop(f"{why}. Stop it, or choose another: rdp-kit-server install --port <port> "
+            raise Stop(f"{why}. Stop it, or choose another: {TOOL} install --port <port> "
                        "(never 3389)" + (" or --socket <path>" if mode == "sesman" else ""))
         record = rec.new(folder, mode=mode, port=listen.port, server_version=server.version,
                          kit_release=server.kit_release, udp=udp)
@@ -421,7 +421,7 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
             why = busy(listen)
             if why:
                 raise Stop(f"{why}: it stays stopped. Choose another, or stop that one, then "
-                           "rdp-kit-server install again")
+                           f"{TOOL} install again")
             say(f"== it listened on {was.text()}, now on {listen.text()}")
         if old.udp != udp:
             say("== UDP: offered now" if udp else "== UDP: off now")
@@ -816,7 +816,7 @@ def _stop_sesman_children(end_sessions: bool) -> None:
         say("   headless GNOME sessions are still running, with their users' work in them: "
             + ", ".join(sessions))
         say("   end them yourself (sudo systemctl stop <unit>), or run "
-            "rdp-kit-server uninstall --end-sessions")
+            f"{TOOL} uninstall --end-sessions")
     if SESMAN_RUN.exists() and (end_sessions or not sessions):
         shutil.rmtree(SESMAN_RUN, ignore_errors=True)
 
@@ -871,8 +871,8 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
                 "session", INFO,
                 "the session manager serves GNOME sessions only"
                 + (f" (this desktop: {desktop})" if desktop else ""),
-                "another desktop (Xfce, MATE, KDE on X11): rdp-kit-server uninstall, then "
-                "rdp-kit-server install --user-unit; no desktop session: rdp-kit-server install --headless"))
+                f"another desktop (Xfce, MATE, KDE on X11): {TOOL} uninstall, then "
+                f"{TOOL} install --mode user-unit; no desktop session: {TOOL} install --mode headless"))
     else:
         target = run(["systemctl", "--user", "is-active", "graphical-session.target"],
                      check=False, quiet=True).stdout.strip()
@@ -900,11 +900,11 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
 def _version(opt: Path, record: rec.Record, bundled: Server | None) -> Check:
     have = manifest_version(opt)
     if not have:
-        return Check("version", FIX, f"{opt} has no server", "rdp-kit-server install")
+        return Check("version", FIX, f"{opt} has no server", f"{TOOL} install")
     if bundled and have != bundled.version:
         return Check("version", INFO, f"a newer server comes with this rdp-kit-server: {bundled.version} "
                      f"(kit {bundled.kit_release}), installed {have}",
-                     "rdp-kit-server install (it updates in place)")
+                     f"{TOOL} install (it updates in place)")
     return Check("version", OK, f"the server is {have} (kit {record.kit_release})")
 
 
@@ -1024,5 +1024,5 @@ def connect_lines(record: rec.Record) -> list[str]:
     lines = [f"To connect from another computer: ssh -L 13388:{where.ssh_target()} <user>@<this computer>,",
              f"then open 127.0.0.1:13388 in a client (e.g. {CLIENT_HINT})."]
     if where.socket:
-        lines.append("Another user: uvx rdp-kit-server allow <user> (then that user logs out and in again).")
+        lines.append(f"Another user: {TOOL} allow <user> (then that user logs out and in again).")
     return lines

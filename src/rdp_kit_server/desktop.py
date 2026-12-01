@@ -14,6 +14,7 @@ import re
 import shutil
 from pathlib import Path
 
+from rdp_kit_server import TOOL
 from rdp_kit_server.checks import INFO, Check
 from rdp_kit_server.util import run
 
@@ -95,7 +96,7 @@ def doctor_checks(home: Path, tool: str) -> list[Check]:
     product owner's words), and what stops it here, with the command."""
     now = chosen(home)
     word = now if now in WORDS else "gnome"
-    text = f"Desktop for a new session: {NAMES[word]} (change it: uvx rdp-kit-server desktop gnome|plasma|sway)"
+    text = f"Desktop for a new session: {NAMES[word]} (change it: {TOOL} desktop gnome|plasma|sway)"
     if now and now not in WORDS:
         text += f"; {path(home)} says {now!r}, which the session manager doesn't know"
     checks = [Check("desktop", INFO, text)]

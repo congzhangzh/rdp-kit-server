@@ -11,7 +11,7 @@ import shutil
 import sys
 from dataclasses import asdict
 
-from rdp_kit_server import DEFAULT_PORT, __version__, bundle, codecs
+from rdp_kit_server import DEFAULT_PORT, TOOL, __version__, bundle, codecs
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, WARN, Check
@@ -145,7 +145,7 @@ def cmd_install(args) -> int:
         say(f'It offers UDP on {where.text()} too, for clients that tick "Use UDP".')
         if where.local():
             say("UDP can't cross an SSH tunnel (ssh -L), so clients on the tunnel stay on TCP. For UDP, bind an "
-                "address they reach directly (your mesh): uvx rdp-kit-server install --bind <mesh address>")
+                f"address they reach directly (your mesh): {TOOL} install --bind <mesh address>")
     if record:
         for line in p.connect_lines(record):
             say(line)
@@ -157,7 +157,7 @@ def cmd_install(args) -> int:
         from rdp_kit_server import notes
 
         notes.say_update(before.tool_version, __version__, system_name(), say)
-    say("Check it any time: rdp-kit-server doctor")
+    say(f"Check it any time: {TOOL} doctor")
     return 0
 
 
@@ -301,10 +301,10 @@ def cmd_desktop(args) -> int:
             say(f"Your next new session from the session manager: {desktop.NAMES[now]} ({desktop.path(home)}).")
         elif now:
             say(f"{desktop.path(home)} says {now!r}, which the session manager doesn't know: it starts GNOME. "
-                "Choose one: rdp-kit-server desktop gnome|plasma|sway")
+                f"Choose one: {TOOL} desktop gnome|plasma|sway")
         else:
             say("Your next new session from the session manager: GNOME (the default). "
-                "Another: rdp-kit-server desktop plasma|sway")
+                f"Another: {TOOL} desktop plasma|sway")
         return 0
     target = desktop.choose(home, args.word)
     say(f"Your next new session from the session manager: {desktop.NAMES[args.word]} (written to {target}).")
@@ -317,7 +317,7 @@ def cmd_desktop(args) -> int:
             notes.append(kde)
     if not any(r.mode == "sesman" for r in rec.find()):
         notes.append(Check("desktop", INFO, "the session manager isn't installed here, and only it reads this "
-                           "choice", "uvx rdp-kit-server install --mode sesman (or --mode headless)"))
+                           "choice", f"{TOOL} install --mode sesman (or --mode headless)"))
     for note in notes:
         say(f"Note: {note.text}")
         say(f"   -> {note.fix}")
@@ -414,7 +414,7 @@ def _do(args) -> int:
             record.items = [i for i in record.items if i in failed]
             record.save()
             say(f"rdp-kit-server: {len(failed)} of its items are still here; its record "
-                f"{record.path} keeps them: run rdp-kit-server uninstall again")
+                f"{record.path} keeps them: run {TOOL} uninstall again")
             return 1
         rec.remove(record)
         say(f"Removed: everything rdp-kit-server installed ({record.mode}).")
@@ -424,7 +424,7 @@ def _do(args) -> int:
         if args.action == "install":
             left = rec.load(p.record_dir(args.mode))
             if left and left.items:
-                say("What it did put here is in its record: rdp-kit-server uninstall removes it.")
+                say(f"What it did put here is in its record: {TOOL} uninstall removes it.")
             elif left:
                 rec.remove(left)
         return 2
@@ -459,7 +459,7 @@ def doctor_checks() -> tuple[list[Check], bundle.Server | None]:
     records = rec.find()
     checks: list[Check] = []
     if not records:
-        checks.append(Check("installed", OFF, "not installed", "rdp-kit-server install"))
+        checks.append(Check("installed", OFF, "not installed", f"{TOOL} install"))
         return checks, server
     for record in records:
         checks.append(Check("installed", OK, f"installed ({record.mode}): server {record.server_version} "
@@ -477,7 +477,7 @@ def doctor_checks() -> tuple[list[Check], bundle.Server | None]:
         else:
             checks.append(Check("firewall", WARN, f"listening on {where.text()}: other computers can "
                                 "reach the login screen directly, without SSH",
-                                "uvx rdp-kit-server install --bind 127.0.0.1 (or --socket), "
+                                f"{TOOL} install --bind 127.0.0.1 (or --socket), "
                                 "then connect over SSH"))
     return checks, server
 

@@ -6,6 +6,12 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261130.19
+
+- **Every command the tool prints can be pasted as it is:** `uvx rdp-kit-server …` when you ran it through uvx,
+  `rdp-kit-server …` when it is a `uv tool install`.
+- `doctor`'s hint for another desktop names the right options: `install --mode user-unit` or `--mode headless`.
+
 ## 20261130.18
 
 - **Linux: `--open-firewall`** lets the port in through the firewall that runs (firewalld in its default zone, or ufw):

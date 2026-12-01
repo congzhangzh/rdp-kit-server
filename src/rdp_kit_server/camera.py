@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from rdp_kit_server import TOOL
 from rdp_kit_server.checks import INFO, OK, Check
 from rdp_kit_server.util import Stop, run, say
 
@@ -163,7 +164,7 @@ def check(me: str, tool: str) -> Check:
                          "won't show up here (optional)",
                          'sudo usermod -aG video "$USER", then sign out completely (or restart)')
         return Check("camera", OK, f"{path} is \"{LABEL}\"")
-    enable_hint = "; at every boot: uvx rdp-kit-server install --enable-camera"
+    enable_hint = f"; at every boot: {TOOL} install --enable-camera"
     if loaded():
         return Check("camera", INFO, f"v4l2loopback is loaded, but no device is named \"{LABEL}\" "
                      "(card_label): a client's camera won't show up here (optional)",

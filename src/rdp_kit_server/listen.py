@@ -16,7 +16,7 @@ import socket
 import stat
 from dataclasses import dataclass
 
-from rdp_kit_server import DEFAULT_PORT
+from rdp_kit_server import DEFAULT_PORT, TOOL
 
 DEFAULT_BIND = "127.0.0.1"
 # the session manager's runtime folder (systemd's RuntimeDirectory=freerdp-sesman, mode 0755:
@@ -157,5 +157,5 @@ def udp_checks(where: Listen, on: bool) -> list:
     if where.local():
         checks.append(Check("udp-tunnel", WARN, "UDP can't cross an SSH tunnel (ssh -L), so clients on the "
                             "tunnel stay on TCP. For UDP, bind an address they reach directly (your mesh)",
-                            "uvx rdp-kit-server install --bind <mesh address>"))
+                            f"{TOOL} install --bind <mesh address>"))
     return checks

@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from rdp_kit_server import codecs
+from rdp_kit_server import TOOL, codecs
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server
@@ -92,7 +92,7 @@ def foreign_install(there: Path) -> str:
     head = (f"{there} is there, but rdp-kit-server did not install it (an install by hand from the kit). "
             "Remove it first, in Terminal:\n")
     if script.exists():
-        return head + f"  sudo bash {script} --app\nthen run: uvx rdp-kit-server install"
+        return head + f"  sudo bash {script} --app\nthen run: {TOOL} install"
     jobs = [p for p in (DAEMON_PLIST, LEGACY_DAEMON_PLIST) if p.exists()]
     agents = [p for p in (AGENT_PLIST, LEGACY_AGENT_PLIST) if p.exists()]
     lines = [f"  sudo launchctl bootout system/{p.stem}" for p in jobs]
@@ -102,7 +102,7 @@ def foreign_install(there: Path) -> str:
         lines.append(f"  sudo rm -f {files}")
     if APP.exists():
         lines.append(f"  sudo rm -rf '{APP}'")
-    return head + "\n".join(lines) + "\nthen run: uvx rdp-kit-server install"
+    return head + "\n".join(lines) + f"\nthen run: {TOOL} install"
 
 
 PANES = (("Screen & System Audio Recording",
@@ -179,7 +179,7 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
             replaced = take_over(found)  # its daemon still listens: the kit's install-daemon.sh stops it
         elif listens(port, host=listen.probe_host()):
             raise Stop(f"something already listens on {listen.text()}. Stop it, or choose another "
-                       "port: rdp-kit-server install --port <port> (never 3389)")
+                       f"port: {TOOL} install --port <port> (never 3389)")
         record = rec.new(folder, mode=mode, port=port, server_version=server.version,
                          kit_release=server.kit_release, udp=udp)
         lis.store(record, listen)
@@ -269,16 +269,16 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     if _loaded(f"system/{DAEMON}") or (root_server and not LEGACY_DAEMON_PLIST.exists()):
         checks.append(Check("running", OK, f"the LaunchDaemon {DAEMON} is loaded"))
     elif _loaded(f"system/{LEGACY_DAEMON}") or LEGACY_DAEMON_PLIST.exists():
-        checks.append(Check("running", FIX, f"an older install ({LEGACY}): run `uvx rdp-kit-server "
+        checks.append(Check("running", FIX, f"an older install ({LEGACY}): run `{TOOL} "
                             "install` to move it to the signed server"))
     else:
         checks.append(Check("running", FIX, f"the LaunchDaemon {DAEMON} is not loaded",
-                            "rdp-kit-server install (it loads it again); its log: /var/log/freerdp-shadow/daemon.log"))
+                            f"{TOOL} install (it loads it again); its log: /var/log/freerdp-shadow/daemon.log"))
     have = _app_version()  # CFBundleShortVersionString: the server's version (20261128.2)
     if bundled and have and have != bundled.version:
         checks.append(Check("version", INFO, f"a newer server comes with this rdp-kit-server: {bundled.version} "
                             f"(kit {bundled.kit_release}), installed {have}",
-                            "rdp-kit-server install (it updates in place; then allow the agent again)"))
+                            f"{TOOL} install (it updates in place; then allow the agent again)"))
     elif have:
         checks.append(Check("version", OK, f"the server is {have} (kit {record.kit_release})"))
     else:
@@ -302,7 +302,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     if not where.local() and app_firewall_blocks():
         checks.append(Check("firewall-app", INFO, "the Application Firewall is on and doesn't allow the "
                             "server yet: other computers may be blocked (macOS asks once at the first "
-                            "connection)", f"uvx rdp-kit-server install --bind {where.bind} --open-firewall"))
+                            "connection)", f"{TOOL} install --bind {where.bind} --open-firewall"))
     return checks
 
 

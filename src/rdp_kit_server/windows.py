@@ -10,7 +10,7 @@ import os
 import re
 from pathlib import Path
 
-from rdp_kit_server import codecs
+from rdp_kit_server import TOOL, codecs
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server, manifest_version
@@ -93,10 +93,10 @@ def foreign_service(exe: str | None) -> str:
     """The refusal for a FreeRDPShadow rdp-kit-server didn't install, with the exact command."""
     if exe:
         return (f"a {SERVICE} service is already installed, but not by rdp-kit-server ({exe}). Remove it "
-                f'first, in an administrator PowerShell:\n  & "{exe}" uninstall\nthen run: uvx rdp-kit-server install')
+                f'first, in an administrator PowerShell:\n  & "{exe}" uninstall\nthen run: {TOOL} install')
     return (f"a {SERVICE} service is already installed, but not by rdp-kit-server. `sc.exe qc {SERVICE}` shows "
             "where it is (BINARY_PATH_NAME); run that program with \"uninstall\" in an administrator "
-            "PowerShell, then run: uvx rdp-kit-server install")
+            f"PowerShell, then run: {TOOL} install")
 
 
 def program_dir() -> Path:
@@ -195,7 +195,7 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
             raise Stop(f"{target} is there, but rdp-kit-server did not put it there: remove it first")
         if listens(port, host=listen.probe_host()):
             raise Stop(f"something already listens on {listen.text()}. Stop it, or choose another "
-                       "port: rdp-kit-server install --port <port> (never 3389)")
+                       f"port: {TOOL} install --port <port> (never 3389)")
         record = rec.new(folder, mode=mode, port=port, server_version=server.version,
                          kit_release=server.kit_release, udp=udp)
         lis.store(record, listen)
@@ -304,11 +304,11 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
                             f"in an administrator's PowerShell: Start-Service {SERVICE}; logs in {logs_dir()}"))
     have = manifest_version(server_dir())
     if not have:
-        checks.append(Check("version", FIX, f"{server_dir()} has no server", "rdp-kit-server install"))
+        checks.append(Check("version", FIX, f"{server_dir()} has no server", f"{TOOL} install"))
     elif bundled and have != bundled.version:
         checks.append(Check("version", INFO, f"a newer server comes with this rdp-kit-server: {bundled.version} "
                      f"(kit {bundled.kit_release}), installed {have}",
-                     "rdp-kit-server install (it updates in place)"))
+                     f"{TOOL} install (it updates in place)"))
     else:
         checks.append(Check("version", OK, f"the server is {have} (kit {record.kit_release})"))
     checks.append(_camera())
@@ -320,7 +320,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     if not where.local() and not has_firewall_rule():
         checks.append(Check("firewall-rule", INFO, f"no Windows Firewall rule of rdp-kit-server lets port "
                             f"{where.port} in: other computers may be blocked",
-                            f"uvx rdp-kit-server install --bind {where.bind} --open-firewall"
+                            f"{TOOL} install --bind {where.bind} --open-firewall"
                             + (" --enable-udp" if record.udp else "")))
     return checks
 
