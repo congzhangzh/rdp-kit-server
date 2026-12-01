@@ -105,6 +105,49 @@ def foreign_install(there: Path) -> str:
     return head + "\n".join(lines) + "\nthen run: uvx rdp-kit-server install"
 
 
+PANES = (("Screen & System Audio Recording",
+          "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"),
+         ("Accessibility", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"))
+
+
+def at_this_mac(env: dict | None = None, console_owner: str | None = None, me: str | None = None) -> bool:
+    """A person sits at this Mac as this user: not over SSH, not in CI, and this user owns the
+    screen (the console). Only then does install open System Settings (the release manager,
+    2026-12-01); otherwise it prints the steps."""
+    import getpass
+    import os
+
+    env = os.environ if env is None else env
+    if env.get("SSH_CONNECTION") or env.get("SSH_TTY") or env.get("CI"):
+        return False
+    if console_owner is None:
+        out = run(["stat", "-f%Su", "/dev/console"], check=False, quiet=True)
+        console_owner = out.stdout.strip()
+    return bool(console_owner) and console_owner == (me or getpass.getuser())
+
+
+def after_install(record: rec.Record, wait: float = 10.0) -> None:
+    """C11: run as the user who installed, after the part with root rights. The daemon opens its
+    port only once the agent has its grants, so a port that answers needs nothing. Otherwise:
+    at the Mac, System Settings opens at each pane once; elsewhere, the exact steps."""
+    import time
+
+    where = lis.of(record)
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if listens(record.port, host=where.probe_host()):
+            return
+        time.sleep(1)
+    say("The server waits for two permissions: Screen & System Audio Recording, and Accessibility.")
+    if at_this_mac():
+        for name, url in PANES:
+            say(f"== opening System Settings at {name}: allow FreeRDP Shadow there")
+            run(["open", url], check=False, quiet=True)
+        say(f"Then: launchctl kickstart -k gui/$(id -u)/{AGENT}")
+    else:
+        say(f"At this Mac: {GRANTS}")
+
+
 def record_dir(mode: str) -> Path:
     return rec.system_dir()
 

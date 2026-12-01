@@ -365,9 +365,6 @@ def test_other_platforms_take_udp_bind_and_the_firewall_but_not_a_socket(bundled
         assert (inner.bind, inner.udp, inner.open_firewall) == ("192.0.2.5", True, True)
         assert cli.main(["install", "--socket"]) == 2
         assert "--socket is for Linux's session manager" in capsys.readouterr().out
-    monkeypatch.setattr(cli.sys, "platform", "linux")
-    assert cli.main(["install", "--open-firewall"]) == 2
-    assert "--open-firewall is for Windows and macOS for now" in capsys.readouterr().out
 
 
 @linux_only
@@ -407,7 +404,8 @@ def test_install_passes_udp_through_to_the_part_that_does_it(bundled, monkeypatc
 
     class Linux:  # _do on to linux.install, with --enable-udp as it was given
         @staticmethod
-        def install(mode, port, server, headless_user=None, for_user=None, listen=None, udp=None, video=None, camera=None):
+        def install(mode, port, server, headless_user=None, for_user=None, listen=None, udp=None, video=None, camera=None,
+                    firewall=None):
             got.append(udp)
 
     monkeypatch.setattr(cli, "plat", lambda: Linux)

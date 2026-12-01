@@ -79,9 +79,6 @@ def cmd_install(args) -> int:
     if args.socket is not None and not sys.platform.startswith("linux"):
         raise Stop("--socket is for Linux's session manager; here the server listens on an address "
                    "(--bind, 127.0.0.1 by default) and a port (--port)")
-    if args.open_firewall and sys.platform.startswith("linux"):
-        raise Stop("--open-firewall is for Windows and macOS for now; on Linux, let the port in with "
-                   "your firewall's own tool (firewalld, ufw)")
     if args.camera is not None and not sys.platform.startswith("linux"):
         raise Stop("--enable-camera and --disable-camera are for Linux (v4l2loopback); here a client's "
                    "camera needs nothing installed")
@@ -136,6 +133,10 @@ def cmd_install(args) -> int:
     if code != 0:
         return code
     record = rec.load(p.record_dir(mode))
+    if record and mode == "user-unit" and args.open_firewall:
+        code = _user_firewall(p, lis.of(record), record.udp)
+        if code != 0:
+            return code
     say()
     where = lis.of(record) if record else (asked or lis.Listen())
     group = f" (group {lis.SOCKET_GROUP})" if where.socket else ""
@@ -151,6 +152,7 @@ def cmd_install(args) -> int:
         for hint in getattr(p, "install_hints", lambda r: [])(record):
             say(f"Note: {hint.text}")
             say(f"   -> {hint.fix}")
+        getattr(p, "after_install", lambda r: None)(record)  # macOS: the permissions (C11)
     if before:
         from rdp_kit_server import notes
 
@@ -222,6 +224,22 @@ def video_inner_args(args) -> list[str]:
     return out
 
 
+def _user_firewall(p, listen: lis.Listen, udp: bool) -> int:
+    """--open-firewall for a user-unit install: one sudo for the firewall only; on a refusal, the
+    exact commands, and nothing else changed."""
+    step = ["_do", "firewall", "--mode", "firewall", *listen.inner_args(), *(["--enable-udp"] if udp else [])]
+    why = [f"let port {listen.port} in through the firewall that runs here (firewalld or ufw)",
+           "keep a record of it (so uninstall removes exactly that)"]
+    code = run_as_admin(step, why) if not is_admin() else _do(_inner_parser().parse_args(step[1:]))
+    if code != 0:
+        from rdp_kit_server import firewall as fw
+
+        commands = fw.hint(listen, udp)
+        if commands:
+            say(f"To let the port in by hand: {commands}")
+    return code
+
+
 def camera_why(enable: bool, who: str) -> list[str]:
     if enable:
         return ['load v4l2loopback as "FreeRDP Camera", now and at every start (two files in /etc)',
@@ -242,6 +260,26 @@ def installing_user() -> str:
 
 def _desktop() -> str:
     return os.environ.get("XDG_CURRENT_DESKTOP", "")
+
+
+# --- allow / deny ------------------------------------------------------------------------
+
+
+def cmd_access(args) -> int:
+    """C10: who may open the session manager's socket (its group), with one sudo."""
+    if not sys.platform.startswith("linux"):
+        raise Stop(f"{args.command} is for Linux's session manager on a socket")
+    record = next((r for r in rec.find() if r.mode == "sesman"), None)
+    where = lis.of(record) if record else None
+    if not where or not where.socket:
+        say(f"{args.command} is for a session manager on a socket (install --socket). Here any account "
+            f"logs in with its own password over {where.text() if where else '127.0.0.1:3388'}; nothing to change.")
+        return 0
+    inner = ["_do", args.command, "--mode", "sesman", "--who", args.user]
+    if is_admin():
+        return _do(_inner_parser().parse_args(inner[1:]))
+    verb = "let" if args.command == "allow" else "stop"
+    return run_as_admin(inner, [f"{verb} {args.user} open the socket {where.socket} (the group {lis.SOCKET_GROUP})"])
 
 
 # --- desktop -----------------------------------------------------------------------------
@@ -292,10 +330,10 @@ def cmd_desktop(args) -> int:
 def cmd_uninstall(args) -> int:
     p = plat()
     records = rec.find()
-    if hasattr(p, "CAMERA"):  # Linux: a user-unit install's camera, set up with root rights
-        camera = rec.load(p.record_dir(p.CAMERA))
-        if camera:
-            records.append(camera)
+    for step in (getattr(p, "CAMERA", None), getattr(p, "FIREWALL", None)):  # Linux: a user-unit
+        extra = rec.load(p.record_dir(step)) if step else None             # install's root steps
+        if extra:
+            records.append(extra)
     if not records:
         say("rdp-kit-server installed nothing here: nothing to remove.")
         return 0
@@ -340,13 +378,21 @@ def _do(args) -> int:
         if args.action == "camera":  # Linux, a user-unit install's --enable-/--disable-camera
             p.camera_step(bool(args.camera), args.for_user)
             return 0
+        if args.action in ("allow", "deny"):  # Linux, the session manager's socket
+            record = rec.load(p.record_dir(args.mode))
+            (p.allow if args.action == "allow" else p.deny)(record, args.who)
+            return 0
+        if args.action == "firewall":  # Linux, a user-unit install's --open-firewall
+            p.firewall_step(lis.from_options(args.bind, args.port, None) or lis.Listen(), bool(args.udp))
+            return 0
         if args.action == "install":
             server = need_server()
             asked = lis.from_options(args.bind, args.port, args.socket)
             video = video_asked(args)
             if sys.platform.startswith("linux"):  # None: an update keeps its listener
                 p.install(args.mode, asked.port if asked else None, server, args.headless_user,
-                          args.for_user, listen=asked, udp=args.udp, video=video, camera=args.camera)
+                          args.for_user, listen=asked, udp=args.udp, video=video, camera=args.camera,
+                          firewall=args.open_firewall)
             else:  # an update without --port keeps the port it has, as on Linux
                 had = rec.load(p.record_dir(args.mode))
                 port = asked.port if asked else (had.port if had else DEFAULT_PORT)
@@ -389,7 +435,8 @@ def _do(args) -> int:
 
 def _inner_parser() -> argparse.ArgumentParser:
     inner = argparse.ArgumentParser(prog="rdp-kit-server _do", allow_abbrev=False)
-    inner.add_argument("action", choices=["install", "uninstall", "camera"])
+    inner.add_argument("action", choices=["install", "uninstall", "camera", "firewall", "allow", "deny"])
+    inner.add_argument("--who")  # allow / deny
     inner.add_argument("--mode", required=True)
     inner.add_argument("--port", type=int)  # these three only when install was given them
     inner.add_argument("--bind")
@@ -533,6 +580,11 @@ def parser() -> argparse.ArgumentParser:
     u.add_argument("--end-sessions", action="store_true",
                    help="Linux session manager: also end the headless GNOME sessions it started")
     u.set_defaults(run=cmd_uninstall)
+    for name, text in (("allow", "Linux session manager on a socket: let another user connect"),
+                       ("deny", "Linux session manager on a socket: stop a user connecting")):
+        a = sub.add_parser(name, help=text, allow_abbrev=False)
+        a.add_argument("user", help="the account's name on this computer")
+        a.set_defaults(run=cmd_access)
     k = sub.add_parser("desktop", help="Linux session manager: the desktop of your next new session",
                        allow_abbrev=False)
     k.add_argument("word", nargs="?", choices=["gnome", "plasma", "sway"],

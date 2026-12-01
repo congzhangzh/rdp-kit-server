@@ -23,6 +23,7 @@ from pathlib import Path
 
 from rdp_kit_server import camera as cam
 from rdp_kit_server import codecs, drive
+from rdp_kit_server import firewall as fw
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server, manifest_version
@@ -53,16 +54,17 @@ def user_units() -> Path:
 
 
 CAMERA = "camera"  # the record of --enable-camera's system part for a user-unit install (root's)
+FIREWALL = "firewall"  # the same for its --open-firewall
 
 
 def record_dir(mode: str) -> Path:
-    if mode == CAMERA:
-        return rec.system_dir() / CAMERA
+    if mode in (CAMERA, FIREWALL):
+        return rec.system_dir() / mode
     return rec.system_dir() if mode == "sesman" else rec.user_dir()
 
 
 def needs_admin(mode: str) -> bool:
-    return mode in ("sesman", CAMERA)
+    return mode in ("sesman", CAMERA, FIREWALL)
 
 
 def why_admin(mode: str, port: int, headless_user: str | None) -> list[str]:
@@ -355,7 +357,8 @@ def _has_systemd() -> bool:
 
 def install(mode: str, port: int | None, server: Server, headless_user: str | None = None,
             for_user: str | None = None, listen: lis.Listen | None = None,
-            udp: bool | None = None, video: dict | None = None, camera: bool | None = None) -> rec.Record:
+            udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
+            firewall: bool | None = None) -> rec.Record:
     """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user).
     listen: what install was asked for; None keeps an update's listener (a first install:
     127.0.0.1:3388); port is the platforms' shared signature, listen says it here.
@@ -487,6 +490,10 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
     if record.camera != camera_on:
         record.camera = camera_on
         record.save()
+    # --open-firewall (opt-in), or the rule an earlier install opened, for the listener it has now
+    if mode == "sesman" and (firewall or any(i["kind"] == fw.KIND for i in record.items)):
+        fw.open_port(record, listen, udp)
+    # a user-unit install's --open-firewall is its own step with root rights (firewall_step), after this
     say(f"== starting {unit}")
     run([*_systemd(scope), "daemon-reload"])
     # several installs in a row restart it often: systemd's start limit (5 in 10 s) would refuse
@@ -609,6 +616,38 @@ def _add_socket_group(record: rec.Record, user: str | None) -> None:
             "in this terminal; a new SSH login has it already.")
 
 
+def allow(record: rec.Record, user: str) -> None:
+    """`allow <user>` (C10), as root: the user may open the session manager's socket (its group),
+    recorded so uninstall takes them out before the group goes. The login still asks for the
+    account's password."""
+    try:
+        pwd.getpwnam(user)
+    except KeyError as e:
+        raise Stop(f"there's no user {user!r} on this computer") from e
+    group = lis.SOCKET_GROUP
+    if user in _group_members(group):
+        say(f"{user} is allowed already (in the group {group}).")
+        return
+    run(["usermod", "-aG", group, user])
+    if not any(i["kind"] == "member" and i.get("user") == user and i.get("group") == group for i in record.items):
+        record.add("member", group=group, user=user)
+    say(f"== {user} may connect now (the group {group}): {user} must log out and in again first, since a "
+        "group counts from the next login.")
+
+
+def deny(record: rec.Record, user: str) -> None:
+    """`deny <user>` (C10), as root: out of the socket's group, and out of the record."""
+    group = lis.SOCKET_GROUP
+    if user not in _group_members(group):
+        say(f"{user} isn't allowed now (not in the group {group}): nothing to do.")
+        return
+    run(["gpasswd", "-d", user, group], check=False)
+    record.items = [i for i in record.items
+                    if not (i["kind"] == "member" and i.get("user") == user and i.get("group") == group)]
+    record.save()
+    say(f"== {user} may no longer connect (out of the group {group}); a session open now goes on until it ends.")
+
+
 def _remove_socket(path: str) -> None:
     """A socket the server left behind (never anything else at that path)."""
     if not path:
@@ -670,6 +709,8 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
         scope = "user" if record.mode == "user-unit" else "system"
         run([*_systemd(scope), "daemon-reload"], check=False)
         run([*_systemd(scope), "reset-failed"], check=False, quiet=True)
+    elif kind == fw.KIND:
+        fw.undo(item)
     elif kind == "camera-file":
         cam.undo_file(Path(item["path"]))
     elif kind == "dropin-moved":
@@ -915,6 +956,21 @@ def camera_step(enable: bool, for_user: str | None) -> None:
         if record.items:
             record.save()
         else:
+            rec.remove(record)
+
+
+def firewall_step(listen: lis.Listen, udp: bool) -> None:
+    """A user-unit install's --open-firewall (the user's explicit ask, so the tool does it: the
+    release manager, 2026-12-01): only the firewall part runs with root rights, after the
+    install, with a record of its own that uninstall takes back."""
+    folder = record_dir(FIREWALL)
+    record = rec.load(folder) or rec.new(folder, mode=FIREWALL, port=listen.port, server_version="",
+                                         kit_release="")
+    record.save()
+    try:
+        fw.open_port(record, listen, udp)
+    finally:
+        if not record.items:
             rec.remove(record)
 
 
