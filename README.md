@@ -455,10 +455,10 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
   jour suivantes devraient conserver les autorisations. La première mise à jour depuis une ancienne version non signée
   les redemande une fois : retirez l’ancienne entrée FreeRDP Shadow (−), puis autorisez la nouvelle.
 - **Mises à jour :** relancer install met à jour sur place et garde vos choix. Avec le gestionnaire de sessions, le
-  serveur d’un utilisateur sans client connecté est arrêté et démarre avec les nouveaux réglages à la connexion suivante
-  ; un serveur avec un client garde les anciens jusqu’à ce que ce client se reconnecte (install dit lesquels). Si un
-  ancien fichier de réglages à vous empêche les nouvelles options d’agir, install demande avant de le mettre de côté, et
-  uninstall le remet en place.
+  serveur d’un utilisateur sans client connecté est arrêté et démarre avec les nouveaux réglages à la connexion
+  suivante ; un serveur avec un client garde les anciens jusqu’à ce que ce client se reconnecte (install dit lesquels).
+  Si un ancien fichier de réglages à vous empêche les nouvelles options d’agir, install demande avant de le mettre de
+  côté, et uninstall le remet en place.
 - **Caméra :** les clients peuvent partager leur caméra dans ce bureau : Windows 11 et Windows Server 2025, et Linux
   avec v4l2loopback. Sous Linux, `uvx rdp-kit-server install --enable-camera` la prépare (désactivé par défaut) : il
   charge v4l2loopback sous le nom « FreeRDP Camera », maintenant et à chaque démarrage, et vous ajoute au groupe `video`
