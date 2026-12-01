@@ -68,6 +68,24 @@ check "install refuses a /opt/freerdp-host it did not put there, and changes not
     "exit $code"
 rmdir /opt/freerdp-host
 
+# the kit's own server installed by hand (as its README.txt says: /opt, the unit, enabled): install
+# replaces it, renamed aside and kept (C1); taken out by hand afterwards, so the snapshot holds
+BUNDLE=$(ls -d /home/tester/venv/lib/python3*/site-packages/rdp_kit_server/server)
+cp -a "$BUNDLE" /opt/freerdp-host && chown -R root:root /opt/freerdp-host
+cp /opt/freerdp-host/freerdp-shadow-sesman.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now freerdp-shadow-sesman.service > /dev/null 2>&1
+for _ in $(seq 15); do [ -n "$(listeners)" ] && break; sleep 1; done
+as "$TOOL install --mode sesman" > "$OUT/install-takeover.log" 2>&1
+code=$?
+check "takeover: the kit's hand install is replaced, kept renamed aside (C1)" \
+    '[ $code = 0 ] && grep -q "replaced the kit.s own install by hand" "$OUT/install-takeover.log" &&
+     ls -d /opt/freerdp-host.replaced-* > /dev/null 2>&1 && ls /etc/systemd/system/freerdp-shadow-sesman.service.replaced-* > /dev/null 2>&1 &&
+     [ "$(systemctl is-active freerdp-shadow-sesman)" = active ]' "exit $code"
+as "$TOOL uninstall" > "$OUT/uninstall-takeover.log" 2>&1
+rm -rf /opt/freerdp-host.replaced-* /etc/systemd/system/freerdp-shadow-sesman.service.replaced-*
+systemctl daemon-reload
+check "takeover: uninstall then leaves nothing of either" '[ ! -e /opt/freerdp-host ] && [ ! -e /var/lib/rdp-kit-server ]'
+
 # install: sudo once, the session manager, a headless GNOME for tester
 as "$TOOL install --mode headless" > "$OUT/install.log" 2>&1
 code=$?
@@ -110,19 +128,36 @@ for _ in $(seq 150); do shadow | grep -q "is activated" && break; sleep 1; done
 as "WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=$RUN/bus nohup foot sh -c 'while :; do date +%T.%N; sleep 0.2; done' > /tmp/foot.log 2>&1 &"
 sleep 25
 frames=$(grep -c "Got GFX RDPGFX_CODECID_HEVC" "$OUT/session.wlog" 2> /dev/null || true)
+# the idle test of install's update (C8) counts the accepted ends on the user's shadow socket:
+# one per client while it is connected, and none once it has gone (the session manager keeps no
+# lasting connection of its own); the captures are kept for the unit test
+SHADOW_SOCK=$RUN/freerdp-sesman-shadow.sock
+connected_ends() { awk -v p="$SHADOW_SOCK" '$8 == p && $6 == "03"' /proc/net/unix | wc -l; }
+{ head -1 /proc/net/unix; grep -F "$SHADOW_SOCK" /proc/net/unix; } > "$OUT/proc-net-unix-busy.txt"
+during=$(connected_ends)
 journalctl -u freerdp-shadow-sesman -o cat --no-pager > "$OUT/sesman.log" 2>&1
 shadow > "$OUT/shadow.log"
 check "session: tester logs in (PAM) to a headless GNOME of its own" 'grep -q "is activated" "$OUT/shadow.log"'
 check "session: the client holds and gets at least 20 HEVC frames (offered by default; the client asks for it first)" 'kill -0 $CPID && [ "${frames:-0}" -ge 20 ]' \
     "$frames frames"
 kill $CPID 2> /dev/null
-sleep 2
+sleep 5
+{ head -1 /proc/net/unix; grep -F "$SHADOW_SOCK" /proc/net/unix; } > "$OUT/proc-net-unix-idle.txt"
+after=$(connected_ends)
+shadow_up=$(systemctl --user -M tester@ is-active freerdp-sesman-shadow 2> /dev/null)
+check "idle test: a client shows as a connected end on the shadow socket, none once it left (sesman holds none)" \
+    '[ "$during" -ge 1 ] && [ "$after" = 0 ] && [ "$shadow_up" = active ]' \
+    "during $during, after $after, the shadow server $shadow_up"
 
 # install again: the update path, the same record
 as "$TOOL install --mode headless" > "$OUT/install-again.log" 2>&1
 code=$?
 check "install again (an update): exit 0, still listening, one record" \
     '[ $code = 0 ] && [ "$(listeners)" = "0100007F:0D3C" ] && grep -q updating "$OUT/install-again.log"' "exit $code"
+check "install again: the idle shadow server is stopped, to start with the new settings (C8)" \
+    'grep -q "tester.s shadow server had no client: stopped" "$OUT/install-again.log" &&
+     [ "$(systemctl --user -M tester@ is-active freerdp-sesman-shadow 2> /dev/null)" != active ]' \
+    "$(grep "shadow server" "$OUT/install-again.log")"
 
 # the switches (the product owner's v2): the codecs in the unit, kept by an update; --udp is gone
 UNIT=/etc/systemd/system/freerdp-shadow-sesman.service

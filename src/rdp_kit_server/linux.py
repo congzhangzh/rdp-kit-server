@@ -18,6 +18,7 @@ import pwd
 import re
 import shutil
 import stat
+import time
 from pathlib import Path
 
 from rdp_kit_server import camera as cam
@@ -187,6 +188,99 @@ def retire_command(path: Path, unit: str, system: bool) -> str:
             f"{ctl} restart {unit.removesuffix('.service')}")
 
 
+DISABLED = ".disabled-by-rdp-kit-server"
+
+
+def asks() -> bool:
+    """A person answers: install's input is a terminal (sudo keeps it; a script, CI or a pipe
+    don't have one)."""
+    try:
+        import sys
+        return sys.stdin.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
+def _pinning_dropin(record: rec.Record, path: Path, unit: str, system: bool) -> None:
+    """A drop-in that sets ExecStart=: in a terminal, install asks to move it aside (the release
+    manager, 2026-12-01), records the move, and uninstall puts it back; otherwise, or on "n",
+    the hint, and the file stays as it is. Never moved without asking."""
+    if asks():
+        aside = path.with_name(path.name + DISABLED)
+        if aside.exists():  # an earlier move, then a new pin: nothing is overwritten
+            aside = path.with_name(f"{path.name}{DISABLED}-{time.strftime('%Y%m%d-%H%M%S')}")
+        say(f"A drop-in {path} pins the server's arguments, so the switches would do nothing.")
+        try:
+            answer = input(f"Move it aside to {aside}? [Y/n] ").strip().lower()
+        except EOFError:
+            answer = "n"
+        if answer in ("", "y", "yes"):
+            path.rename(aside)
+            record.add("dropin-moved", path=str(path), aside=str(aside))
+            say(f"== moved aside {path} (uninstall puts it back)")
+            return
+    say(f"!! {pinning_text(path)}. To retire it: {retire_command(path, unit, system)}")
+
+
+KIT_MANIFEST = "FreeRDP's shadow server"
+
+
+def hand_install(opt: Path, unit_file: Path, mode: str) -> list[Path] | None:
+    """An install by hand from the kit where rdp-kit-server has no record: the paths to replace,
+    or None when there is none. Replaced only when it is recognisably the kit's (its MANIFEST, or
+    the kit's unit naming the kit's server) and no client is connected to it; anything else is
+    refused with the commands to remove it, as before (the release manager, 2026-12-01)."""
+    there = [p for p in (opt, unit_file) if p.exists() or p.is_symlink()]
+    if not there:
+        return None
+    try:
+        manifest = (opt / "MANIFEST").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        manifest = ""
+    try:
+        text = unit_file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    kits = manifest.startswith(KIT_MANIFEST) or (not opt.exists() and "freerdp-shadow" in text
+                                                  and str(opt) in text)
+    if not kits:
+        raise Stop(f"{there[0]} is there, but rdp-kit-server did not install it, and it isn't the kit's own "
+                   f"server. Remove that one first: {SITE_REMOVE[mode]}")
+    where = connected_to(text)
+    if where:
+        raise Stop(f"the kit's own server, installed here by hand, has a client connected on {where}: "
+                   "disconnect, then run install again (it replaces that server then)")
+    return there
+
+
+def connected_to(unit_text: str) -> str | None:
+    """Where a server of this unit has a client now (its socket or its TCP port), or None."""
+    line = next((x for x in unit_text.split("\n") if x.startswith("ExecStart=")), "")
+    sock = re.search(r"[ \t]--socket[ \t]+(\S+)", line)
+    if sock:
+        return sock[1] if unix_connected(sock[1]) else None
+    port = re.search(r"(?:--port[ \t]+|/port:)(\d+)", line)
+    number = port[1] if port else "3388"
+    out = run(["ss", "-Htn", "state", "established", f"( sport = :{number} )"], check=False, quiet=True)
+    return f"port {number}" if out.returncode == 0 and out.stdout.strip() else None
+
+
+def take_over(there: list[Path], unit: str, scope: str) -> None:
+    """Stop the kit's hand install and rename what it put here aside (never deleted): systemd
+    reads neither name. Not recorded: uninstall doesn't bring a hand install back."""
+    run([*_systemd(scope), "disable", "--now", unit], check=False, quiet=True)
+    if unit == SESMAN:
+        _stop_sesman_children(False)  # its users' shadow servers ran the program that moves now
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    moved = []
+    for path in there:
+        aside = path.with_name(f"{path.name}.replaced-{stamp}")
+        path.rename(aside)
+        moved.append(f"{path} -> {aside.name}")
+    run([*_systemd(scope), "daemon-reload"], check=False, quiet=True)
+    say(f"== replaced the kit's own install by hand (kept, renamed: {'; '.join(moved)})")
+
+
 def offers_udp(text: str) -> bool:
     """The unit's ExecStart= offers UDP (the unit on disk is what the server runs with): the
     session manager's --udp (before its "--"), or the user unit's last /multitransport,
@@ -275,11 +369,7 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
         raise Stop(f"rdp-kit-server installed it as {old.mode}: run rdp-kit-server uninstall first")
     opt, units, unit, scope = ((OPT, SYSTEM_UNITS, SESMAN, "system") if mode == "sesman"
                                else (user_opt(), user_units(), USER_UNIT, "user"))
-    if not old:
-        for there in (opt, units / unit):
-            if there.exists():
-                raise Stop(f"{there} is there, but rdp-kit-server did not install it (an install by "
-                           f"hand from the site?). Remove that one first: {SITE_REMOVE[mode]}")
+    hand = None if old else hand_install(opt, units / unit, mode)  # checked again just before it's replaced
     listen = listen or (lis.of(old) if old else lis.Listen())
     if listen.socket and mode != "sesman":
         raise Stop("--socket is for the session manager (--mode sesman)")
@@ -302,6 +392,8 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
         raise Stop(UDP_MISSING_SESMAN)
     if udp and not shadow_has_udp(server.path):
         raise Stop(UDP_MISSING)
+    if hand:  # the kit's own install by hand: replaced now, after every other check
+        take_over(hand, unit, scope)
     if not old:
         why = busy(listen)
         if why:
@@ -382,7 +474,7 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
         _add_socket_group(record, for_user)
 
     for path in pinning_dropins(units, unit):
-        say(f"!! {pinning_text(path)}. To retire it: {retire_command(path, unit, scope == 'system')}")
+        _pinning_dropin(record, path, unit, scope == "system")
     # before the server starts: it opens "FreeRDP Camera" at its start
     if camera_on:
         cam.enable(record, for_user, drive.distro())
@@ -399,6 +491,8 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
     if mode == "sesman" and not _wait_listen(listen, 15):
         raise Stop(f"{unit} started but does not listen on {listen.text()}: "
                    f"sudo journalctl -u {unit.removesuffix('.service')}")
+    if mode == "sesman" and old:
+        stop_idle_shadows()
     return record
 
 
@@ -574,6 +668,11 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
         run([*_systemd(scope), "reset-failed"], check=False, quiet=True)
     elif kind == "camera-file":
         cam.undo_file(Path(item["path"]))
+    elif kind == "dropin-moved":
+        path, aside = Path(item["path"]), Path(item["aside"])
+        if aside.exists() and not path.exists():
+            aside.rename(path)
+            say(f"== put back {path}")
     elif kind == "dir":
         if remove_tree(Path(item["path"])):
             say(f"== removed {item['path']}")
@@ -600,6 +699,55 @@ def _group_members(name: str) -> list[str]:
         return list(grp.getgrnam(name).gr_mem)
     except KeyError:
         return []
+
+
+SHADOW_SOCKET = "freerdp-sesman-shadow.sock"  # in /run/user/<uid>: each user's shadow server, where sesman relays
+PROC_NET_UNIX = Path("/proc/net/unix")
+RUN_USER = Path("/run/user")
+CONNECTED = "03"  # SS_CONNECTED in /proc/net/unix's St column (a listener is 01)
+
+
+def unix_connected(path: str, table: str | None = None) -> int:
+    """How many connections the socket at `path` has accepted and still holds: the entries of
+    /proc/net/unix under that path in state 03 (the accepted ends; the listener itself is 01)."""
+    if table is None:
+        try:
+            table = PROC_NET_UNIX.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return 0
+    count = 0
+    for line in table.splitlines()[1:]:
+        fields = line.split(None, 7)
+        if len(fields) == 8 and fields[7] == path and fields[5] == CONNECTED:
+            count += 1
+    return count
+
+
+def stop_idle_shadows(table: str | None = None) -> None:
+    """After an update of the session manager: each user's shadow server with no client is
+    stopped, so the session manager starts it at the next connection with the new arguments
+    (it starts them with the arguments it has at that moment). One with a client keeps running,
+    and is named. The users' GNOME sessions aren't touched."""
+    for uid_dir in sorted(RUN_USER.glob("[0-9]*")):
+        sock = uid_dir / SHADOW_SOCKET
+        try:
+            if not sock.exists():
+                continue
+        except OSError:  # another user's folder this process may not look into
+            continue
+        try:
+            name = pwd.getpwuid(int(uid_dir.name)).pw_name
+        except (KeyError, ValueError):
+            continue
+        if unix_connected(str(sock), table):
+            say(f"== {name}'s shadow server has a client: it keeps its old settings until that client "
+                "disconnects and connects again")
+            continue
+        out = run(["systemctl", "--user", f"--machine={name}@.host", "stop", "freerdp-sesman-shadow.service"],
+                  check=False, quiet=True)
+        if out.returncode == 0:
+            say(f"== {name}'s shadow server had no client: stopped, it starts with the new settings at the "
+                "next connection")
 
 
 def _stop_sesman_children(end_sessions: bool) -> None:

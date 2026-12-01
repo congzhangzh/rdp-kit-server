@@ -11,6 +11,7 @@ uninstall-daemon.sh removes both; here the precheck and doctor know both.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from rdp_kit_server import codecs
@@ -43,6 +44,45 @@ GRANTS = ("System Settings > Privacy & Security > Screen & System Audio Recordin
           f"{APP}/Contents/MacOS/freerdp-shadow-agent), then: "
           f"launchctl kickstart -k gui/$(id -u)/{AGENT} "
           "(if an old FreeRDP Shadow entry is listed, remove it with − first)")
+
+
+def established_on(port: int, netstat: str | None = None) -> bool:
+    """A TCP connection is established on this local port (macOS netstat writes 127.0.0.1.3388)."""
+    if netstat is None:
+        netstat = run(["netstat", "-an", "-p", "tcp"], check=False, quiet=True).stdout
+    for line in netstat.splitlines():
+        fields = line.split()
+        if len(fields) >= 6 and fields[0].startswith("tcp") and fields[-1] == "ESTABLISHED" and \
+                fields[3].rsplit(".", 1)[-1] == str(port):
+            return True
+    return False
+
+
+def _bundle_id(app: Path) -> str:
+    out = run(["/usr/libexec/PlistBuddy", "-c", "Print :CFBundleIdentifier", str(app / "Contents" / "Info.plist")],
+              check=False, quiet=True)
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def _plist_port(plist: Path) -> int:
+    out = run(["/usr/libexec/PlistBuddy", "-c", "Print :ProgramArguments", str(plist)], check=False, quiet=True)
+    found = [int(m) for m in re.findall(r"/port:(\d+)", out.stdout)]
+    return found[-1] if found else 3388
+
+
+def take_over(found: list[Path]) -> None:
+    """The kit's own daemon mode, installed by hand (the kit's ids, or its app): the kit's
+    install-daemon.sh, which runs next, stops it and puts this release's in its place, so here
+    only the checks: it is the kit's, and no client is connected (the release manager,
+    2026-12-01: never a live session). Anything else is refused with the exact commands."""
+    if APP in found and _bundle_id(APP) not in (ID, LEGACY):
+        raise Stop(foreign_install(APP))
+    plist = next((p for p in (DAEMON_PLIST, LEGACY_DAEMON_PLIST) if p in found), None)
+    port = _plist_port(plist) if plist else 3388
+    if established_on(port):
+        raise Stop(f"the kit's own FreeRDP Shadow, installed here by hand, has a client connected on port {port}: "
+                   "disconnect, then run install again (it replaces that server then)")
+    say(f"== replacing the kit's own FreeRDP Shadow, installed here by hand ({', '.join(map(str, found))})")
 
 
 def foreign_install(there: Path) -> str:
@@ -89,10 +129,11 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
     port = listen.port
     udp = (old.udp if old else False) if udp is None else udp
     if not old:
-        for there in (APP, DAEMON_PLIST, AGENT_PLIST, LEGACY_DAEMON_PLIST, LEGACY_AGENT_PLIST):
-            if there.exists():
-                raise Stop(foreign_install(there))
-        if listens(port, host=listen.probe_host()):
+        found = [p for p in (APP, DAEMON_PLIST, AGENT_PLIST, LEGACY_DAEMON_PLIST, LEGACY_AGENT_PLIST)
+                 if p.exists()]
+        if found:
+            take_over(found)  # its daemon still listens: the kit's install-daemon.sh stops it
+        elif listens(port, host=listen.probe_host()):
             raise Stop(f"something already listens on {listen.text()}. Stop it, or choose another "
                        "port: rdp-kit-server install --port <port> (never 3389)")
         record = rec.new(folder, mode=mode, port=port, server_version=server.version,

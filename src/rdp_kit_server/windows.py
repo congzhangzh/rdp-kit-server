@@ -7,6 +7,7 @@ SYSTEM, so its programs must not stay where a user can change them (uv's cache).
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 from rdp_kit_server import codecs
@@ -19,22 +20,73 @@ from rdp_kit_server.util import Stop, copy_server, listens, remove_tree, run, sa
 SERVICE = "FreeRDPShadow"
 
 
-def service_binary(qc: str | None = None) -> str | None:
-    """The program of the FreeRDPShadow service, from `sc.exe qc` (BINARY_PATH_NAME, quoted or
-    not, its arguments after it); None when it can't be read."""
+def service_command(qc: str | None = None) -> str:
+    """The FreeRDPShadow service's command line, from `sc.exe qc` (BINARY_PATH_NAME); "" when it
+    can't be read."""
     if qc is None:
         out = run(["sc.exe", "qc", SERVICE], check=False, quiet=True)
         qc = out.stdout if out.returncode == 0 else ""
     for line in qc.splitlines():
         key, _, value = line.partition(":")
-        if key.strip() != "BINARY_PATH_NAME":
-            continue
-        value = value.strip()
+        if key.strip() == "BINARY_PATH_NAME":
+            return value.strip()
+    return ""
+
+
+def service_binary(qc: str | None = None) -> str | None:
+    """The program of the FreeRDPShadow service (quoted or not, its arguments after it); None when
+    it can't be read."""
+    value = service_command(qc)
+    if value:
         if value.startswith('"'):
             return value[1:].split('"', 1)[0] or None
         lower = value.lower()
-        return value[:lower.index(".exe") + 4] if ".exe" in lower else (value.split()[0] if value else None)
+        return value[:lower.index(".exe") + 4] if ".exe" in lower else value.split()[0]
     return None
+
+
+KIT_SERVICE_EXE = "freerdp-shadow-service.exe"
+
+
+def established_on(port: int, netstat: str | None = None) -> bool:
+    """A TCP connection is established on this local port (netstat -an -p TCP)."""
+    if netstat is None:
+        netstat = run(["netstat", "-an", "-p", "TCP"], check=False, quiet=True).stdout
+    for line in netstat.splitlines():
+        fields = line.split()
+        if len(fields) >= 4 and fields[0] == "TCP" and fields[-1] == "ESTABLISHED" and \
+                fields[1].rsplit(":", 1)[-1] == str(port):
+            return True
+    return False
+
+
+def take_over_service(qc: str | None = None) -> None:
+    """The kit's own FreeRDPShadow, installed by hand (its program is the kit's
+    freerdp-shadow-service.exe): removed with its own uninstall, unless a client is connected
+    (the release manager, 2026-12-01: never a live session). Anything else is refused with the
+    exact command. Its folder (in Downloads, say) is left: it isn't ours."""
+    command = service_command(qc)
+    exe = service_binary(qc)
+    if not exe or re.split(r"[\\/]", exe)[-1].lower() != KIT_SERVICE_EXE:
+        raise Stop(foreign_service(exe))
+    port = re.search(r"/port:(\d+)", command)
+    number = int(port[1]) if port else 3388
+    if established_on(number):
+        raise Stop(f"the kit's own {SERVICE}, installed here by hand ({exe}), has a client connected on port "
+                   f"{number}: disconnect, then run install again (it replaces that server then)")
+    if Path(exe).exists():
+        run([exe, "uninstall"], check=False)
+    if service_exists():
+        run(["sc.exe", "stop", SERVICE], check=False, quiet=True)
+        run(["sc.exe", "delete", SERVICE], check=False, quiet=True)
+    if service_exists():
+        raise Stop(f"the kit's own {SERVICE} ({exe}) could not be removed: {foreign_service(exe)}")
+    import time
+    for _ in range(20):  # its server lets the port go once it has exited
+        if not listens(number):
+            break
+        time.sleep(0.5)
+    say(f"== replaced the kit's own {SERVICE}, installed here by hand ({exe}; its folder is left as it is)")
 
 
 def foreign_service(exe: str | None) -> str:
@@ -138,7 +190,7 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
     target = server_dir()
     if not old:
         if service_exists():
-            raise Stop(foreign_service(service_binary()))
+            take_over_service()
         if target.exists():
             raise Stop(f"{target} is there, but rdp-kit-server did not put it there: remove it first")
         if listens(port, host=listen.probe_host()):

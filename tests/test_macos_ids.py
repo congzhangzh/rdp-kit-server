@@ -65,12 +65,31 @@ def test_doctor_nothing_running(monkeypatch, tmp_path):
     assert "is not loaded" in checks["running"].text
 
 
-def test_install_refuses_a_hand_install_of_the_old_id(monkeypatch, tmp_path):
+def test_install_takes_over_a_hand_install_of_the_kits_ids_unless_a_client_is_on(monkeypatch, tmp_path, capsys):
+    """The kit's own daemon mode, installed by hand (here the old id's agent): the kit's
+    install-daemon.sh replaces it; install only checks no client is connected (the release
+    manager, 2026-12-01). An app that isn't the kit's is refused with the commands."""
     old = tmp_path / "org.freerdp.shadow.agent.plist"
     old.write_text("<plist/>", encoding="utf-8")
     for name in ("APP", "DAEMON_PLIST", "AGENT_PLIST", "LEGACY_DAEMON_PLIST"):
         monkeypatch.setattr(macos, name, tmp_path / f"absent-{name}")
     monkeypatch.setattr(macos, "LEGACY_AGENT_PLIST", old)
-    monkeypatch.setattr(macos, "record_dir", lambda mode: tmp_path / "rec")
-    with pytest.raises(Stop, match="org.freerdp.shadow.agent.plist is there"):
-        macos.install("daemon", 3388, server=None)  # type: ignore[arg-type]
+    netstat = ["tcp4  0  0  127.0.0.1.3388  127.0.0.1.50123  ESTABLISHED\n"]
+    monkeypatch.setattr(macos, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, netstat[0], ""))
+    with pytest.raises(Stop, match="has a client connected on port 3388: disconnect, then run install again"):
+        macos.take_over([old])
+    netstat[0] = "tcp4  0  0  127.0.0.1.3388  *.*  LISTEN\n"
+    macos.take_over([old])
+    assert "== replacing the kit's own FreeRDP Shadow, installed here by hand" in capsys.readouterr().out
+    app = tmp_path / "Other.app"
+    app.mkdir()
+    monkeypatch.setattr(macos, "APP", app)
+    monkeypatch.setattr(macos, "_bundle_id", lambda path: "com.example.other")
+    with pytest.raises(Stop, match="did not install it"):
+        macos.take_over([app])
+
+
+def test_macos_netstat_parse():
+    assert macos.established_on(3388, "tcp4  0  0  127.0.0.1.3388  127.0.0.1.50123  ESTABLISHED\n")
+    assert not macos.established_on(3388, "tcp4  0  0  127.0.0.1.3388  *.*  LISTEN\n")
+    assert not macos.established_on(3388, "tcp4  0  0  127.0.0.1.50123  127.0.0.1.3388  ESTABLISHED\n")

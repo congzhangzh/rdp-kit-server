@@ -165,6 +165,23 @@ Check "foreign service: refused once, with the exact command, nothing installed"
 sc.exe delete FreeRDPShadow | Out-File -Append "$Out\foreign.log"
 Start-Sleep -Seconds 2
 
+# the kit's own FreeRDPShadow installed by hand (as the kit's README does it, from the wheel's own copy):
+# install replaces it with its own uninstall (C1); its folder is left; then uninstall leaves nothing
+New-Item -ItemType Directory -Force "$Out\hand-logs" | Out-Null
+& $bundled.FullName install --log "$Out\hand-logs" -- /bind-address:127.0.0.1 /port:3388 /gfx-av1 2>&1 | Out-File "$Out\hand-install.log"
+Start-Sleep -Seconds 5
+& $tool install 2>&1 | Tee-Object "$Out\install-takeover.log"
+$code = $LASTEXITCODE
+$cli = Get-CimInstance Win32_Process -Filter "Name='freerdp-shadow-cli.exe'" | Select-Object -First 1
+Check "takeover: the kit's hand-installed FreeRDPShadow is replaced by ours (C1)" `
+    ($code -eq 0 -and (Select-String -Quiet -Path "$Out\install-takeover.log" -SimpleMatch -Pattern "replaced the kit's own FreeRDPShadow") -and
+     $cli -and $cli.ExecutablePath -like "$env:ProgramFiles\rdp-kit-server\*") "exit $code; $($cli.ExecutablePath)"
+& $tool uninstall 2>&1 | Out-File "$Out\uninstall-takeover.log"
+Start-Sleep -Seconds 3
+# the hand install's own leftover: its server made a certificate in SYSTEM's profile before ours came,
+# so ours didn't record it (not its to remove); its administrator removes it by hand
+Remove-Item -Recurse -Force "$env:WINDIR\System32\config\systemprofile\AppData\Roaming\FreeRDP" -ErrorAction SilentlyContinue
+
 $after = Snapshot
 $after | Out-File "$Out\after.txt"
 $left = Compare-Object $before $after | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
