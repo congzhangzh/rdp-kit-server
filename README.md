@@ -461,11 +461,11 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
   côté, et uninstall le remet en place.
 - **Caméra :** les clients peuvent partager leur caméra dans ce bureau : Windows 11 et Windows Server 2025, et Linux
   avec v4l2loopback. Sous Linux, `uvx rdp-kit-server install --enable-camera` la prépare (désactivé par défaut) : il
-  charge v4l2loopback sous le nom « FreeRDP Camera », maintenant et à chaque démarrage, et vous ajoute au groupe `video`
-  ; déconnectez-vous ensuite complètement une fois (ou redémarrez). `--disable-camera` l’annule, et uninstall le retire.
-  Il faut l’installation du gestionnaire de sessions, car cela modifie le système ; avec `--mode user-unit`, `doctor`
-  affiche les commandes à faire à la main. Sous macOS : pas encore (il faut deux profils Apple et un test sur un vrai
-  Mac).
+  charge v4l2loopback sous le nom « FreeRDP Camera », maintenant et à chaque démarrage, et vous ajoute au groupe
+  `video` ; déconnectez-vous ensuite complètement une fois (ou redémarrez). `--disable-camera` l’annule, et uninstall
+  le retire. Il faut l’installation du gestionnaire de sessions, car cela modifie le système ; avec `--mode user-unit`,
+  `doctor` affiche les commandes à faire à la main. Sous macOS : pas encore (il faut deux profils Apple et un test sur
+  un vrai Mac).
 - **Lecteurs partagés (Linux, aperçu) :** un dossier ou un lecteur partagé par le client apparaît dans
   `~/RemoteDrives/<nom>` pendant la connexion, et disparaît à son départ. C’est votre propre montage : personne d’autre
   sur l’ordinateur ne le voit. Pour en partager un : l’onglet Périphériques → Dossiers partagés de RDP Kit Client,
