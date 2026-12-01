@@ -3,6 +3,21 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261130.15
+
+- **install replaces the kit's own hand install by itself:** a FreeRDP Shadow set up by hand from the kit's zip is
+  replaced, unless a client is connected to it (then install stops and says so). On Linux the old files are kept under a
+  `.replaced-…` name; on Windows the folder you unzipped is left as it is. Anything not from the kit still gets the
+  exact commands to remove it.
+- **Updates take effect sooner (session manager):** a user's server with no client connected is stopped and starts with
+  the new settings at the next connection; install names the ones that keep their old settings until their client
+  connects again.
+- **A drop-in that pins the server's arguments:** in a terminal, install asks before moving it aside
+  (`.disabled-by-rdp-kit-server`), and uninstall puts it back. Without a terminal, or if you say no, it prints the
+  command as before.
+- README, four languages: the tip for an earlier FreeRDP Shadow says install does it now, and a new
+  "Updates" note in Notes.
+
 ## 20261130.14
 
 - **Video codecs, one switch each:** `--enable-` / `--disable-` `hevc`, `av1`, `av2` and `h264`, each on by default, so

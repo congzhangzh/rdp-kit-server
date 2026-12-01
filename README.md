@@ -94,11 +94,10 @@ It removes exactly what install added (it kept a record), nothing else.
   uninstall says so; add `--end-sessions` to end them too.
 - **macOS:** a line stays in launchd's own list, saying the FreeRDP Shadow service was allowed (two, if you updated
   from an older, unsigned version); it starts nothing (macOS has no command to remove it).
-- **When install says an earlier FreeRDP Shadow is already there:** a FreeRDP Shadow set up by hand (from the kit's zip)
-  is still installed, and rdp-kit-server won't remove what it didn't install. The message gives the exact commands to
-  remove it (on Windows, in an administrator PowerShell): paste them, then run install again. Linux: `systemctl --user
-  disable --now freerdp-shadow.service`, or for the session manager `sudo systemctl disable --now
-  freerdp-shadow-sesman.service`, then remove its unit file.
+- **An earlier FreeRDP Shadow on this computer:** install replaces the kit's own server, installed by hand from its zip,
+  by itself (on Linux the old files are kept, renamed). If a client is still connected to it, install stops and asks you
+  to disconnect first. For anything it doesn't recognise as the kit's, install changes nothing and prints the exact
+  commands to remove it (on Windows, in an administrator PowerShell); run them, then run install again.
 
 ## Notes
 
@@ -108,6 +107,10 @@ It removes exactly what install added (it kept a record), nothing else.
   Accessibility; `doctor` says when it is still missing. Signed with a Developer ID: later updates should keep the
   permissions. The first update from an older, unsigned version asks once more: remove the old FreeRDP Shadow entry
   (−), then allow the new one.
+- **Updates:** running install again updates in place and keeps your choices. With the session manager, a user's server
+  with no client connected is stopped and starts with the new settings at the next connection; one with a client keeps
+  its old settings until that client connects again (install says which). If an older setting file of yours would stop
+  the new options from working, install asks before moving it aside, and uninstall puts it back.
 - **Camera:** clients can share their camera into this desktop: Windows 11 and Windows Server 2025, and Linux with
   v4l2loopback. On Linux, `uvx rdp-kit-server install --enable-camera` sets it up (off by default): it loads
   v4l2loopback as "FreeRDP Camera", now and at every start, and adds you to the group `video`; then sign out completely
@@ -223,12 +226,13 @@ uvx rdp-kit-server uninstall
 
 - **Linux，会话管理器：** 它启动的无头 GNOME 会话会继续运行（里面可能有别人的工作），卸载时会提示；加上 `--end-sessions` 可一并结束。
 - **macOS：** launchd 自己的列表里会留下一行，记录 FreeRDP Shadow 服务曾被允许（如果你是从较早的未签名版本更新的，会有两行）；它不会启动任何东西（macOS 没有删除它的命令）。
-- **install 提示已经有一个早先的 FreeRDP Shadow 时：** 还装着一个手动安装的 FreeRDP Shadow（来自 kit 的压缩包），rdp-kit-server 不会删除不是它装的东西。提示信息里有删除它的确切命令（Windows 上在管理员 PowerShell 里运行）：粘贴运行，然后再运行一次 install。Linux：`systemctl --user disable --now freerdp-shadow.service`，会话管理器则用 `sudo systemctl disable --now freerdp-shadow-sesman.service`，然后删除它的 unit 文件。
+- **这台电脑上已有早先的 FreeRDP Shadow：** 如果是从 kit 压缩包手动安装的我们自己的服务器，install 会自己替换它（在 Linux 上，旧文件会改名保留）。如果还有客户端连着它，install 会停下，请你先断开连接。对于认不出是 kit 的东西，install 不做任何改动，并打印删除它的确切命令（Windows 上在管理员 PowerShell 里运行）；运行这些命令后，再运行一次 install。
 
 ## 说明
 
 - **Linux：** 安装时自动选择模式：GNOME 上用会话管理器（登录前也能连接）；其他桌面用你自己的桌面。用 `--mode sesman|user-unit|headless` 可自行指定。
 - **macOS：** 在"系统设置 > 隐私与安全性 > 录屏与系统录音"和"辅助功能"中允许 FreeRDP Shadow；尚未允许时 `doctor` 会提示。已使用 Developer ID 签名：之后的更新应当会保留权限。从较早的未签名版本第一次更新时会再询问一次：先删除旧的 FreeRDP Shadow 条目（−），再允许新的。
+- **更新：** 再次运行 install 会就地更新，并保留你的选择。使用会话管理器时，没有客户端连接的用户服务器会被停止，下次连接时以新设置启动；有客户端连接的会保留旧设置，直到那个客户端重新连接（install 会告诉你是哪些）。如果你以前的某个设置文件会让新选项不起作用，install 会先问你，再把它移到一边；uninstall 会把它放回去。
 - **摄像头：** 客户端可以把摄像头共享到这个桌面：Windows 11 和 Windows Server 2025，以及装有 v4l2loopback 的 Linux。在 Linux 上，`uvx rdp-kit-server install --enable-camera` 会把它设置好（默认关闭）：以“FreeRDP Camera”的名字加载 v4l2loopback，现在和以后每次开机都会加载，并把你加入 `video` 组；之后请完全注销一次（或重启）。`--disable-camera` 撤销它，uninstall 会把它删掉。它会改动系统，所以需要会话管理器的安装方式；用 `--mode user-unit` 时，`doctor` 会给出手动操作的命令。macOS：暂不支持（需要两个 Apple 描述文件，并在真实的 Mac 上测试）。
 - **共享驱动器（Linux，预览）：** 客户端共享的文件夹或驱动器在连接期间会出现在 `~/RemoteDrives/<名字>`，断开后就消失。它是你自己的挂载，这台电脑上的其他人看不到。要共享，可以用 RDP Kit Client 的“设备”页 → “共享文件夹”；或者 FreeRDP 的 `/drive:<名字>,<文件夹>`；或者 Windows 远程桌面的“本地资源 → 详细信息… → 驱动器”。它需要软件包 `fuse3`；缺少时 `doctor` 会告诉你。
 - **已锁定的桌面：** 如果你的 GNOME 桌面已锁定，用你账户的密码通过 RDP 登录会把它解锁，你只需要输入一次密码。这时这台电脑自己的屏幕也会显示解锁后的桌面：坐在它前面的任何人都能看到并使用它。断开连接后它会重新锁定。
@@ -317,12 +321,13 @@ uvx rdp-kit-server uninstall
 
 - **Linux、セッションマネージャー：** 起動したヘッドレス GNOME セッションは動き続けます（誰かの作業が残っているかもしれません）。アンインストール時にそう表示します。`--end-sessions` を付けると、それらも終了します。
 - **macOS：** launchd 自身の一覧に、FreeRDP Shadow サービスが許可されたという一行が残ります（署名のない以前の版から更新した場合は二行）。何も起動しません（macOS にはそれを消すコマンドがありません）。
-- **install が「以前の FreeRDP Shadow がすでにある」と言うとき：** 手でセットアップした FreeRDP Shadow（キットの zip から）がまだ入っていて、rdp-kit-server は自分で入れていないものは消しません。メッセージに削除用のコマンドがそのまま表示されます（Windows では管理者の PowerShell で）。それを貼り付けて実行し、もう一度 install を実行してください。Linux：`systemctl --user disable --now freerdp-shadow.service`、セッションマネージャーなら `sudo systemctl disable --now freerdp-shadow-sesman.service` の後、その unit ファイルを削除します。
+- **このコンピューターに以前の FreeRDP Shadow がある場合：** キットの zip から手で入れた私たち自身のサーバーなら、install が自分で置き換えます（Linux では、古いファイルは名前を変えて残します）。まだクライアントが接続している場合、install は止まり、先に切断するよう求めます。キットのものと判断できないものについては、install は何も変えず、削除用のコマンドをそのまま表示します（Windows では管理者の PowerShell で）。それを実行してから、もう一度 install を実行してください。
 
 ## 注意
 
 - **Linux：** モードは自動で選びます。GNOME ではセッションマネージャー（ログイン前でも接続可能）、ほかのデスクトップでは自分のデスクトップ。`--mode sesman|user-unit|headless` で自分で選べます。
 - **macOS：** システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音、およびアクセシビリティで FreeRDP Shadow を許可してください。未許可なら `doctor` が知らせます。Developer ID で署名済み：以降の更新では許可が保持されるはずです。署名のない以前の版からの最初の更新では、もう一度確認されます。古い FreeRDP Shadow の項目を削除し（−）、新しいものを許可してください。
+- **更新：** install をもう一度実行すると、その場で更新され、選んだ設定は保たれます。セッションマネージャーでは、クライアントが接続していないユーザーのサーバーは停止され、次の接続で新しい設定で起動します。クライアントが接続しているサーバーは、そのクライアントが接続し直すまで古い設定のままです（どれがそうかは install が表示します）。以前の設定ファイルのせいで新しいオプションが効かない場合、install は確認してからそれを脇へ移し、uninstall で元に戻します。
 - **カメラ：** クライアントのカメラをこのデスクトップで使えます：Windows 11 と Windows Server 2025、v4l2loopback を入れた Linux。Linux では `uvx rdp-kit-server install --enable-camera` で準備できます（既定はオフ）。v4l2loopback を「FreeRDP Camera」として今すぐと起動のたびに読み込み、あなたをグループ `video` に加えます。そのあと一度、完全にサインアウト（または再起動）してください。`--disable-camera` で元に戻り、uninstall で取り除かれます。システムを変更するので、セッションマネージャーのインストールが必要です。`--mode user-unit` の場合は、`doctor` が手作業のコマンドを表示します。macOS：まだ未対応です（Apple のプロファイル2つと、実機の Mac でのテストが必要です）。
 - **共有ドライブ（Linux、プレビュー）：** クライアントが共有したフォルダーやドライブは、接続中は `~/RemoteDrives/<名前>` に現れ、切断すると消えます。あなた自身のマウントなので、このコンピューターのほかの人には見えません。共有するには、RDP Kit Client の「デバイス」タブ →「共有フォルダー」、FreeRDP の `/drive:<名前>,<フォルダー>`、または Windows のリモート デスクトップの「ローカル リソース → 詳細 → ドライブ」を使います。パッケージ `fuse3` が必要で、ないときは `doctor` が教えてくれます。
 - **ロックされたデスクトップ：** GNOME のデスクトップがロックされていても、自分のアカウントのパスワードで RDP からログインするとロックが解除されるので、パスワードは一度だけ入力すれば済みます。このとき、このコンピューター自体の画面にもロック解除されたデスクトップが表示されます。その前にいる人は誰でも見たり操作したりできます。切断すると再びロックされます。
@@ -434,11 +439,11 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
 - **macOS :** une ligne reste dans la liste de launchd, indiquant que le service FreeRDP Shadow a été autorisé (deux,
   si vous avez mis à jour depuis une ancienne version non signée) ; elle ne lance rien (macOS n’a pas de commande pour
   la retirer).
-- **Quand install signale qu’un ancien FreeRDP Shadow est déjà là :** un FreeRDP Shadow installé à la main (depuis le
-  zip du kit) est encore là, et rdp-kit-server ne supprime pas ce qu’il n’a pas installé. Le message donne les commandes
-  exactes pour le retirer (sous Windows, dans un PowerShell administrateur) : collez-les, puis relancez install. Linux :
-  `systemctl --user disable --now freerdp-shadow.service`, ou pour le gestionnaire de sessions `sudo systemctl disable
-  --now freerdp-shadow-sesman.service`, puis supprimez son fichier d’unité.
+- **Un ancien FreeRDP Shadow sur cet ordinateur :** install remplace de lui-même le serveur du kit installé à la main
+  depuis son zip (sous Linux, les anciens fichiers sont gardés, renommés). Si un client y est encore connecté, install
+  s’arrête et vous demande de le déconnecter d’abord. Pour ce qu’il ne reconnaît pas comme venant du kit, install ne
+  change rien et affiche les commandes exactes pour le retirer (sous Windows, dans un PowerShell administrateur) ;
+  lancez-les, puis relancez install.
 
 ## Remarques
 
@@ -449,6 +454,11 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
   et de l’audio système, et Accessibilité ; `doctor` signale ce qui manque. Signée avec un Developer ID : les mises à
   jour suivantes devraient conserver les autorisations. La première mise à jour depuis une ancienne version non signée
   les redemande une fois : retirez l’ancienne entrée FreeRDP Shadow (−), puis autorisez la nouvelle.
+- **Mises à jour :** relancer install met à jour sur place et garde vos choix. Avec le gestionnaire de sessions, le
+  serveur d’un utilisateur sans client connecté est arrêté et démarre avec les nouveaux réglages à la connexion suivante
+  ; un serveur avec un client garde les anciens jusqu’à ce que ce client se reconnecte (install dit lesquels). Si un
+  ancien fichier de réglages à vous empêche les nouvelles options d’agir, install demande avant de le mettre de côté, et
+  uninstall le remet en place.
 - **Caméra :** les clients peuvent partager leur caméra dans ce bureau : Windows 11 et Windows Server 2025, et Linux
   avec v4l2loopback. Sous Linux, `uvx rdp-kit-server install --enable-camera` la prépare (désactivé par défaut) : il
   charge v4l2loopback sous le nom « FreeRDP Camera », maintenant et à chaque démarrage, et vous ajoute au groupe `video`

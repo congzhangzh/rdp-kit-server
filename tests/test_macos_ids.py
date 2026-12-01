@@ -79,8 +79,7 @@ def test_install_takes_over_a_hand_install_of_the_kits_ids_unless_a_client_is_on
     with pytest.raises(Stop, match="has a client connected on port 3388: disconnect, then run install again"):
         macos.take_over([old])
     netstat[0] = "tcp4  0  0  127.0.0.1.3388  *.*  LISTEN\n"
-    macos.take_over([old])
-    assert "== replacing the kit's own FreeRDP Shadow, installed here by hand" in capsys.readouterr().out
+    assert macos.take_over([old]) == [old]  # the line comes after install-daemon.sh replaced it
     app = tmp_path / "Other.app"
     app.mkdir()
     monkeypatch.setattr(macos, "APP", app)

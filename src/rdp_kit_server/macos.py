@@ -70,7 +70,7 @@ def _plist_port(plist: Path) -> int:
     return found[-1] if found else 3388
 
 
-def take_over(found: list[Path]) -> None:
+def take_over(found: list[Path]) -> list[Path]:
     """The kit's own daemon mode, installed by hand (the kit's ids, or its app): the kit's
     install-daemon.sh, which runs next, stops it and puts this release's in its place, so here
     only the checks: it is the kit's, and no client is connected (the release manager,
@@ -82,7 +82,7 @@ def take_over(found: list[Path]) -> None:
     if established_on(port):
         raise Stop(f"the kit's own FreeRDP Shadow, installed here by hand, has a client connected on port {port}: "
                    "disconnect, then run install again (it replaces that server then)")
-    say(f"== replacing the kit's own FreeRDP Shadow, installed here by hand ({', '.join(map(str, found))})")
+    return found
 
 
 def foreign_install(there: Path) -> str:
@@ -124,6 +124,7 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
     None keeps; firewall: --open-firewall (True) lets the server through the Application Firewall."""
     folder = record_dir(mode)
     old = rec.load(folder)
+    replaced: list[Path] = []
     chosen = codecs.merged(codecs.of(old) if old else None, video or {})
     listen = listen or (lis.of(old) if old else lis.Listen(port=port))
     port = listen.port
@@ -132,7 +133,7 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
         found = [p for p in (APP, DAEMON_PLIST, AGENT_PLIST, LEGACY_DAEMON_PLIST, LEGACY_AGENT_PLIST)
                  if p.exists()]
         if found:
-            take_over(found)  # its daemon still listens: the kit's install-daemon.sh stops it
+            replaced = take_over(found)  # its daemon still listens: the kit's install-daemon.sh stops it
         elif listens(port, host=listen.probe_host()):
             raise Stop(f"something already listens on {listen.text()}. Stop it, or choose another "
                        "port: rdp-kit-server install --port <port> (never 3389)")
@@ -170,6 +171,8 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
     say("== install-daemon.sh (the kit's own)")
     run(["/bin/bash", str(server.path / "install-daemon.sh"), "--port", str(port), "--",
          *daemon_args(listen, chosen, udp)], timeout=180)
+    if replaced:
+        say(f"== replaced the kit's own FreeRDP Shadow, installed here by hand ({', '.join(map(str, replaced))})")
     had = any(i["kind"] == "appfirewall" for i in record.items)
     if firewall and not had:
         if listen.local():
