@@ -12,6 +12,7 @@ import sys
 from dataclasses import asdict
 
 from rdp_kit_server import DEFAULT_PORT, __version__, bundle
+from rdp_kit_server import codecs
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, WARN, Check
@@ -80,7 +81,7 @@ def cmd_install(args) -> int:
         raise Stop("--bind and --socket are for Linux for now; here the server listens on "
                    "127.0.0.1 (--port chooses the port)")
     if args.udp and not sys.platform.startswith("linux"):
-        raise Stop("--udp is for Linux for now; this server offers TCP only")
+        raise Stop("--enable-udp is for Linux for now; this server offers TCP only")
     mode, headless, why = pick_mode(args.mode)
     if asked and asked.socket and mode != "sesman":
         raise Stop("--socket is for the session manager (it listens for every user); this desktop "
@@ -101,7 +102,10 @@ def cmd_install(args) -> int:
     if headless_user:
         inner += ["--headless-user", headless_user]
     if args.udp is not None:  # neither: an update keeps what it has
-        inner.append("--udp" if args.udp else "--no-udp")
+        inner.append("--enable-udp" if args.udp else "--disable-udp")
+    inner += video_inner_args(args)
+    if args.h264 is False:
+        say(f"--disable-h264: {codecs.H264_OFF}")
     if p.needs_admin(mode) and not is_admin():
         why = p.why_admin(mode, asked.port if asked else DEFAULT_PORT, headless_user)
         if asked and asked.socket:
@@ -127,6 +131,52 @@ def cmd_install(args) -> int:
             say(line)
     say("Check it any time: rdp-kit-server doctor")
     return 0
+
+
+def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
+    """--enable-/--disable- for each codec and for UDP, --max-chroma, --max-bit-depth. One name
+    each (Boss Cong's rule: no aliases; --udp/--no-udp were renamed). Neither of a pair: None,
+    an update keeps what it has."""
+    def h(text: str) -> str | None:
+        return text if with_help else argparse.SUPPRESS
+
+    for codec in codecs.CODECS:
+        pair = parser.add_mutually_exclusive_group()
+        name = codecs.NAMES[codec]
+        pair.add_argument(f"--enable-{codec}", dest=codec, action="store_const", const=True, default=None,
+                          help=h(f"offer {name} (on by default)"))
+        pair.add_argument(f"--disable-{codec}", dest=codec, action="store_const", const=False,
+                          help=h(f"don't offer {name}"))
+    parser.add_argument("--max-chroma", type=int, choices=codecs.CHROMAS, default=None,
+                        help=h("the most colour the server sends: 444 (default, sharp text) or 420 "
+                               "(smaller); the client chooses up to it"))
+    parser.add_argument("--max-bit-depth", type=int, choices=codecs.BIT_DEPTHS, default=None,
+                        help=h("the most bit depth the server sends: 10 (default) or 8; HEVC only "
+                               "for now"))
+    pair = parser.add_mutually_exclusive_group()
+    pair.add_argument("--enable-udp", dest="udp", action="store_const", const=True, default=None,
+                      help=h("Linux: also offer RDP's UDP transport on the same address and port, to "
+                             "clients that tick Use UDP (not with --socket). UDP can't cross an SSH "
+                             "tunnel: bind a mesh address with --bind"))
+    pair.add_argument("--disable-udp", dest="udp", action="store_const", const=False,
+                      help=h("stop offering UDP (off by default); an update without either keeps "
+                             "what it has"))
+
+
+def video_asked(args) -> dict:
+    """What install was asked for about the video, None where it keeps what it has."""
+    return {**{c: getattr(args, c) for c in codecs.CODECS},
+            "max_chroma": args.max_chroma, "max_bit_depth": args.max_bit_depth}
+
+
+def video_inner_args(args) -> list[str]:
+    out = [f"--{'enable' if on else 'disable'}-{c}" for c in codecs.CODECS
+           if (on := getattr(args, c)) is not None]
+    if args.max_chroma is not None:
+        out += ["--max-chroma", str(args.max_chroma)]
+    if args.max_bit_depth is not None:
+        out += ["--max-bit-depth", str(args.max_bit_depth)]
+    return out
 
 
 def installing_user() -> str:
@@ -193,13 +243,14 @@ def _do(args) -> int:
         if args.action == "install":
             server = need_server()
             asked = lis.from_options(args.bind, args.port, args.socket)
+            video = video_asked(args)
             if sys.platform.startswith("linux"):  # None: an update keeps its listener
                 p.install(args.mode, asked.port if asked else None, server, args.headless_user,
-                          args.for_user, listen=asked, udp=args.udp)
+                          args.for_user, listen=asked, udp=args.udp, video=video)
             else:  # an update without --port keeps the port it has, as on Linux
                 had = rec.load(p.record_dir(args.mode))
                 port = asked.port if asked else (had.port if had else DEFAULT_PORT)
-                p.install(args.mode, port, server, args.headless_user, args.for_user)
+                p.install(args.mode, port, server, args.headless_user, args.for_user, video=video)
             return 0
         record = rec.load(p.record_dir(args.mode))
         if not record:
@@ -236,13 +287,13 @@ def _do(args) -> int:
 
 
 def _inner_parser() -> argparse.ArgumentParser:
-    inner = argparse.ArgumentParser(prog="rdp-kit-server _do")
+    inner = argparse.ArgumentParser(prog="rdp-kit-server _do", allow_abbrev=False)
     inner.add_argument("action", choices=["install", "uninstall"])
     inner.add_argument("--mode", required=True)
     inner.add_argument("--port", type=int)  # these three only when install was given them
     inner.add_argument("--bind")
     inner.add_argument("--socket")
-    inner.add_argument("--udp", action=argparse.BooleanOptionalAction)  # None: keep it as it is
+    add_switches(inner, with_help=False)  # None: keep it as it is
     inner.add_argument("--bundle")
     inner.add_argument("--headless-user")
     inner.add_argument("--for-user")
@@ -356,12 +407,13 @@ def cmd_doctor(args) -> int:
 
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(
-        prog="rdp-kit-server",
+        prog="rdp-kit-server", allow_abbrev=False,
         description="Install, check and remove rdp-release-kit's FreeRDP shadow server: "
                     "this computer's own screen over RDP, on 127.0.0.1:3388 by default.")
     top.add_argument("--version", action="version", version=f"rdp-kit-server {__version__}")
     sub = top.add_subparsers(dest="command", required=True)
-    i = sub.add_parser("install", help="install the server the platform's way (asks for admin rights once)")
+    i = sub.add_parser("install", help="install the server the platform's way (asks for admin rights once)",
+                       allow_abbrev=False)
     i.add_argument("--port", type=int, help=f"the port to listen on ({DEFAULT_PORT})")
     i.add_argument("--bind", metavar="ADDRESS",
                    help=f"the address to listen on ({lis.DEFAULT_BIND}); another address lets other "
@@ -373,11 +425,7 @@ def parser() -> argparse.ArgumentParser:
                    help="Linux only; install picks it by your desktop: sesman (the session manager: GNOME, "
                         "every user), user-unit (your own desktop session, no root: any X11 desktop or "
                         "GNOME), headless (the session manager, and you get a headless GNOME)")
-    i.add_argument("--udp", action=argparse.BooleanOptionalAction,
-                   help="Linux: also offer RDP's UDP transport on the same address and port, to "
-                        "clients that tick Use UDP (the session manager or your own desktop's server; "
-                        "not with --socket). UDP can't cross an SSH tunnel: bind a mesh address with "
-                        "--bind. --no-udp turns it off; an update without either keeps what it has")
+    add_switches(i, with_help=True)
     i.epilog = "--socket and --bind/--port can't be used together."
     i.set_defaults(run=cmd_install)
     u = sub.add_parser("uninstall", help="remove exactly what install put here")

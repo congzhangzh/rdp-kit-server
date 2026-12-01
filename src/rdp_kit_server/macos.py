@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from rdp_kit_server import codecs
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, Check
@@ -51,9 +52,10 @@ def why_admin(mode: str, port: int, headless_user: str | None) -> list[str]:
             "keep a record of what it added (so uninstall removes exactly that)"]
 
 def install(mode: str, port: int, server: Server, headless_user: str | None = None,
-            for_user: str | None = None) -> rec.Record:
+            for_user: str | None = None, video: dict | None = None) -> rec.Record:
     folder = record_dir(mode)
     old = rec.load(folder)
+    chosen = codecs.merged(codecs.of(old) if old else None, video or {})
     if not old:
         for there in (APP, DAEMON_PLIST, AGENT_PLIST, LEGACY_DAEMON_PLIST, LEGACY_AGENT_PLIST):
             if there.exists():
@@ -64,6 +66,7 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
                        "port: rdp-kit-server install --port <port> (never 3389)")
         record = rec.new(folder, mode=mode, port=port, server_version=server.version,
                          kit_release=server.kit_release)
+        codecs.store(record, chosen)
         record.save()
         # the daemon's server runs as root and makes its certificate in root's home; recorded
         # before the daemon, so uninstall removes it once the daemon is stopped
@@ -77,12 +80,17 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
         record = old
         say(f"== updating {old.server_version} (kit {old.kit_release}) to {server.version} "
             f"(kit {server.kit_release})")
+        if codecs.of(old) != chosen:
+            say(f"== {codecs.summary(chosen)} now")
         record.updating_to(server.version, server.kit_release)
         record.port = port
+        codecs.store(record, chosen)
         record.save()
-    # it stops what it installed before, copies the app, starts both and says what to allow
+    # it stops what it installed before, copies the app, starts both and says what to allow; the
+    # codec options go after the kit's own in the daemon's plist, and win over them (codecs.py)
     say("== install-daemon.sh (the kit's own)")
-    run(["/bin/bash", str(server.path / "install-daemon.sh"), "--port", str(port)], timeout=180)
+    run(["/bin/bash", str(server.path / "install-daemon.sh"), "--port", str(port), "--",
+         *codecs.args(chosen, "macos")], timeout=180)
     return record
 
 
@@ -145,6 +153,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
                         "version, remove the old FreeRDP Shadow entry once and allow the new one"))
     checks.append(_encoder())
     checks.append(_ssh())
+    checks.append(Check("video", INFO, codecs.summary(codecs.of(record))))
     return checks
 
 

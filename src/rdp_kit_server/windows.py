@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from rdp_kit_server import codecs
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server, manifest_version
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, Check
@@ -43,9 +44,10 @@ def why_admin(mode: str, port: int, headless_user: str | None) -> list[str]:
             f"add the service {SERVICE} (it may send Ctrl+Alt+Del; uninstall puts that back)",
             "keep a record of what it added (so uninstall removes exactly that)"]
 
-def server_args(port: int) -> list[str]:
-    """The site's options (install.json "windows"), the port aside."""
-    return ["/bind-address:127.0.0.1", f"/port:{port}", "/gfx-av1", "/gfx-av2", "-gfx-avc444"]
+def server_args(port: int, video: codecs.Video | None = None) -> list[str]:
+    """The site's options (install.json "windows"), the port aside, with the codecs chosen
+    (H.264 stays at 4:2:0 here: codecs.args)."""
+    return ["/bind-address:127.0.0.1", f"/port:{port}", *codecs.args(video or codecs.Video(), "windows")]
 
 
 def service_exists() -> bool:
@@ -69,9 +71,10 @@ def system_roaming() -> Path:
 
 
 def install(mode: str, port: int, server: Server, headless_user: str | None = None,
-            for_user: str | None = None) -> rec.Record:
+            for_user: str | None = None, video: dict | None = None) -> rec.Record:
     folder = record_dir(mode)
     old = rec.load(folder)
+    chosen = codecs.merged(codecs.of(old) if old else None, video or {})
     target = server_dir()
     if not old:
         if service_exists():
@@ -84,6 +87,7 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
                        "port: rdp-kit-server install --port <port> (never 3389)")
         record = rec.new(folder, mode=mode, port=port, server_version=server.version,
                          kit_release=server.kit_release)
+        codecs.store(record, chosen)
         record.save()
     else:
         record = old
@@ -92,8 +96,11 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
         if service_exists():
             run([str(target / "freerdp-shadow-service.exe"), "uninstall"], check=False)
         record.items = [i for i in record.items if i["kind"] != "service"]
+        if codecs.of(old) != chosen:
+            say(f"== {codecs.summary(chosen)} now")
         record.updating_to(server.version, server.kit_release)
         record.port = port
+        codecs.store(record, chosen)
         record.save()
 
     def done(kind: str, **what) -> None:
@@ -117,7 +124,7 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
     say(f"== the service {SERVICE}")
     record.add("service", name=SERVICE, exe=str(target / "freerdp-shadow-service.exe"))
     run([str(target / "freerdp-shadow-service.exe"), "install", "--log", str(logs_dir()),
-         "--allow-sas", "--", *server_args(port)])
+         "--allow-sas", "--", *server_args(port, chosen)])
     if not wait_listens(port, 20):
         raise Stop(f"the service {SERVICE} started but does not listen on 127.0.0.1:{port}: "
                    f"see {logs_dir()}")
@@ -171,6 +178,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     checks.append(_camera())
     checks.append(_encoder())
     checks.append(_ssh())
+    checks.append(Check("video", INFO, codecs.summary(codecs.of(record))))
     return checks
 
 

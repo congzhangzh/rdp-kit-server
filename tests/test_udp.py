@@ -1,6 +1,6 @@
-"""RDP's UDP transport, opt-in (the release manager, 2026-11-30): install --udp puts /multitransport
+"""RDP's UDP transport, opt-in (the release manager, 2026-11-30): install --enable-udp puts /multitransport
 in the user unit's ExecStart, or --udp in the session manager's (Boss Cong, 2026-11-30: it relays
-UDP to each user's shadow server); an update keeps it, --no-udp takes it out; a host built
+UDP to each user's shadow server); an update keeps it, --disable-udp takes it out; a host built
 without it, the session manager on a socket and the other platforms are refused; doctor says
 where UDP is offered and warns when it can't reach a client (a loopback address or a socket:
 SSH tunnels TCP only)."""
@@ -111,7 +111,7 @@ def test_the_session_manager_on_a_socket_has_no_udp():
     on_socket = with_listen(SESMAN_UNIT, lis.Listen(socket=lis.DEFAULT_SOCKET))
     with pytest.raises(Stop) as e:
         with_udp(on_socket, True)
-    assert str(e.value) == UDP_SOCKET == ("--udp needs a network address, and a socket (--socket) has none: "
+    assert str(e.value) == UDP_SOCKET == ("--enable-udp needs a network address, and a socket (--socket) has none: "
                                           "use --bind <address> instead")
     assert with_udp(on_socket, False) == on_socket
 
@@ -205,12 +205,12 @@ def test_udp_install_update_and_off(box, capsys):
     assert "/bind-address:192.0.2.5 /port:3388 /multitransport " in exec_line(box.unit.read_text(encoding="utf-8"))
     assert record.udp and rec.load(box.tmp / "user").udp
 
-    # an update without --udp or --no-udp keeps it, as it keeps the listener
+    # an update without --enable-udp or --disable-udp keeps it, as it keeps the listener
     record = linux.install("user-unit", None, box.server, listen=None, udp=None)
     assert linux.offers_udp(box.unit.read_text(encoding="utf-8")) and record.udp and lis.of(record) == mesh
     assert "UDP:" not in capsys.readouterr().out
 
-    # --no-udp takes it out; an update after that keeps it out
+    # --disable-udp takes it out; an update after that keeps it out
     record = linux.install("user-unit", None, box.server, listen=None, udp=False)
     assert "multitransport" not in box.unit.read_text(encoding="utf-8") and not record.udp
     assert "== UDP: off now" in capsys.readouterr().out
@@ -307,7 +307,7 @@ def test_session_manager_on_a_socket_refuses_udp(box, monkeypatch):
     with pytest.raises(Stop, match="needs a network address"):
         box.linux.install("sesman", None, box.server, for_user="alice", listen=None, udp=True)
     assert box.ran == [] and "--udp" not in box.sesman_unit.read_text(encoding="utf-8")
-    # UDP on an address, then onto a socket: --no-udp with it
+    # UDP on an address, then onto a socket: --disable-udp with it
     record = box.linux.install("sesman", None, box.server, for_user="alice", listen=lis.Listen("192.0.2.5"),
                                udp=True)
     with pytest.raises(Stop, match="needs a network address"):
@@ -331,7 +331,7 @@ def bundled(monkeypatch, tmp_path):
 
 
 def test_the_flags_parse_to_on_off_and_keep():
-    for argv, want in (([], None), (["--udp"], True), (["--no-udp"], False)):
+    for argv, want in (([], None), (["--enable-udp"], True), (["--disable-udp"], False)):
         assert cli.parser().parse_args(["install", *argv]).udp is want
         assert cli._inner_parser().parse_args(["install", "--mode", "user-unit", *argv]).udp is want
 
@@ -343,8 +343,8 @@ def test_other_platforms_refuse_udp(bundled, monkeypatch, capsys):
     monkeypatch.setattr(cli, "plat", lambda: Elsewhere)
     for platform in ("win32", "darwin"):
         monkeypatch.setattr(cli.sys, "platform", platform)
-        assert cli.main(["install", "--udp"]) == 2
-        assert "rdp-kit-server: --udp is for Linux for now; this server offers TCP only" in \
+        assert cli.main(["install", "--enable-udp"]) == 2
+        assert "rdp-kit-server: --enable-udp is for Linux for now; this server offers TCP only" in \
             capsys.readouterr().out
 
 
@@ -357,11 +357,11 @@ def test_the_session_manager_modes_pass_udp_on(bundled, monkeypatch, capsys):
     monkeypatch.setattr(cli, "run_as_admin", lambda inner, why: asked.append(inner) or 0)
     monkeypatch.setattr(linux, "connect_lines", lambda record: [])
     for mode in ("sesman", "headless"):
-        assert cli.main(["install", "--mode", mode, "--bind", "192.0.2.5", "--udp"]) == 0
+        assert cli.main(["install", "--mode", mode, "--bind", "192.0.2.5", "--enable-udp"]) == 0
         args = cli._inner_parser().parse_args(asked[-1][1:])
         assert args.mode == "sesman" and args.udp is True and args.bind == "192.0.2.5"
         assert (args.headless_user is not None) == (mode == "headless")
-    assert cli.main(["install", "--mode", "sesman", "--no-udp"]) == 0
+    assert cli.main(["install", "--mode", "sesman", "--disable-udp"]) == 0
     assert cli._inner_parser().parse_args(asked[-1][1:]).udp is False
 
 
@@ -369,8 +369,8 @@ def test_the_session_manager_modes_pass_udp_on(bundled, monkeypatch, capsys):
 def test_udp_with_a_socket_is_refused_at_once(bundled, monkeypatch, capsys):
     monkeypatch.setattr(cli, "_do", lambda args: pytest.fail("nothing runs"))
     monkeypatch.setattr(cli, "run_as_admin", lambda inner, why: pytest.fail("no admin rights asked"))
-    assert cli.main(["install", "--udp", "--socket", "--mode", "sesman"]) == 2
-    assert ("rdp-kit-server: --udp needs a network address, and a socket (--socket) has none: use --bind "
+    assert cli.main(["install", "--enable-udp", "--socket", "--mode", "sesman"]) == 2
+    assert ("rdp-kit-server: --enable-udp needs a network address, and a socket (--socket) has none: use --bind "
             "<address> instead") in capsys.readouterr().out
 
 
@@ -379,18 +379,18 @@ def test_install_passes_udp_through_to_the_part_that_does_it(bundled, monkeypatc
     got = []
     real_do = cli._do
     monkeypatch.setattr(cli, "_do", lambda args: got.append(args) or 0)
-    for argv, want in (([], None), (["--udp"], True), (["--no-udp"], False)):
+    for argv, want in (([], None), (["--enable-udp"], True), (["--disable-udp"], False)):
         assert cli.main(["install", "--mode", "user-unit", "--bind", "192.0.2.5", *argv]) == 0
         assert got[-1].udp is want and got[-1].bind == "192.0.2.5"
 
-    class Linux:  # _do on to linux.install, with --udp as it was given
+    class Linux:  # _do on to linux.install, with --enable-udp as it was given
         @staticmethod
-        def install(mode, port, server, headless_user=None, for_user=None, listen=None, udp=None):
+        def install(mode, port, server, headless_user=None, for_user=None, listen=None, udp=None, video=None):
             got.append(udp)
 
     monkeypatch.setattr(cli, "plat", lambda: Linux)
     base = ["install", "--mode", "user-unit", "--bundle", str(bundled)]
-    for argv, want in (([], None), (["--udp"], True), (["--no-udp"], False)):
+    for argv, want in (([], None), (["--enable-udp"], True), (["--disable-udp"], False)):
         assert real_do(cli._inner_parser().parse_args([*base, *argv])) == 0
         assert got[-1] is want
 
@@ -408,14 +408,14 @@ def test_install_says_udp_and_warns_on_loopback(bundled, monkeypatch, capsys, tm
 
     monkeypatch.setattr(cli, "_do", do)
     monkeypatch.setattr(linux, "connect_lines", lambda record: [])
-    assert cli.main(["install", "--mode", "user-unit", "--udp"]) == 0
+    assert cli.main(["install", "--mode", "user-unit", "--enable-udp"]) == 0
     out = capsys.readouterr().out
     assert 'It offers UDP on 127.0.0.1:3388 too, for clients that tick "Use UDP".' in out
     assert "UDP can't cross an SSH tunnel (ssh -L), so clients on the tunnel stay on TCP. For UDP, bind an address they reach directly (your mesh): uvx rdp-kit-server install --bind <mesh address>" in out
-    assert cli.main(["install", "--mode", "user-unit", "--udp", "--bind", "192.0.2.5"]) == 0
+    assert cli.main(["install", "--mode", "user-unit", "--enable-udp", "--bind", "192.0.2.5"]) == 0
     out = capsys.readouterr().out
     assert "It offers UDP on 192.0.2.5:3388 too" in out and "SSH tunnel" not in out
-    assert cli.main(["install", "--mode", "user-unit", "--no-udp"]) == 0
+    assert cli.main(["install", "--mode", "user-unit", "--disable-udp"]) == 0
     assert "UDP" not in capsys.readouterr().out
 
 

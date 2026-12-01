@@ -20,7 +20,7 @@ import shutil
 import stat
 from pathlib import Path
 
-from rdp_kit_server import drive
+from rdp_kit_server import codecs, drive
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server, manifest_version
@@ -79,12 +79,12 @@ UDP_OPTION = re.compile(r"[ \t]([/+-])multitransport(?::(\S*))?(?=\s|$)")
 # the session manager's own option, before its "--" (what follows is the shadow server's)
 SESMAN_UDP_OPTION = re.compile(r"[ \t]--udp(?=\s|$)")
 SESMAN_BINARY = re.compile(r"\S*freerdp-shadow-sesman(?=\s|$)")
-UDP_SOCKET = ("--udp needs a network address, and a socket (--socket) has none: use --bind <address> "
+UDP_SOCKET = ("--enable-udp needs a network address, and a socket (--socket) has none: use --bind <address> "
               "instead")
 UDP_MISSING = ("this host build has no UDP (FreeRDP built without WITH_RDPEUDP_SERVER); install a newer "
-               "kit host (a newer rdp-kit-server carries it), or leave --udp out")
+               "kit host (a newer rdp-kit-server carries it), or leave --enable-udp out")
 UDP_MISSING_SESMAN = ("this host's session manager has no UDP relay (its --help has no --udp); install a "
-                      "newer kit host (a newer rdp-kit-server carries it), or leave --udp out")
+                      "newer kit host (a newer rdp-kit-server carries it), or leave --enable-udp out")
 
 
 def with_listen(text: str, listen: lis.Listen) -> str:
@@ -145,6 +145,15 @@ def with_udp(text: str, udp: bool) -> str:
     if udp:
         line = CLI_LISTEN.sub(lambda m: f"{m[0]} {UDP}", line, count=1)
     lines[start] = line
+    return "\n".join(lines)
+
+
+def with_video(text: str, video: codecs.Video) -> str:
+    """The unit with this choice of codecs on its ExecStart= line: the kit's own codec options
+    (/gfx-av1 /gfx-av2) taken out and the choice's put in their place (codecs.args)."""
+    lines = text.split("\n")
+    start = next(i for i, line in enumerate(lines) if line.startswith("ExecStart="))
+    lines[start] = codecs.replace_in(lines[start], video, "linux")
     return "\n".join(lines)
 
 
@@ -217,11 +226,12 @@ def _has_systemd() -> bool:
 
 def install(mode: str, port: int | None, server: Server, headless_user: str | None = None,
             for_user: str | None = None, listen: lis.Listen | None = None,
-            udp: bool | None = None) -> rec.Record:
+            udp: bool | None = None, video: dict | None = None) -> rec.Record:
     """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user).
     listen: what install was asked for; None keeps an update's listener (a first install:
     127.0.0.1:3388); port is the platforms' shared signature, listen says it here.
-    udp: --udp (True) or --no-udp (False); None keeps what an update has (a first install: off)."""
+    udp: --enable-udp (True) or --disable-udp (False); None keeps what an update has (a first
+    install: off). video: the codec switches asked for (codecs.merged), None each: keep."""
     if not _has_systemd():
         raise Stop("this computer does not run systemd; the kit's server needs it on Linux")
     folder = record_dir(mode)
@@ -247,6 +257,7 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
         raise Stop("this release's server can't listen on a socket yet; use --bind/--port "
                    "(the default is 127.0.0.1:3388)")
     udp = (old.udp if old else False) if udp is None else udp
+    chosen = codecs.merged(codecs.of(old) if old else None, video or {})
     if udp and listen.socket:
         raise Stop(UDP_SOCKET)
     # asked before anything is stopped or changed; the session manager starts each user's
@@ -263,6 +274,7 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
         record = rec.new(folder, mode=mode, port=listen.port, server_version=server.version,
                          kit_release=server.kit_release, udp=udp)
         lis.store(record, listen)
+        codecs.store(record, chosen)
         record.save()
     else:
         record = old
@@ -279,9 +291,12 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
             say(f"== it listened on {was.text()}, now on {listen.text()}")
         if old.udp != udp:
             say("== UDP: offered now" if udp else "== UDP: off now")
+        if codecs.of(old) != chosen:
+            say(f"== {codecs.summary(chosen)} now")
         record.updating_to(server.version, server.kit_release)
         lis.store(record, listen)
         record.udp = udp
+        codecs.store(record, chosen)
         record.save()
 
     def done(kind: str, **what) -> None:
@@ -318,7 +333,8 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
         units.mkdir(parents=True)
         for parent in created:
             done("emptydir", path=str(parent))
-    text = with_udp(with_listen((server.path / unit).read_text(encoding="utf-8"), listen), udp)
+    text = with_video(with_udp(with_listen((server.path / unit).read_text(encoding="utf-8"), listen), udp),
+                      chosen)
     (units / unit).write_text(text, encoding="utf-8")
     os.chmod(units / unit, 0o644)
     done("file", path=str(units / unit))
@@ -589,6 +605,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     except OSError:
         unit_text = None
     checks.extend(udp_checks(record, unit_text))
+    checks.append(Check("video", INFO, codecs.summary(codecs.of(record), h264=False)))
     if sesman and (label := _selinux(opt / "bin" / "freerdp-shadow-sesman")):
         checks.append(label)
 

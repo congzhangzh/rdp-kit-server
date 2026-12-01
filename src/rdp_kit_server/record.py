@@ -44,9 +44,13 @@ class Record:
     bind: str = "127.0.0.1"
     socket: str = ""
     # Linux: the server offers RDP's UDP transport (the user unit's /multitransport, the session
-    # manager's --udp), asked for by install --udp and kept by an update; a record from before
-    # it has none: off
+    # manager's own --udp), asked for by install --enable-udp and kept by an update; a record from
+    # before it has none: off
     udp: bool = False
+    # the video codecs offered and the ceiling for colour and bit depth (codecs.Video, as a dict),
+    # asked for by install --enable-/--disable-<codec>, --max-chroma, --max-bit-depth and kept by
+    # an update; a record from before them has none: the defaults (codecs.of)
+    video: dict = field(default_factory=dict)
     tool_version: str = __version__
     installed: str = field(default_factory=lambda: time.strftime("%Y-%m-%d %H:%M:%S %z"))
     # what was put where, in order; uninstall undoes them last first
