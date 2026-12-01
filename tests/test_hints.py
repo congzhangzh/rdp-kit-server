@@ -57,4 +57,5 @@ def test_install_hints_pick_what_isnt_ready(linux, tmp_path, monkeypatch):
     record.camera = True
     _choose(tmp_path, "plasma")
     fixes = [c.fix for c in linux.install_hints(record)]
-    assert fixes[0] == "sudo modprobe fuse" and fixes[1].startswith("sudo usermod -aG ") and fixes[2] == "sudo usermod -aG video"
+    assert fixes[0] == "sudo modprobe fuse" and fixes[2] == "sudo usermod -aG video"
+    assert fixes[1].startswith("sudo usermod -aG ")  # the udmabuf group
