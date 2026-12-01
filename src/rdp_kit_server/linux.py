@@ -23,6 +23,7 @@ from pathlib import Path
 
 from rdp_kit_server import TOOL, codecs, drive
 from rdp_kit_server import camera as cam
+from rdp_kit_server import congestion as cc
 from rdp_kit_server import firewall as fw
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
@@ -362,6 +363,13 @@ def shadow_has_udp(server: Path) -> bool:
     return "multitransport" in out.stdout + out.stderr
 
 
+def sesman_has_tcp_congestion(server: Path) -> bool:
+    """The session manager the bundle carries knows --tcp-congestion (FreeRDP next90)."""
+    out = run([str(server / "bin" / "freerdp-shadow-sesman"), "--help"], check=False, quiet=True,
+              timeout=20)
+    return "--tcp-congestion" in out.stdout + out.stderr
+
+
 def sesman_has_udp(server: Path) -> bool:
     """The session manager the bundle carries relays UDP: its --help lists --udp (on stderr)."""
     out = run([str(server / "bin" / "freerdp-shadow-sesman"), "--help"], check=False, quiet=True,
@@ -408,7 +416,7 @@ def _has_systemd() -> bool:
 def install(mode: str, port: int | None, server: Server, headless_user: str | None = None,
             for_user: str | None = None, listen: lis.Listen | None = None,
             udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
-            firewall: bool | None = None) -> rec.Record:
+            firewall: bool | None = None, bbr: bool | None = None) -> rec.Record:
     """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user).
     listen: what install was asked for; None keeps an update's listener (a first install:
     127.0.0.1:3388); port is the platforms' shared signature, listen says it here.
@@ -438,6 +446,9 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
     udp = (old.udp if old else False) if udp is None else udp
     chosen = codecs.merged(codecs.of(old) if old else None, video or {})
     camera_on = (old.camera if old else False) if camera is None else camera
+    bbr_on = (old.bbr if old else False) if bbr is None else bbr
+    if bbr_on and mode == "sesman" and not sesman_has_tcp_congestion(server.path):
+        raise Stop(cc.MISSING)  # asked before anything is stopped or changed
     if camera_on and mode == "sesman":  # asked before anything is stopped or changed
         cam.precheck(old.items if old else [], drive.distro())
     if udp and listen.socket:
@@ -527,6 +538,16 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
             done("emptydir", path=str(parent))
     text = with_video(with_udp(with_listen((server.path / unit).read_text(encoding="utf-8"), listen), udp),
                       chosen)
+    if mode == "sesman":
+        text = cc.with_bbr(text, bbr_on)
+        if old and old.bbr != bbr_on:
+            say("== TCP congestion control: bbr for the clients' connections now" if bbr_on
+                else "== TCP congestion control: the system's now")
+    elif bbr:
+        say(cc.USER_UNIT)
+    if record.bbr != bbr_on and mode == "sesman":
+        record.bbr = bbr_on
+        record.save()
     (units / unit).write_text(text, encoding="utf-8")
     os.chmod(units / unit, 0o644)
     done("file", path=str(units / unit))
@@ -912,6 +933,8 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     except OSError:
         unit_text = None
     checks.extend(udp_checks(record, unit_text))
+    if sesman:
+        checks.append(cc.doctor_check(cc.asks_bbr(unit_text) if unit_text is not None else record.bbr))
     units = SYSTEM_UNITS if sesman else user_units()
     for path in pinning_dropins(units, unit):
         checks.append(Check("dropin", WARN, pinning_text(path), retire_hint(path, unit, sesman)))

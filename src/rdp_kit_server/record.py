@@ -54,6 +54,9 @@ class Record:
     # Linux: install --enable-camera loaded v4l2loopback as "FreeRDP Camera" and made it load at
     # every boot (camera.py; its files and the group are items); off by default and in older records
     camera: bool = False
+    # Linux session manager: install --enable-bbr asked for BBR on the clients' connections
+    # (congestion.py); off (the system's) by default and in older records
+    bbr: bool = False
     tool_version: str = __version__
     installed: str = field(default_factory=lambda: time.strftime("%Y-%m-%d %H:%M:%S %z"))
     # what was put where, in order; uninstall undoes them last first

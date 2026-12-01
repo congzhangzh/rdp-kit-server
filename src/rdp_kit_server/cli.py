@@ -79,6 +79,8 @@ def cmd_install(args) -> int:
     if args.socket is not None and not sys.platform.startswith("linux"):
         raise Stop("--socket is for Linux's session manager; here the server listens on an address "
                    "(--bind, 127.0.0.1 by default) and a port (--port)")
+    if args.bbr is not None and not sys.platform.startswith("linux"):
+        raise Stop("--enable-bbr and --disable-bbr are for Linux's session manager")
     if args.camera is not None and not sys.platform.startswith("linux"):
         raise Stop("--enable-camera and --disable-camera are for Linux (v4l2loopback); here a client's "
                    "camera needs nothing installed")
@@ -107,6 +109,8 @@ def cmd_install(args) -> int:
     inner += video_inner_args(args)
     if args.camera is not None:
         inner.append("--enable-camera" if args.camera else "--disable-camera")
+    if args.bbr is not None:
+        inner.append("--enable-bbr" if args.bbr else "--disable-bbr")
     if args.open_firewall:
         inner.append("--open-firewall")
     if args.h264 is not None and sys.platform.startswith("linux"):
@@ -186,6 +190,12 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
     parser.add_argument("--max-bit-depth", type=int, choices=codecs.BIT_DEPTHS, default=None,
                         help=h("the most bit depth the server sends: 10 (default) or 8; HEVC only "
                                "for now"))
+    pair = parser.add_mutually_exclusive_group()
+    pair.add_argument("--enable-bbr", dest="bbr", action="store_const", const=True, default=None,
+                      help=h("Linux session manager: BBR as the TCP congestion control of the clients' "
+                             "connections (off by default: the system's)"))
+    pair.add_argument("--disable-bbr", dest="bbr", action="store_const", const=False,
+                      help=h("back to the system's TCP congestion control"))
     pair = parser.add_mutually_exclusive_group()
     pair.add_argument("--enable-camera", dest="camera", action="store_const", const=True, default=None,
                       help=h("Linux session manager: load v4l2loopback as \"FreeRDP Camera\" now and at "
@@ -392,7 +402,7 @@ def _do(args) -> int:
             if sys.platform.startswith("linux"):  # None: an update keeps its listener
                 p.install(args.mode, asked.port if asked else None, server, args.headless_user,
                           args.for_user, listen=asked, udp=args.udp, video=video, camera=args.camera,
-                          firewall=args.open_firewall)
+                          firewall=args.open_firewall, bbr=args.bbr)
             else:  # an update without --port keeps the port it has, as on Linux
                 had = rec.load(p.record_dir(args.mode))
                 port = asked.port if asked else (had.port if had else DEFAULT_PORT)
