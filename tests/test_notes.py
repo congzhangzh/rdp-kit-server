@@ -11,37 +11,38 @@ TEXT = """# notes
 ## 20261201.3
 
 - **New thing for Linux:** a long line
-  that goes on. <!-- on update: linux -->
+  that goes on. <!-- on update linux: Linux changed:
+  read this. -->
 - **Not for an update:** nothing to say.
 
 ## 20261201.2
 
-- **Windows and macOS changed:** this. <!-- on update: windows, macos -->
+- **Windows and macOS changed:** this. <!-- on update windows, macos: --x is now --y; kept. -->
 
 ## 20261201.1
 
-- **Everyone:** that. <!-- on update -->
+- **Everyone:** that. <!-- on update: Everyone: that. -->
 
 ## 20261130.9
 
-- **Old:** before. <!-- on update -->
+- **Old:** before. <!-- on update: Old. -->
 """
 
 
-def test_the_marked_bullets_after_the_old_version_up_to_the_new():
+def test_the_sentences_after_the_old_version_up_to_the_new():
     assert notes.update_lines("20261130.9", "20261201.3", "linux", TEXT) == [
-        "Everyone: that.", "New thing for Linux: a long line that goes on."]
+        "Everyone: that.", "Linux changed: read this."]
     assert notes.update_lines("20261130.9", "20261201.3", "macos", TEXT) == [
-        "Everyone: that.", "Windows and macOS changed: this."]
-    assert notes.update_lines("20261201.1", "20261201.2", "windows", TEXT) == ["Windows and macOS changed: this."]
+        "Everyone: that.", "--x is now --y; kept."]
+    assert notes.update_lines("20261201.1", "20261201.2", "windows", TEXT) == ["--x is now --y; kept."]
     assert notes.update_lines("20261201.3", "20261201.3", "linux", TEXT) == []
 
 
 def test_a_dev_build_takes_every_later_section_and_an_unknown_old_version_none():
     assert notes.update_lines("20261201.1", "0.0.1.dev4+g92076f808", "linux", TEXT) == [
-        "New thing for Linux: a long line that goes on."]
+        "Linux changed: read this."]
     assert notes.update_lines("20261201.1.dev2+gabc", "20261201.3", "linux", TEXT) == [
-        "New thing for Linux: a long line that goes on."]
+        "Linux changed: read this."]
     assert notes.update_lines("0.0.1.dev4", "20261201.3", "linux", TEXT) == []
 
 
@@ -78,7 +79,7 @@ def test_install_prints_them_after_an_update(monkeypatch, capsys, tmp_path):
     (tmp_path / "notes.md").write_text(TEXT, encoding="utf-8")
     assert cli.main(["install"]) == 0
     out = capsys.readouterr().out
-    assert "What changed for you since 20261130.9:\n  - Everyone: that.\n  - Windows and macOS changed: this.\n" in out
+    assert "What changed for you since 20261130.9:\n  - Everyone: that.\n  - --x is now --y; kept.\n" in out
     # a first install says nothing of the kind
     (tmp_path / "system" / "install.json").unlink()
     assert cli.main(["install"]) == 0

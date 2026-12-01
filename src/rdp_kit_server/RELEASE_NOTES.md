@@ -2,8 +2,9 @@
 
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release. A bullet that changes
-something for an existing install ends with `<!-- on update -->` (or `<!-- on update: linux -->`,
-windows, macos): an update prints it (notes.py), and the release page doesn't show it.
+something for an existing install carries a short sentence for it, `<!-- on update: <text> -->`
+(or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
+release page doesn't show it.
 
 ## 20261130.15
 
@@ -13,7 +14,7 @@ windows, macos): an update prints it (notes.py), and the release page doesn't sh
   exact commands to remove it.
 - **Updates take effect sooner (session manager):** a user's server with no client connected is stopped and starts with
   the new settings at the next connection; install names the ones that keep their old settings until their client
-  connects again. <!-- on update: linux -->
+  connects again.
 - **A drop-in that pins the server's arguments:** in a terminal, install asks before moving it aside
   (`.disabled-by-rdp-kit-server`), and uninstall puts it back. Without a terminal, or if you say no, it prints the
   command as before.
@@ -28,9 +29,11 @@ windows, macos): an update prints it (notes.py), and the release page doesn't sh
   ceiling (bit depth: HEVC only for now). A Linux server has no H.264 encoder, so the H.264 switch changes nothing
   there; on Windows, H.264 stays 4:2:0. Each choice is kept by an update. `doctor` shows a "Video" line. Our clients ask
   for HEVC first, so they now get HEVC instead of AV1 (encoded in software on Linux and Windows); to get AV1 again, put
-  it first in the client, or install with `--disable-hevc`. <!-- on update -->
+  it first in the client, or install with `--disable-hevc`. <!-- on update: Our clients now get HEVC instead of AV1
+  (in software on Linux and Windows). For AV1 again, put it first in the client, or run install with --disable-hevc. -->
 - **UDP's switch is renamed:** `--udp` / `--no-udp` are now `--enable-udp` / `--disable-udp` (the old names are
-  gone). An install that offered UDP keeps it. <!-- on update -->
+  gone). An install that offered UDP keeps it. <!-- on update: --udp is now --enable-udp (and --no-udp is
+  --disable-udp); your UDP choice was kept. -->
 - **Windows and macOS: `--bind` and `--enable-udp`**, as on Linux. **`--open-firewall`** lets the server through
   the firewall, never without it: on Windows one rule for the bound address, private and domain networks only; on
   macOS the application firewall allows the server. Uninstall removes it.

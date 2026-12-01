@@ -68,6 +68,9 @@ jobs:
         run: |
           awk -v head="## $GITHUB_REF_NAME" '$0 == head {on = 1; next} /^## / {if (on) exit} on' \
             src/rdp_kit_server/RELEASE_NOTES.md > notes.md
+          # the sentences an update prints (<!-- on update…: … -->, notes.py) stay off the release page,
+          # whatever a Markdown renderer makes of a comment with "--" in it
+          perl -0pi -e 's/[ \t]*<!--\s*on update.*?-->//gs' notes.md
           if ! grep -q '[^[:space:]]' notes.md; then
             echo "::error::src/rdp_kit_server/RELEASE_NOTES.md has no section '## $GITHUB_REF_NAME'"
             exit 1

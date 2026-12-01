@@ -2,10 +2,10 @@
 
 Boss Cong's rule (2026-12-01): notes come from the tool; an update prints what changed for
 them, the README and the release page are never a required read. A notes bullet that changes
-something for an existing install carries an HTML comment, invisible on the release page:
-`<!-- on update -->` for every system, `<!-- on update: linux -->` (or windows, macos, a
-comma-separated list) for some. An update from version A to B prints the marked bullets of the
-sections after A, up to B.
+something for an existing install carries a short sentence for it in an HTML comment, invisible
+on the release page (the product owner writes it with the bullet): `<!-- on update: <text> -->`
+for every system, `<!-- on update linux: <text> -->` (or windows, macos, a comma-separated list)
+for some. An update from version A to B prints the sentences of the sections after A, up to B.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import textwrap
 from pathlib import Path
 
 NOTES = Path(__file__).with_name("RELEASE_NOTES.md")
-MARK = re.compile(r"\s*<!--\s*on update(?::\s*([a-z, ]+))?\s*-->")
+MARK = re.compile(r"<!--\s*on update(?:\s+([a-z, ]+?))?\s*:\s*(.*?)\s*-->", re.S)
 
 
 def version_key(version: str) -> tuple[int, int] | None:
@@ -35,8 +35,8 @@ def _bullets(body: str) -> list[str]:
 
 
 def update_lines(old: str, new: str, system: str, text: str | None = None) -> list[str]:
-    """The marked bullets for `system` (linux, windows, macos) of the sections after `old` up
-    to `new`, oldest first, as plain sentences. Nothing when `old` isn't a tagged version (a
+    """The on-update sentences for `system` (linux, windows, macos) of the sections after `old`
+    up to `new`, oldest first. Nothing when `old` isn't a tagged version (a
     record from a source checkout: what changed since is unknown)."""
     since = version_key(old)
     until = version_key(new)
@@ -55,13 +55,11 @@ def update_lines(old: str, new: str, system: str, text: str | None = None) -> li
         if not key or key <= since or (until and key > until):
             continue
         for bullet in _bullets(body):
-            mark = MARK.search(bullet)
-            if not mark:
-                continue
-            systems = {s.strip() for s in (mark[1] or "").split(",") if s.strip()}
-            if systems and system not in systems:
-                continue
-            found.append((key, MARK.sub("", bullet).replace("**", "").strip()))
+            for mark in MARK.finditer(bullet):
+                systems = {s.strip() for s in (mark[1] or "").split(",") if s.strip()}
+                if systems and system not in systems:
+                    continue
+                found.append((key, " ".join(mark[2].split())))
     return [line for _, line in sorted(found, key=lambda kv: kv[0])]
 
 

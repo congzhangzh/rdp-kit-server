@@ -163,7 +163,7 @@ check "install again: the idle shadow server is stopped, to start with the new s
     "$(grep "shadow server" "$OUT/install-again.log")"
 check "install again: it says what changed since 20261130.13, from the release notes (C12)" \
     'grep -q "^What changed for you since 20261130.13:" "$OUT/install-again.log" &&
-     grep -q "^  - Video codecs, one switch each:" "$OUT/install-again.log" && grep -q "^  - UDP.s switch is renamed:" "$OUT/install-again.log"' \
+     grep -q -- "^  - --udp is now --enable-udp" "$OUT/install-again.log" && grep -q "^  - Our clients now get HEVC instead of AV1" "$OUT/install-again.log"' \
     "$(grep -A1 "What changed" "$OUT/install-again.log" | tail -1 | cut -c1-80)"
 
 # the switches (the product owner's v2): the codecs in the unit, kept by an update; --udp is gone
