@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import os
-import pwd
 import subprocess
 
 import pytest
@@ -41,6 +40,8 @@ def test_connected_ends_are_counted_not_the_listener(box):
 @linux_only
 def test_only_idle_shadow_servers_are_stopped(box, monkeypatch, capsys):
     linux = box.linux
+    import pwd  # Linux only (this module's Windows tests run everywhere)
+
     me = pwd.getpwuid(os.getuid())
     (box.tmp / "run-user" / str(me.pw_uid)).mkdir(parents=True)
     sock = box.tmp / "run-user" / str(me.pw_uid) / linux.SHADOW_SOCKET
