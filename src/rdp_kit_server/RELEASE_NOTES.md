@@ -3,6 +3,17 @@
 Each release tag (yyyymmdd.N) needs its own section here, `## <tag>`: release.yml publishes
 only a tag that has one, and that section becomes the GitHub release.
 
+## 20261130.12
+
+- Carries the FreeRDP shadow server 20261130.12 from rdp-release-kit 20261201.2.
+- **KDE Plasma: the server for your own desktop now shares it as it is** (no more resolution changes), so install
+  allows it again and `doctor` no longer warns. The note at the top of Notes is gone.
+- **Linux: sway as a desktop** in the session manager (`sway` in `~/.config/freerdp/sesman/desktop`, sway 1.12 or newer),
+  and a Plasma or sway you're logged in to is shared as it is. "Choose your desktop" in the README, four languages.
+- **A session without a sound output now gets one from the server** (FreeRDP speaker), so sound works on computers
+  without a sound card too.
+- **HEVC from the server** in software (Kvazaar): 4:2:0 and 4:4:4, 8 and 10-bit, for clients that ask for HEVC first.
+
 ## 20261130.11
 
 - **Safety: on KDE Plasma (Wayland), install no longer sets up the server for your own desktop**, which could change

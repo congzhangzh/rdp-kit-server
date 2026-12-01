@@ -166,23 +166,3 @@ def test_an_update_records_the_rdp_kit_server_that_made_it(nowhere, monkeypatch)
     assert (again.server_version, again.kit_release, again.tool_version) == ("2", "k2", rec.__version__)
     assert again.installed == r.installed  # when it was first installed stays
 
-
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux picks a mode by the desktop")
-@pytest.mark.parametrize("asked", [None, "user-unit"])
-def test_kde_wayland_refuses_the_user_unit(monkeypatch, asked):
-    """Safety (2026-12-01): the shipped server's KWin subsystem follows the client's size, so in a
-    user's own KDE Plasma (Wayland) it would change the real monitor's mode at connect."""
-    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
-    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
-    with pytest.raises(Stop, match="real monitor.s resolution"):
-        cli.pick_mode(asked)
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux picks a mode by the desktop")
-def test_kde_on_x11_and_the_session_manager_stay_allowed(monkeypatch):
-    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
-    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
-    assert cli.pick_mode(None)[0] == "user-unit"
-    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
-    assert cli.pick_mode("sesman")[0] == "sesman"
-    assert cli.pick_mode("headless")[0] == "sesman"

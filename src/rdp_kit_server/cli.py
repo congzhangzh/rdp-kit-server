@@ -33,22 +33,6 @@ def plat():
     return p
 
 
-# Safety (2026-12-01): FreeRDP 20261130.11's KWin subsystem follows the client's size, so a server in a
-# user's OWN KDE Plasma (Wayland) session changes that user's real monitor mode at connect. Until a kit
-# whose server mirrors a session of the user's own, the user unit is refused there.
-KDE_USER_UNIT_HAZARD = ("this computer runs KDE Plasma, where this version's server would change your real "
-                        "monitor's resolution when someone connects. Use the session manager instead; it "
-                        "gives you a separate Plasma session of your own when you aren't logged in at this "
-                        "computer: uvx rdp-kit-server install --mode headless, then write plasma in "
-                        "~/.config/freerdp/sesman/desktop")
-
-
-def kde_wayland(desktop: str | None = None, session_type: str | None = None) -> bool:
-    desktop = _desktop() if desktop is None else desktop
-    session_type = os.environ.get("XDG_SESSION_TYPE", "") if session_type is None else session_type
-    return "KDE" in desktop.upper() and session_type.lower() == "wayland"
-
-
 def pick_mode(asked: str | None) -> tuple[str, bool, str]:
     """(mode, headless, why): Windows and macOS have one way; Linux picks by the desktop
     (the PO's decision, 2026-11-28: beginners never choose), --mode overrides."""
@@ -61,12 +45,8 @@ def pick_mode(asked: str | None) -> tuple[str, bool, str]:
     if asked == "sesman":
         return "sesman", False, "mode: session manager (--mode sesman)"
     if asked == "user-unit":
-        if kde_wayland():
-            raise Stop(KDE_USER_UNIT_HAZARD)
         return "user-unit", False, "mode: your own desktop (--mode user-unit)"
     desktop = _desktop()
-    if kde_wayland(desktop):
-        raise Stop(KDE_USER_UNIT_HAZARD)
     if "GNOME" in desktop.upper() or (not desktop and shutil.which("gnome-shell")):
         return "sesman", False, "mode: session manager (GNOME sessions, also before anyone logs in)"
     if desktop:
