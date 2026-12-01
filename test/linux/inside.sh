@@ -209,6 +209,27 @@ rm -rf $UNIT.d
 systemctl daemon-reload
 as "$TOOL install --mode headless --enable-av2" > "$OUT/install-after-dropin.log" 2>&1
 
+# --enable-bbr (Linux session manager): with a session manager that knows --tcp-congestion (the kit's
+# next90 on) and tcp_bbr loaded on the runner (test.yml), the unit asks for bbr and the session
+# manager logs bbr for a connection
+if /opt/freerdp-host/bin/freerdp-shadow-sesman --help 2>&1 | grep -q -- "--tcp-congestion"; then
+    as "$TOOL install --mode headless --enable-bbr" > "$OUT/install-bbr.log" 2>&1
+    code=$?
+    since=$(date +%s)
+    DISPLAY=:99 timeout 30 "$CLIENT" /v:127.0.0.1:3388 /u:tester /p:"$PW" /cert:ignore /sec:tls /auth-only \
+        > "$OUT/bbr-auth.out" 2>&1
+    sleep 2
+    journalctl -u freerdp-shadow-sesman --since "@$since" -o cat --no-pager > "$OUT/sesman-bbr.log" 2>&1
+    check "bbr: --enable-bbr puts --tcp-congestion bbr in the unit, and the session manager logs bbr for a connection" \
+        '[ $code = 0 ] && grep -q "freerdp-shadow-sesman --tcp-congestion bbr " $UNIT &&
+         grep -q "TCP congestion control bbr (asked for bbr)" "$OUT/sesman-bbr.log"' \
+        "exit $code; $(grep "TCP congestion" "$OUT/sesman-bbr.log" | tail -1)"
+    as "$TOOL install --mode headless --disable-bbr" > "$OUT/install-bbr-off.log" 2>&1
+    check "bbr: --disable-bbr takes it out of the unit" '! grep -q -- "--tcp-congestion" $UNIT'
+else
+    echo "INFO  bbr: this kit's session manager has no --tcp-congestion yet; the check runs from the next90 pin"
+fi
+
 # --enable-camera: the container has no v4l2loopback, so it stops before the session manager does
 as "$TOOL install --mode headless --enable-camera" > "$OUT/install-camera.log" 2>&1
 code=$?
