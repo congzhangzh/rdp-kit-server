@@ -17,7 +17,34 @@ from rdp_kit_server.checks import FIX, INFO, OFF, OK, Check
 from rdp_kit_server.util import Stop, copy_server, listens, remove_tree, run, say, wait_listens
 
 SERVICE = "FreeRDPShadow"
-SITE_REMOVE = r".\freerdp-shadow-service.exe uninstall (in the folder you installed it from)"
+
+
+def service_binary(qc: str | None = None) -> str | None:
+    """The program of the FreeRDPShadow service, from `sc.exe qc` (BINARY_PATH_NAME, quoted or
+    not, its arguments after it); None when it can't be read."""
+    if qc is None:
+        out = run(["sc.exe", "qc", SERVICE], check=False, quiet=True)
+        qc = out.stdout if out.returncode == 0 else ""
+    for line in qc.splitlines():
+        key, _, value = line.partition(":")
+        if key.strip() != "BINARY_PATH_NAME":
+            continue
+        value = value.strip()
+        if value.startswith('"'):
+            return value[1:].split('"', 1)[0] or None
+        lower = value.lower()
+        return value[:lower.index(".exe") + 4] if ".exe" in lower else (value.split()[0] if value else None)
+    return None
+
+
+def foreign_service(exe: str | None) -> str:
+    """The refusal for a FreeRDPShadow rdp-kit-server didn't install, with the exact command."""
+    if exe:
+        return (f"a {SERVICE} service is already installed, but not by rdp-kit-server ({exe}). Remove it "
+                f'first, in an administrator PowerShell:\n  & "{exe}" uninstall\nthen run: uvx rdp-kit-server install')
+    return (f"a {SERVICE} service is already installed, but not by rdp-kit-server. `sc.exe qc {SERVICE}` shows "
+            "where it is (BINARY_PATH_NAME); run that program with \"uninstall\" in an administrator "
+            "PowerShell, then run: uvx rdp-kit-server install")
 
 
 def program_dir() -> Path:
@@ -111,8 +138,7 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
     target = server_dir()
     if not old:
         if service_exists():
-            raise Stop(f"the service {SERVICE} is there, but rdp-kit-server did not install it. "
-                       f"Remove that one first: {SITE_REMOVE}")
+            raise Stop(foreign_service(service_binary()))
         if target.exists():
             raise Stop(f"{target} is there, but rdp-kit-server did not put it there: remove it first")
         if listens(port, host=listen.probe_host()):

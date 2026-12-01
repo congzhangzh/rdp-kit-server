@@ -38,12 +38,31 @@ SERVER_BINARY = APP / "Contents" / "MacOS" / "freerdp-shadow-cli"
 # blocks programs, not ports. --open-firewall (never by default) adds the server and unblocks
 # it; uninstall removes it. The pf packet filter is left alone.
 SOCKETFILTERFW = "/usr/libexec/ApplicationFirewall/socketfilterfw"
-SITE_REMOVE = "sudo bash /Applications/FreeRDP-Shadow.app/Contents/Resources/uninstall-daemon.sh --app"
 GRANTS = ("System Settings > Privacy & Security > Screen & System Audio Recording and Accessibility: "
           "allow FreeRDP Shadow (+, then Command-Shift-G: "
           f"{APP}/Contents/MacOS/freerdp-shadow-agent), then: "
           f"launchctl kickstart -k gui/$(id -u)/{AGENT} "
           "(if an old FreeRDP Shadow entry is listed, remove it with − first)")
+
+
+def foreign_install(there: Path) -> str:
+    """The refusal for a kit install rdp-kit-server didn't make, with the exact commands: the app's
+    own uninstaller when it has one, else what it would do (stop the jobs, remove them and the app)."""
+    script = APP / "Contents" / "Resources" / "uninstall-daemon.sh"
+    head = (f"{there} is there, but rdp-kit-server did not install it (an install by hand from the kit). "
+            "Remove it first, in Terminal:\n")
+    if script.exists():
+        return head + f"  sudo bash {script} --app\nthen run: uvx rdp-kit-server install"
+    jobs = [p for p in (DAEMON_PLIST, LEGACY_DAEMON_PLIST) if p.exists()]
+    agents = [p for p in (AGENT_PLIST, LEGACY_AGENT_PLIST) if p.exists()]
+    lines = [f"  sudo launchctl bootout system/{p.stem}" for p in jobs]
+    lines += [f"  launchctl bootout gui/$(id -u)/{p.stem}" for p in agents]
+    files = " ".join(f"'{p}'" for p in [*jobs, *agents])
+    if files:
+        lines.append(f"  sudo rm -f {files}")
+    if APP.exists():
+        lines.append(f"  sudo rm -rf '{APP}'")
+    return head + "\n".join(lines) + "\nthen run: uvx rdp-kit-server install"
 
 
 def record_dir(mode: str) -> Path:
@@ -72,8 +91,7 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
     if not old:
         for there in (APP, DAEMON_PLIST, AGENT_PLIST, LEGACY_DAEMON_PLIST, LEGACY_AGENT_PLIST):
             if there.exists():
-                raise Stop(f"{there} is there, but rdp-kit-server did not install it (an install by "
-                           f"hand from the site?). Remove that one first: {SITE_REMOVE}")
+                raise Stop(foreign_install(there))
         if listens(port, host=listen.probe_host()):
             raise Stop(f"something already listens on {listen.text()}. Stop it, or choose another "
                        "port: rdp-kit-server install --port <port> (never 3389)")

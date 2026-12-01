@@ -90,3 +90,55 @@ def test_windows_never_opens_the_firewall_unasked_or_for_loopback(win, capsys):
     assert "--open-firewall: nothing to open, the server listens on 127.0.0.1 only" in capsys.readouterr().out
     assert not any(c[3:5] == ["add", "rule"] for c in win.ran)
     assert not any(i["kind"] == "firewall" for i in record.items)
+
+
+# --- an install by hand from the kit: the refusal names the exact command -------------------
+
+
+QC = r"""[SC] QueryServiceConfig SUCCESS
+
+SERVICE_NAME: FreeRDPShadow
+        TYPE               : 10  WIN32_OWN_PROCESS
+        START_TYPE         : 2   AUTO_START
+        BINARY_PATH_NAME   : "C:\Users\me\Downloads\freerdp-host-20261125.1-windows-x86_64\freerdp-shadow-service.exe" run --log C:\logs
+        DISPLAY_NAME       : FreeRDP Shadow
+"""
+
+
+def test_windows_reads_the_services_program():
+    assert windows.service_binary(QC) == (
+        r"C:\Users\me\Downloads\freerdp-host-20261125.1-windows-x86_64\freerdp-shadow-service.exe")
+    assert windows.service_binary("BINARY_PATH_NAME   : C:\\kit\\freerdp-shadow-service.exe run") == (
+        "C:\\kit\\freerdp-shadow-service.exe")
+    assert windows.service_binary("") is None
+
+
+def test_windows_refusal_is_ready_to_paste():
+    exe = r"C:\kit\freerdp-shadow-service.exe"
+    assert windows.foreign_service(exe) == (
+        rf"a FreeRDPShadow service is already installed, but not by rdp-kit-server ({exe}). Remove it first, "
+        f'in an administrator PowerShell:\n  & "{exe}" uninstall\nthen run: uvx rdp-kit-server install')
+    assert "sc.exe qc FreeRDPShadow" in windows.foreign_service(None)
+
+
+def test_macos_refusal_uses_the_apps_uninstaller_or_spells_it_out(monkeypatch, tmp_path):
+    app = tmp_path / "FreeRDP-Shadow.app"
+    daemon = tmp_path / f"{macos.DAEMON}.plist"
+    agent = tmp_path / f"{macos.AGENT}.plist"
+    monkeypatch.setattr(macos, "APP", app)
+    monkeypatch.setattr(macos, "DAEMON_PLIST", daemon)
+    monkeypatch.setattr(macos, "AGENT_PLIST", agent)
+    monkeypatch.setattr(macos, "LEGACY_DAEMON_PLIST", tmp_path / "none-d.plist")
+    monkeypatch.setattr(macos, "LEGACY_AGENT_PLIST", tmp_path / "none-a.plist")
+    daemon.write_text("<plist/>", encoding="utf-8")
+    agent.write_text("<plist/>", encoding="utf-8")
+    (app / "Contents" / "MacOS").mkdir(parents=True)
+    assert macos.foreign_install(daemon) == (
+        f"{daemon} is there, but rdp-kit-server did not install it (an install by hand from the kit). Remove it "
+        f"first, in Terminal:\n  sudo launchctl bootout system/{macos.DAEMON}\n"
+        f"  launchctl bootout gui/$(id -u)/{macos.AGENT}\n  sudo rm -f '{daemon}' '{agent}'\n"
+        f"  sudo rm -rf '{app}'\nthen run: uvx rdp-kit-server install")
+    script = app / "Contents" / "Resources" / "uninstall-daemon.sh"
+    script.parent.mkdir(parents=True)
+    script.write_text("#!/bin/bash\n", encoding="utf-8")
+    assert f"  sudo bash {script} --app\nthen run: uvx rdp-kit-server install" in macos.foreign_install(daemon)
