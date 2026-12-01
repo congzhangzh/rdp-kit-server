@@ -31,9 +31,6 @@ SYS_MODULE = Path("/sys/module/v4l2loopback")
 VIDEO4LINUX = Path("/sys/class/video4linux")
 GROUP = "video"
 LOAD_NOW = f"sudo modprobe v4l2loopback {OPTIONS}"
-NOT_USER_UNIT = ("--enable-camera changes the system (a kernel module, files in /etc, the group video), "
-                 "and this install runs without root. Use the session manager's install "
-                 "(--mode sesman), or do it by hand: README.txt's camera part")
 
 
 def install_command(tool: str) -> str:
