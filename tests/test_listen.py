@@ -423,12 +423,13 @@ def test_sesman_has_socket_reads_help_on_stderr(monkeypatch, tmp_path):
 
 
 @linux_only
-def test_remove_socket_removes_only_a_socket(tmp_path, capsys):
+def test_remove_socket_removes_only_a_socket(tmp_path, capsys, monkeypatch):
     from rdp_kit_server import linux
 
     path = tmp_path / "s.socket"
+    monkeypatch.chdir(tmp_path)  # bound by a short relative name: a deep tmp_path passes AF_UNIX's 108 bytes
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.bind(str(path))
+    s.bind(path.name)
     s.close()
     linux._remove_socket(str(path))
     assert not path.exists() and f"== removed the socket {path}" in capsys.readouterr().out
