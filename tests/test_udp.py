@@ -336,16 +336,37 @@ def test_the_flags_parse_to_on_off_and_keep():
         assert cli._inner_parser().parse_args(["install", "--mode", "user-unit", *argv]).udp is want
 
 
-def test_other_platforms_refuse_udp(bundled, monkeypatch, capsys):
+def test_other_platforms_take_udp_bind_and_the_firewall_but_not_a_socket(bundled, monkeypatch, capsys):
+    """Windows and macOS (the product owner's v2, 2026-12-01): --bind, --enable-udp and
+    --open-firewall go through to the install that runs with the rights; --socket stays Linux's."""
+    asked = []
+
     class Elsewhere:
-        pass
+        @staticmethod
+        def needs_admin(mode):
+            return True
+
+        @staticmethod
+        def why_admin(mode, port, headless_user):
+            return []
+
+        @staticmethod
+        def record_dir(mode):
+            return bundled.parent / "system"
 
     monkeypatch.setattr(cli, "plat", lambda: Elsewhere)
+    monkeypatch.setattr(cli, "is_admin", lambda: False)
+    monkeypatch.setattr(cli, "run_as_admin", lambda inner, why: asked.append(inner) or 0)
     for platform in ("win32", "darwin"):
         monkeypatch.setattr(cli.sys, "platform", platform)
-        assert cli.main(["install", "--enable-udp"]) == 2
-        assert "rdp-kit-server: --enable-udp is for Linux for now; this server offers TCP only" in \
-            capsys.readouterr().out
+        assert cli.main(["install", "--bind", "192.0.2.5", "--enable-udp", "--open-firewall"]) == 0
+        inner = cli._inner_parser().parse_args(asked[-1][1:])
+        assert (inner.bind, inner.udp, inner.open_firewall) == ("192.0.2.5", True, True)
+        assert cli.main(["install", "--socket"]) == 2
+        assert "--socket is for Linux's session manager" in capsys.readouterr().out
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    assert cli.main(["install", "--open-firewall"]) == 2
+    assert "--open-firewall is for Windows and macOS for now" in capsys.readouterr().out
 
 
 @linux_only

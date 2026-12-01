@@ -707,18 +707,9 @@ def _version(opt: Path, record: rec.Record, bundled: Server | None) -> Check:
 
 def udp_checks(record: rec.Record, unit_text: str | None) -> list[Check]:
     """Is UDP offered, and where: the unit's ExecStart= says it (the source of truth on disk),
-    the record when the unit can't be read. UDP never crosses an SSH tunnel (ssh -L forwards
-    TCP only), so on a loopback address or a socket no client gets it."""
+    the record when the unit can't be read."""
     on = offers_udp(unit_text) if unit_text is not None else record.udp
-    if not on:
-        return [Check("udp", OFF, "UDP: off")]
-    where = lis.of(record)
-    checks = [Check("udp", OK, f'UDP offered on {where.text()} (for clients that tick "Use UDP")')]
-    if where.local():
-        checks.append(Check("udp-tunnel", WARN, "UDP can't cross an SSH tunnel (ssh -L), so clients on the "
-                            "tunnel stay on TCP. For UDP, bind an address they reach directly (your mesh)",
-                            "uvx rdp-kit-server install --bind <mesh address>"))
-    return checks
+    return lis.udp_checks(lis.of(record), on)
 
 
 def _encoder(cli: Path) -> Check:

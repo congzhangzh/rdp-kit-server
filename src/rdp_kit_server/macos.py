@@ -14,6 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from rdp_kit_server import codecs
+from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, Check
@@ -31,6 +32,12 @@ LEGACY_DAEMON = f"{LEGACY}.daemon"
 LEGACY_DAEMON_PLIST = Path(f"/Library/LaunchDaemons/{LEGACY_DAEMON}.plist")
 LEGACY_AGENT_PLIST = Path(f"/Library/LaunchAgents/{LEGACY}.agent.plist")
 LOGS = Path("/var/log/freerdp-shadow")
+# the daemon's program, the one that accepts the connections
+SERVER_BINARY = APP / "Contents" / "MacOS" / "freerdp-shadow-cli"
+# macOS's Application Firewall (System Settings > Network > Firewall; off by default) allows or
+# blocks programs, not ports. --open-firewall (never by default) adds the server and unblocks
+# it; uninstall removes it. The pf packet filter is left alone.
+SOCKETFILTERFW = "/usr/libexec/ApplicationFirewall/socketfilterfw"
 SITE_REMOVE = "sudo bash /Applications/FreeRDP-Shadow.app/Contents/Resources/uninstall-daemon.sh --app"
 GRANTS = ("System Settings > Privacy & Security > Screen & System Audio Recording and Accessibility: "
           "allow FreeRDP Shadow (+, then Command-Shift-G: "
@@ -52,20 +59,27 @@ def why_admin(mode: str, port: int, headless_user: str | None) -> list[str]:
             "keep a record of what it added (so uninstall removes exactly that)"]
 
 def install(mode: str, port: int, server: Server, headless_user: str | None = None,
-            for_user: str | None = None, video: dict | None = None) -> rec.Record:
+            for_user: str | None = None, video: dict | None = None, listen: lis.Listen | None = None,
+            udp: bool | None = None, firewall: bool | None = None) -> rec.Record:
+    """listen: --bind/--port (None: an update keeps its own); udp: --enable-udp/--disable-udp,
+    None keeps; firewall: --open-firewall (True) lets the server through the Application Firewall."""
     folder = record_dir(mode)
     old = rec.load(folder)
     chosen = codecs.merged(codecs.of(old) if old else None, video or {})
+    listen = listen or (lis.of(old) if old else lis.Listen(port=port))
+    port = listen.port
+    udp = (old.udp if old else False) if udp is None else udp
     if not old:
         for there in (APP, DAEMON_PLIST, AGENT_PLIST, LEGACY_DAEMON_PLIST, LEGACY_AGENT_PLIST):
             if there.exists():
                 raise Stop(f"{there} is there, but rdp-kit-server did not install it (an install by "
                            f"hand from the site?). Remove that one first: {SITE_REMOVE}")
-        if listens(port):
-            raise Stop(f"something already listens on 127.0.0.1:{port}. Stop it, or choose another "
+        if listens(port, host=listen.probe_host()):
+            raise Stop(f"something already listens on {listen.text()}. Stop it, or choose another "
                        "port: rdp-kit-server install --port <port> (never 3389)")
         record = rec.new(folder, mode=mode, port=port, server_version=server.version,
-                         kit_release=server.kit_release)
+                         kit_release=server.kit_release, udp=udp)
+        lis.store(record, listen)
         codecs.store(record, chosen)
         record.save()
         # the daemon's server runs as root and makes its certificate in root's home; recorded
@@ -82,16 +96,36 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
             f"(kit {server.kit_release})")
         if codecs.of(old) != chosen:
             say(f"== {codecs.summary(chosen)} now")
+        if lis.of(old) != listen:
+            say(f"== it listened on {lis.of(old).text()}, now on {listen.text()}")
+        if old.udp != udp:
+            say("== UDP: offered now" if udp else "== UDP: off now")
         record.updating_to(server.version, server.kit_release)
-        record.port = port
+        lis.store(record, listen)
+        record.udp = udp
         codecs.store(record, chosen)
         record.save()
-    # it stops what it installed before, copies the app, starts both and says what to allow; the
-    # codec options go after the kit's own in the daemon's plist, and win over them (codecs.py)
+    # it stops what it installed before, copies the app, starts both and says what to allow; these
+    # options go after the kit's own in the daemon's plist, and win over them (each carries a
+    # value: codecs.py)
     say("== install-daemon.sh (the kit's own)")
     run(["/bin/bash", str(server.path / "install-daemon.sh"), "--port", str(port), "--",
-         *codecs.args(chosen, "macos")], timeout=180)
+         *daemon_args(listen, chosen, udp)], timeout=180)
+    had = any(i["kind"] == "appfirewall" for i in record.items)
+    if firewall and not had:
+        if listen.local():
+            say(f"== --open-firewall: nothing to open, the server listens on {listen.bind} only")
+        else:
+            say(f"== the Application Firewall: allowing {SERVER_BINARY}")
+            record.add("appfirewall", app=str(SERVER_BINARY))
+            run([SOCKETFILTERFW, "--add", str(SERVER_BINARY)], check=False)
+            run([SOCKETFILTERFW, "--unblockapp", str(SERVER_BINARY)], check=False)
     return record
+
+
+def daemon_args(listen: lis.Listen, video: codecs.Video, udp: bool) -> list[str]:
+    """The daemon's options after the kit's own: where it listens, the codecs, UDP."""
+    return [f"/bind-address:{listen.bind}", *codecs.args(video, "macos"), *(["/multitransport"] if udp else [])]
 
 
 def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
@@ -99,6 +133,10 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
         said = rec.undo_state(item["kind"], Path(item["path"]))
         if said:
             say(said)
+        return
+    if item["kind"] == "appfirewall":
+        say(f"== the Application Firewall: removing {item['app']}")
+        run([SOCKETFILTERFW, "--remove", item["app"]], check=False)
         return
     if item["kind"] != "daemon":
         say(f"   (unknown item {item['kind']}: left alone)")
@@ -142,7 +180,8 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
         checks.append(Check("version", INFO, f"the server's version: not found in {APP}"))
     # The grants cannot be read without Full Disk Access; the daemon opens its port only once
     # an agent said hello, so a port that listens means the agent got that far.
-    if listens(record.port):
+    where = lis.of(record)
+    if listens(record.port, host=where.probe_host()):
         checks.append(Check("grants", INFO, "Screen Recording and Accessibility: the agent is up; if a "
                             "client sees a black screen or cannot type, allow them", GRANTS))
     else:
@@ -154,7 +193,21 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     checks.append(_encoder())
     checks.append(_ssh())
     checks.append(Check("video", INFO, codecs.summary(codecs.of(record))))
+    checks.extend(lis.udp_checks(where, record.udp))
+    if not where.local() and app_firewall_blocks():
+        checks.append(Check("firewall-app", INFO, "the Application Firewall is on and doesn't allow the "
+                            "server yet: other computers may be blocked (macOS asks once at the first "
+                            "connection)", f"uvx rdp-kit-server install --bind {where.bind} --open-firewall"))
     return checks
+
+
+def app_firewall_blocks() -> bool:
+    """The Application Firewall is on and the server isn't allowed through it."""
+    state = run([SOCKETFILTERFW, "--getglobalstate"], check=False, quiet=True).stdout
+    if "enabled" not in state.lower():
+        return False
+    out = run([SOCKETFILTERFW, "--getappblocked", str(SERVER_BINARY)], check=False, quiet=True)
+    return "permitted" not in (out.stdout + out.stderr).lower()
 
 
 def _app_version() -> str | None:

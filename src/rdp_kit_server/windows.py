@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 
 from rdp_kit_server import codecs
+from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server, manifest_version
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, Check
@@ -44,10 +45,35 @@ def why_admin(mode: str, port: int, headless_user: str | None) -> list[str]:
             f"add the service {SERVICE} (it may send Ctrl+Alt+Del; uninstall puts that back)",
             "keep a record of what it added (so uninstall removes exactly that)"]
 
-def server_args(port: int, video: codecs.Video | None = None) -> list[str]:
-    """The site's options (install.json "windows"), the port aside, with the codecs chosen
-    (H.264 stays at 4:2:0 here: codecs.args)."""
-    return ["/bind-address:127.0.0.1", f"/port:{port}", *codecs.args(video or codecs.Video(), "windows")]
+# --open-firewall (never by default; the product owner's v2, 2026-12-01): one inbound rule per
+# protocol under this name, for the bound address and the Private and Domain profiles only (never
+# Public: a café's Wi-Fi); uninstall deletes the rules by this name
+FIREWALL_RULE = f"rdp-kit-server {SERVICE}"
+
+
+def server_args(port: int, video: codecs.Video | None = None, listen: lis.Listen | None = None,
+                udp: bool = False) -> list[str]:
+    """The site's options (install.json "windows") with the listener, the codecs chosen (H.264
+    stays at 4:2:0 here: codecs.args) and RDP's UDP transport when asked."""
+    listen = listen or lis.Listen(port=port)
+    return [f"/bind-address:{listen.bind}", f"/port:{listen.port}",
+            *codecs.args(video or codecs.Video(), "windows"), *(["/multitransport"] if udp else [])]
+
+
+def firewall_commands(listen: lis.Listen, udp: bool) -> list[list[str]]:
+    local = "any" if listen.bind in ("0.0.0.0", "::") else listen.bind
+    return [["netsh", "advfirewall", "firewall", "add", "rule", f"name={FIREWALL_RULE}", "dir=in",
+             "action=allow", f"protocol={proto}", f"localport={listen.port}", f"localip={local}",
+             "profile=private,domain"] for proto in (["TCP", "UDP"] if udp else ["TCP"])]
+
+
+def firewall_delete() -> list[str]:
+    return ["netsh", "advfirewall", "firewall", "delete", "rule", f"name={FIREWALL_RULE}"]
+
+
+def has_firewall_rule() -> bool:
+    return run(["netsh", "advfirewall", "firewall", "show", "rule", f"name={FIREWALL_RULE}"],
+               check=False, quiet=True).returncode == 0
 
 
 def service_exists() -> bool:
@@ -71,10 +97,17 @@ def system_roaming() -> Path:
 
 
 def install(mode: str, port: int, server: Server, headless_user: str | None = None,
-            for_user: str | None = None, video: dict | None = None) -> rec.Record:
+            for_user: str | None = None, video: dict | None = None, listen: lis.Listen | None = None,
+            udp: bool | None = None, firewall: bool | None = None) -> rec.Record:
+    """listen: --bind/--port (None: an update keeps its own; port is the old signature's);
+    udp: --enable-udp/--disable-udp, None keeps; firewall: --open-firewall (True) adds the rule."""
     folder = record_dir(mode)
     old = rec.load(folder)
     chosen = codecs.merged(codecs.of(old) if old else None, video or {})
+    listen = listen or (lis.of(old) if old else lis.Listen(port=port))
+    port = listen.port
+    udp = (old.udp if old else False) if udp is None else udp
+    had_rule = bool(old) and any(i["kind"] == "firewall" for i in old.items)
     target = server_dir()
     if not old:
         if service_exists():
@@ -82,11 +115,12 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
                        f"Remove that one first: {SITE_REMOVE}")
         if target.exists():
             raise Stop(f"{target} is there, but rdp-kit-server did not put it there: remove it first")
-        if listens(port):
-            raise Stop(f"something already listens on 127.0.0.1:{port}. Stop it, or choose another "
+        if listens(port, host=listen.probe_host()):
+            raise Stop(f"something already listens on {listen.text()}. Stop it, or choose another "
                        "port: rdp-kit-server install --port <port> (never 3389)")
         record = rec.new(folder, mode=mode, port=port, server_version=server.version,
-                         kit_release=server.kit_release)
+                         kit_release=server.kit_release, udp=udp)
+        lis.store(record, listen)
         codecs.store(record, chosen)
         record.save()
     else:
@@ -98,8 +132,13 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
         record.items = [i for i in record.items if i["kind"] != "service"]
         if codecs.of(old) != chosen:
             say(f"== {codecs.summary(chosen)} now")
+        if lis.of(old) != listen:
+            say(f"== it listened on {lis.of(old).text()}, now on {listen.text()}")
+        if old.udp != udp:
+            say("== UDP: offered now" if udp else "== UDP: off now")
         record.updating_to(server.version, server.kit_release)
-        record.port = port
+        lis.store(record, listen)
+        record.udp = udp
         codecs.store(record, chosen)
         record.save()
 
@@ -124,11 +163,27 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
     say(f"== the service {SERVICE}")
     record.add("service", name=SERVICE, exe=str(target / "freerdp-shadow-service.exe"))
     run([str(target / "freerdp-shadow-service.exe"), "install", "--log", str(logs_dir()),
-         "--allow-sas", "--", *server_args(port, chosen)])
-    if not wait_listens(port, 20):
-        raise Stop(f"the service {SERVICE} started but does not listen on 127.0.0.1:{port}: "
+         "--allow-sas", "--", *server_args(port, chosen, listen, udp)])
+    if firewall or had_rule:  # an update keeps a rule it made, for the listener it has now
+        _open_firewall(record, listen, udp)
+    if not wait_listens(port, 20, host=listen.probe_host()):
+        raise Stop(f"the service {SERVICE} started but does not listen on {listen.text()}: "
                    f"see {logs_dir()}")
     return record
+
+
+def _open_firewall(record: rec.Record, listen: lis.Listen, udp: bool) -> None:
+    run(firewall_delete(), check=False, quiet=True)  # its own rules, as they were
+    record.items = [i for i in record.items if i["kind"] != "firewall"]
+    if listen.local():
+        say(f"== --open-firewall: nothing to open, the server listens on {listen.bind} only")
+        record.save()
+        return
+    say(f"== Windows Firewall: {FIREWALL_RULE}, {'TCP and UDP' if udp else 'TCP'} port {listen.port} "
+        f"on {listen.bind}, Private and Domain networks only")
+    record.add("firewall", name=FIREWALL_RULE)
+    for cmd in firewall_commands(listen, udp):
+        run(cmd)
 
 
 def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
@@ -142,6 +197,9 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
             else:  # its folder went first, by hand
                 run(["sc.exe", "stop", SERVICE], check=False)
                 run(["sc.exe", "delete", SERVICE], check=False)
+    elif kind == "firewall":
+        say(f"== removing the Windows Firewall rules {item['name']}")
+        run(["netsh", "advfirewall", "firewall", "delete", "rule", f"name={item['name']}"], check=False)
     elif kind == "dir":
         if remove_tree(Path(item["path"])):
             say(f"== removed {item['path']}")
@@ -179,6 +237,13 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     checks.append(_encoder())
     checks.append(_ssh())
     checks.append(Check("video", INFO, codecs.summary(codecs.of(record))))
+    where = lis.of(record)
+    checks.extend(lis.udp_checks(where, record.udp))
+    if not where.local() and not has_firewall_rule():
+        checks.append(Check("firewall-rule", INFO, f"no Windows Firewall rule of rdp-kit-server lets port "
+                            f"{where.port} in: other computers may be blocked",
+                            f"uvx rdp-kit-server install --bind {where.bind} --open-firewall"
+                            + (" --enable-udp" if record.udp else "")))
     return checks
 
 

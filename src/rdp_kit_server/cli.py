@@ -77,11 +77,12 @@ def cmd_install(args) -> int:
         raise Stop(str(e)) from e
     if args.mode and sys.platform != "linux":
         raise Stop("--mode is for Linux")
-    if (args.bind is not None or args.socket is not None) and not sys.platform.startswith("linux"):
-        raise Stop("--bind and --socket are for Linux for now; here the server listens on "
-                   "127.0.0.1 (--port chooses the port)")
-    if args.udp and not sys.platform.startswith("linux"):
-        raise Stop("--enable-udp is for Linux for now; this server offers TCP only")
+    if args.socket is not None and not sys.platform.startswith("linux"):
+        raise Stop("--socket is for Linux's session manager; here the server listens on an address "
+                   "(--bind, 127.0.0.1 by default) and a port (--port)")
+    if args.open_firewall and sys.platform.startswith("linux"):
+        raise Stop("--open-firewall is for Windows and macOS for now; on Linux, let the port in with "
+                   "your firewall's own tool (firewalld, ufw)")
     if args.camera is not None and not sys.platform.startswith("linux"):
         raise Stop("--enable-camera and --disable-camera are for Linux (v4l2loopback); here a client's "
                    "camera needs nothing installed")
@@ -109,6 +110,8 @@ def cmd_install(args) -> int:
     inner += video_inner_args(args)
     if args.camera is not None:
         inner.append("--enable-camera" if args.camera else "--disable-camera")
+    if args.open_firewall:
+        inner.append("--open-firewall")
     if args.h264 is False:
         say(f"--disable-h264: {codecs.H264_OFF}")
     if p.needs_admin(mode) and not is_admin():
@@ -165,11 +168,16 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
                              "up here (off by default)"))
     pair.add_argument("--disable-camera", dest="camera", action="store_const", const=False,
                       help=h("take that back"))
+    parser.add_argument("--open-firewall", action="store_true",
+                        help=h("Windows and macOS: let this server through the firewall (never done "
+                               "without it; Windows: one rule for the bound address, Private and Domain "
+                               "networks only; macOS: the Application Firewall allows the server); "
+                               "uninstall takes it back"))
     pair = parser.add_mutually_exclusive_group()
     pair.add_argument("--enable-udp", dest="udp", action="store_const", const=True, default=None,
-                      help=h("Linux: also offer RDP's UDP transport on the same address and port, to "
-                             "clients that tick Use UDP (not with --socket). UDP can't cross an SSH "
-                             "tunnel: bind a mesh address with --bind"))
+                      help=h("also offer RDP's UDP transport on the same address and port, to clients "
+                             "that tick Use UDP (not with --socket). UDP can't cross an SSH tunnel: "
+                             "bind a mesh address with --bind"))
     pair.add_argument("--disable-udp", dest="udp", action="store_const", const=False,
                       help=h("stop offering UDP (off by default); an update without either keeps "
                              "what it has"))
@@ -262,7 +270,8 @@ def _do(args) -> int:
             else:  # an update without --port keeps the port it has, as on Linux
                 had = rec.load(p.record_dir(args.mode))
                 port = asked.port if asked else (had.port if had else DEFAULT_PORT)
-                p.install(args.mode, port, server, args.headless_user, args.for_user, video=video)
+                p.install(args.mode, port, server, args.headless_user, args.for_user, video=video,
+                          listen=asked, udp=args.udp, firewall=args.open_firewall)
             return 0
         record = rec.load(p.record_dir(args.mode))
         if not record:

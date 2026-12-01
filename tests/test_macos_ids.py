@@ -35,7 +35,7 @@ def _doctor(monkeypatch, tmp_path: Path, *, loaded: set[str], root_server: bool,
         return subprocess.CompletedProcess(cmd, code, "", "")
 
     monkeypatch.setattr(macos, "run", run)
-    monkeypatch.setattr(macos, "listens", lambda port: False)
+    monkeypatch.setattr(macos, "listens", lambda port, host="127.0.0.1": False)
     record = rec.Record(mode="daemon", port=3388, server_version="1", kit_release="k", path=tmp_path / "r.json")
     return {c.id: c for c in macos.doctor(record, None)}
 

@@ -144,3 +144,18 @@ def store(record, listen: Listen) -> None:
     record.bind, record.port, record.socket = (
         (DEFAULT_BIND, DEFAULT_PORT, listen.socket) if listen.socket
         else (listen.bind, listen.port, ""))
+
+
+def udp_checks(where: Listen, on: bool) -> list:
+    """doctor's UDP lines, the same on every system: off, or where it's offered, with a warning
+    when no client can get it (UDP never crosses an SSH tunnel: ssh -L forwards TCP only)."""
+    from rdp_kit_server.checks import OFF, OK, WARN, Check
+
+    if not on:
+        return [Check("udp", OFF, "UDP: off")]
+    checks = [Check("udp", OK, f'UDP offered on {where.text()} (for clients that tick "Use UDP")')]
+    if where.local():
+        checks.append(Check("udp-tunnel", WARN, "UDP can't cross an SSH tunnel (ssh -L), so clients on the "
+                            "tunnel stay on TCP. For UDP, bind an address they reach directly (your mesh)",
+                            "uvx rdp-kit-server install --bind <mesh address>"))
+    return checks

@@ -91,8 +91,8 @@ def test_cli_refuses_socket_with_bind(capsys, monkeypatch, tmp_path):
     assert cli.main(["install", "--socket", "--bind", "127.0.0.1"]) == 2
     assert "not both" in capsys.readouterr().out
     if not sys.platform.startswith("linux"):
-        assert cli.main(["install", "--bind", "0.0.0.0"]) == 2
-        assert "for Linux for now" in capsys.readouterr().out
+        assert cli.main(["install", "--socket"]) == 2
+        assert "--socket is for Linux's session manager" in capsys.readouterr().out
 
 
 def test_socket_takes_its_default_path():
@@ -455,7 +455,8 @@ def test_an_update_elsewhere_keeps_its_port(monkeypatch, tmp_path):
             return tmp_path / "system"
 
         @staticmethod
-        def install(mode, port, server, headless_user=None, for_user=None, video=None):
+        def install(mode, port, server, headless_user=None, for_user=None, video=None, listen=None,
+                    udp=None, firewall=None):
             got.append(port)
 
     monkeypatch.setattr(cli, "plat", lambda: Elsewhere)
