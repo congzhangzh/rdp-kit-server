@@ -899,13 +899,15 @@ def camera_step(enable: bool, for_user: str | None) -> None:
     of its own in /var/lib/rdp-kit-server/camera that uninstall takes back (C3, the product owner's
     v2: one sudo, never a refusal)."""
     folder = record_dir(CAMERA)
-    record = rec.load(folder) or rec.new(folder, mode=CAMERA, port=0, server_version="", kit_release="")
+    had = rec.load(folder)
+    record = had or rec.new(folder, mode=CAMERA, port=0, server_version="", kit_release="")
     if enable:
+        cam.precheck(record.items, drive.distro())  # a refusal writes nothing, not even the record
         record.save()
         cam.enable(record, for_user, drive.distro())
         record.camera = True
         record.save()
-    else:
+    elif had:
         cam.disable(record, undo)
         if record.items:
             record.save()

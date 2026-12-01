@@ -221,3 +221,21 @@ def test_an_update_asking_for_a_missing_module_stops_before_the_server_does(box,
     with pytest.raises(Stop, match="needs the v4l2loopback module"):
         linux.install("sesman", None, box.server, for_user="alice", camera=True)
     assert not any("stop" in cmd for cmd in box.ran)  # the session manager keeps running
+
+
+
+def test_a_refused_camera_step_writes_nothing_not_even_its_record(box, host, tmp_path, monkeypatch):
+    """CI run 46721230390: the step saved its record before its checks, so a refusal left
+    /var/lib/rdp-kit-server/camera (and, after uninstall, the empty /var/lib/rdp-kit-server)."""
+    linux = box.linux
+    host["installed"] = False
+    with pytest.raises(Stop, match="needs the v4l2loopback module"):
+        linux.camera_step(True, "alice")
+    assert not (tmp_path / "system").exists()
+    linux.camera_step(False, "alice")  # nothing to take back: nothing made either
+    assert not (tmp_path / "system").exists()
+    host["installed"] = True
+    linux.camera_step(True, "alice")
+    monkeypatch.setattr(linux, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, "", ""))
+    linux.camera_step(False, "alice")
+    assert not (tmp_path / "system").exists()  # the record, its folder and the empty folder above

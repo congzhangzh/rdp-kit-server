@@ -100,13 +100,18 @@ def new(folder: Path, **fields) -> Record:
 
 
 def remove(record: Record) -> None:
-    """The record goes last, then its folder if empty."""
+    """The record goes last, then its folder if empty (and the system folder above a record kept
+    in a folder of its own, such as the camera's, when that is empty too)."""
     assert record.path
     record.path.unlink(missing_ok=True)
-    try:
-        record.path.parent.rmdir()
-    except OSError:
-        pass
+    folders = [record.path.parent]
+    if record.path.parent.parent == system_dir():
+        folders.append(system_dir())
+    for folder in folders:
+        try:
+            folder.rmdir()
+        except OSError:
+            break
 
 
 def find() -> list[Record]:
