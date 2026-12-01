@@ -6,6 +6,17 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261130.18
+
+- **Linux: `--open-firewall`** lets the port in through the firewall that runs (firewalld in its default zone, or ufw):
+  TCP, and UDP with `--enable-udp`. Opt-in, as on Windows and macOS; uninstall removes it.
+- **`uvx rdp-kit-server allow <user>` / `deny <user>`** let another account use a session manager on a socket, in place
+  of `usermod`.
+- **macOS: at the Mac, install opens System Settings** at the permissions FreeRDP Shadow still needs (Screen & System
+  Audio Recording, Accessibility).
+- README, four languages: `--open-firewall` on Linux, `allow`/`deny` for the socket, and the macOS
+  permissions install opens for you.
+
 ## 20261130.17
 
 - **`uvx rdp-kit-server desktop plasma|sway|gnome`** chooses the desktop of your next new session from the session

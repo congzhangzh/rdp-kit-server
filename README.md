@@ -42,8 +42,8 @@ Clients come in over SSH the same way, to the socket:
 ssh -L 13388:/run/freerdp-sesman/sesman.socket <user>@<this computer>
 ```
 
-then open `127.0.0.1:13388` in a client. `<user>` must be in the group; add another user with `sudo usermod -aG
-freerdp-sesman <user>`.
+then open `127.0.0.1:13388` in a client. `<user>` must be allowed: `uvx rdp-kit-server allow <user>` (and `deny <user>`
+to take it back); that user then logs out and in again once.
 
 **Linux: UDP on your own network.** RDP can also carry the session over UDP, which can be smoother on a long or lossy
 link. UDP can't go through an SSH tunnel, so the client must reach this computer directly: on the same network, or over
@@ -55,11 +55,11 @@ uvx rdp-kit-server install --bind <this computer's address on that network> --en
 
 On GNOME that's the session manager, and every user's session gets UDP, headless sessions too. Then tick **Use UDP when
 the server offers it** in RDP Kit Client (Advanced tab). A client that doesn't tick it uses TCP as before. If UDP drops
-during a session, the client reconnects over TCP by itself, and your desktop stays as it was. A firewall on this
-computer must let in both TCP and UDP on that port. Bind only an address that can't be reached from the internet. A
-session that was already running gets UDP once its server starts again (after you sign out, or after an update). `uvx
-rdp-kit-server install --disable-udp` turns UDP off again. With `--socket` there's no UDP: a socket has no network
-address.
+during a session, the client reconnects over TCP by itself, and your desktop stays as it was. If a firewall runs on this
+computer, add `--open-firewall` to let both TCP and UDP in on that port. Bind only an address that can't be reached from
+the internet. A session that was already running gets UDP once its server starts again (after you sign out, or after an
+update). `uvx rdp-kit-server install --disable-udp` turns UDP off again. With `--socket` there's no UDP: a socket has no
+network address.
 
 ## Moving from xrdp
 
@@ -103,10 +103,11 @@ It removes exactly what install added (it kept a record), nothing else.
 
 - **Linux:** install picks the mode itself: on GNOME the session manager (sessions also before anyone logs in);
   on another desktop, your own desktop. `--mode sesman|user-unit|headless` chooses it yourself.
-- **macOS:** allow FreeRDP Shadow in System Settings > Privacy & Security > Screen & System Audio Recording and
-  Accessibility; `doctor` says when it is still missing. Signed with a Developer ID: later updates should keep the
-  permissions. The first update from an older, unsigned version asks once more: remove the old FreeRDP Shadow entry
-  (−), then allow the new one.
+- **macOS:** FreeRDP Shadow needs two permissions, Screen & System Audio Recording and Accessibility; when they're
+  missing and you're at the Mac, install opens System Settings at both for you: allow FreeRDP Shadow there. `doctor`
+  says when one is still missing. Signed with a Developer ID: later updates should keep the permissions. The first
+  update from an older, unsigned version asks once more: remove the old FreeRDP Shadow entry (−), then allow the new
+  one.
 - **Updates:** running install again updates in place and keeps your choices. With the session manager, a user's server
   with no client connected is stopped and starts with the new settings at the next connection; one with a client keeps
   its old settings until that client connects again (install says which). If an older setting file of yours would stop
@@ -136,8 +137,8 @@ It removes exactly what install added (it kept a record), nothing else.
   on Windows and macOS, with `--enable-udp` for RDP's UDP. Bind your mesh or VPN address, not `0.0.0.0`, which opens it
   on every network the computer is on, café Wi-Fi included. The firewall is never touched unless you add
   `--open-firewall` (Windows: one rule for that address, private and domain networks only; macOS: the application
-  firewall lets the server in), and uninstall removes it again. On Linux, let the port in with your firewall's own tool
-  (firewalld, ufw).
+  firewall lets the server in), and uninstall removes it again. On Linux, `--open-firewall` lets the port in through the
+  firewall that runs (firewalld or ufw).
 - **Choose your desktop:** a session the session manager starts for you is GNOME unless you choose another: `uvx rdp-kit-server desktop plasma` (or `sway`, or `gnome`), and your next new session uses it; a session you already have keeps its desktop until you sign out of it. If that desktop is missing or too old here, the command says so, with the command to fix it; `uvx rdp-kit-server desktop` alone says which one you have. **KDE Plasma** (KWin 6.8 or newer) has the picture, keys and pointer, resizing and several monitors, the clipboard (text both ways, and files from your computer), sound, your shared drives, and reconnecting to the same session. With KDE, the main monitor's desktop can come out a little smaller than your window: up to 7 pixels narrower and 1 pixel shorter, and that thin edge stays black. It doesn't have yet: unlocking a locked desktop with your RDP login. Without a GPU, KWin draws in software through `/dev/udmabuf`, and your account must be able to open it: `ls -l /dev/udmabuf` shows its group (often `kvm`); add yourself with `sudo usermod -aG kvm $USER` (that group's name), then sign out and in again. **sway** (1.12 or newer): `uvx rdp-kit-server desktop sway`. It has the picture, keys and pointer, resizing and several monitors, the clipboard (text both ways, and files from your computer), sound, your shared drives, and reconnecting to the same session. The mouse pointer is part of the picture, so it looks a little soft and can trail your hand slightly on a slow connection (on GNOME and KDE your own computer draws it). Other compositors built on wlroots may work too, with one monitor, but only sway is tested. Not yet: unlocking a locked desktop with your RDP login.
 - **Your own Plasma or sway:** if you're already logged in to KDE Plasma or sway on this computer, the session manager
   shares that desktop as it is: its own monitors, which your client scales. The computer's own screen shows everything
@@ -188,7 +189,7 @@ ssh -L 13388:127.0.0.1:3388 <用户>@<这台电脑>
 ssh -L 13388:/run/freerdp-sesman/sesman.socket <用户>@<这台电脑>
 ```
 
-然后在客户端中打开 `127.0.0.1:13388`。`<用户>` 必须在这个组里；用 `sudo usermod -aG freerdp-sesman <用户>` 加入其他用户。
+然后在客户端中打开 `127.0.0.1:13388`。`<用户>` 必须被允许：`uvx rdp-kit-server allow <用户>`（撤销用 `deny <用户>`）；之后那个用户要注销再登录一次。
 
 **Linux：在你自己的网络上用 UDP。** RDP 也可以通过 UDP 传输会话，在距离远或丢包的线路上可能更流畅。UDP 不能经过 SSH 隧道，所以客户端必须能直接到达这台电脑：在同一个网络里，或者通过你自己的网状网络。在这台电脑在那个网络里的地址上安装服务器，并打开 UDP：
 
@@ -197,7 +198,7 @@ uvx rdp-kit-server install --bind <这台电脑在那个网络里的地址> --en
 ```
 
 在 GNOME 上这就是会话管理器，每个用户的会话都能用 UDP，无头会话也一样。然后在 RDP Kit Client 里勾选**服务器支持时使用 UDP**（“高级”页）。不勾选的客户端照旧使用 TCP。如果会话中 UDP
-断了，客户端会自动改用 TCP 重新连接，你的桌面保持原样。这台电脑上的防火墙必须在那个端口上同时放行 TCP 和 UDP。只绑定互联网上到达不了的地址。已经在运行的会话，要等它的服务器重新启动后（你注销之后，或者更新之后）才会用上
+断了，客户端会自动改用 TCP 重新连接，你的桌面保持原样。如果这台电脑上运行着防火墙，加上 `--open-firewall`，就会在那个端口上同时放行 TCP 和 UDP。只绑定互联网上到达不了的地址。已经在运行的会话，要等它的服务器重新启动后（你注销之后，或者更新之后）才会用上
 UDP。`uvx rdp-kit-server install --disable-udp` 可以再关掉 UDP。使用 `--socket` 时没有 UDP：套接字没有网络地址。
 
 ## 从 xrdp 迁移
@@ -231,13 +232,13 @@ uvx rdp-kit-server uninstall
 ## 说明
 
 - **Linux：** 安装时自动选择模式：GNOME 上用会话管理器（登录前也能连接）；其他桌面用你自己的桌面。用 `--mode sesman|user-unit|headless` 可自行指定。
-- **macOS：** 在"系统设置 > 隐私与安全性 > 录屏与系统录音"和"辅助功能"中允许 FreeRDP Shadow；尚未允许时 `doctor` 会提示。已使用 Developer ID 签名：之后的更新应当会保留权限。从较早的未签名版本第一次更新时会再询问一次：先删除旧的 FreeRDP Shadow 条目（−），再允许新的。
+- **macOS：** FreeRDP Shadow 需要两项权限：“录屏与系统录音”和“辅助功能”。缺少时，如果你就在这台 Mac 前，install 会替你打开“系统设置”里的这两处，在那里允许 FreeRDP Shadow 即可。尚未允许时 `doctor` 会提示。已使用 Developer ID 签名：之后的更新应当会保留权限。从较早的未签名版本第一次更新时会再询问一次：先删除旧的 FreeRDP Shadow 条目（−），再允许新的。
 - **更新：** 再次运行 install 会就地更新，并保留你的选择。使用会话管理器时，没有客户端连接的用户服务器会被停止，下次连接时以新设置启动；有客户端连接的会保留旧设置，直到那个客户端重新连接（install 会告诉你是哪些）。如果你以前的某个设置文件会让新选项不起作用，install 会先问你，再把它移到一边；uninstall 会把它放回去。
 - **摄像头：** 客户端可以把摄像头共享到这个桌面：Windows 11 和 Windows Server 2025，以及装有 v4l2loopback 的 Linux。在 Linux 上，`uvx rdp-kit-server install --enable-camera` 会把它设置好（默认关闭）：以“FreeRDP Camera”的名字加载 v4l2loopback，现在和以后每次开机都会加载，并把你加入 `video` 组；之后请完全注销一次（或重启）。`--disable-camera` 撤销它，uninstall 会把它删掉。它会改动系统，所以在任何模式下，install 都会为这一步向你要一次密码（sudo）。如果没有装 v4l2loopback 软件包，install 会打印适合你的发行版的安装命令。macOS：暂不支持（需要两个 Apple 描述文件，并在真实的 Mac 上测试）。
 - **共享驱动器（Linux，预览）：** 客户端共享的文件夹或驱动器在连接期间会出现在 `~/RemoteDrives/<名字>`，断开后就消失。它是你自己的挂载，这台电脑上的其他人看不到。要共享，可以用 RDP Kit Client 的“设备”页 → “共享文件夹”；或者 FreeRDP 的 `/drive:<名字>,<文件夹>`；或者 Windows 远程桌面的“本地资源 → 详细信息… → 驱动器”。它需要软件包 `fuse3`；缺少时 `doctor` 会告诉你。
 - **已锁定的桌面：** 如果你的 GNOME 桌面已锁定，用你账户的密码通过 RDP 登录会把它解锁，你只需要输入一次密码。这时这台电脑自己的屏幕也会显示解锁后的桌面：坐在它前面的任何人都能看到并使用它。断开连接后它会重新锁定。
 - **视频编解码器：** 服务器提供 HEVC、AV1 和 AV2；在 Windows 和 macOS 上还提供 H.264（Windows 自带的远程桌面用的就是它；Linux 服务器没有 H.264 编码器，所以 Windows 远程桌面从它那里得不到 H.264）。用 `--disable-hevc`、`--disable-av1`、`--disable-av2` 或 `--disable-h264` 关掉某一个，用 `--enable-…` 重新打开。客户端为每个编解码器选择颜色（4:4:4 文字清晰，4:2:0 数据更小）和位深（10 或 8）；服务器按客户端的要求发送，上限是 `--max-chroma`（默认 444）和 `--max-bit-depth`（默认 10；目前只对 HEVC 有效）。在 Windows 上，H.264 始终是 4:2:0（那里的 4:4:4 编码器画面会有块状）；在 macOS 上，HEVC 是 4:2:0，由 Mac 的硬件编码器编码。UDP：`--enable-udp` / `--disable-udp`（默认关闭）。
-- **其他地址或端口：** `--bind <地址> --port <端口>`（默认 127.0.0.1 和 3388）。如果地址不是 127.0.0.1 或 ::1，其他电脑就能不经过 SSH 直接看到登录界面；`doctor` 会对此发出警告。Windows 和 macOS 上也一样，加 `--enable-udp` 可使用 RDP 的 UDP。请绑定你的组网或 VPN 地址，而不是 `0.0.0.0`：那会在这台电脑所在的每个网络上打开它，包括咖啡馆的 Wi-Fi。除非你加上 `--open-firewall`，否则不会改动防火墙（Windows：为这个地址加一条规则，只用于专用网络和域网络；macOS：让应用程序防火墙放行服务器），uninstall 会再把它删掉。在 Linux 上，请用防火墙自己的工具（firewalld、ufw）放行端口。
+- **其他地址或端口：** `--bind <地址> --port <端口>`（默认 127.0.0.1 和 3388）。如果地址不是 127.0.0.1 或 ::1，其他电脑就能不经过 SSH 直接看到登录界面；`doctor` 会对此发出警告。Windows 和 macOS 上也一样，加 `--enable-udp` 可使用 RDP 的 UDP。请绑定你的组网或 VPN 地址，而不是 `0.0.0.0`：那会在这台电脑所在的每个网络上打开它，包括咖啡馆的 Wi-Fi。除非你加上 `--open-firewall`，否则不会改动防火墙（Windows：为这个地址加一条规则，只用于专用网络和域网络；macOS：让应用程序防火墙放行服务器），uninstall 会再把它删掉。在 Linux 上，`--open-firewall` 会在正在运行的防火墙（firewalld 或 ufw）里放行这个端口。
 - **选择你的桌面：** 会话管理器为你启动的会话默认是 GNOME，除非你选择别的：`uvx rdp-kit-server desktop plasma`（或 `sway`、`gnome`），你的下一个新会话就会使用它；已经有的会话会保留它的桌面，直到你注销它。如果这台电脑上没有那个桌面或版本太旧，这个命令会告诉你，并给出修好它的命令；只运行 `uvx rdp-kit-server desktop` 会告诉你现在选的是哪一个。**KDE Plasma**（KWin 6.8 或更新）支持画面、键盘和鼠标、调整大小和多个显示器、剪贴板（双向文字，以及从你的电脑复制的文件）、声音、你共享的驱动器，以及重新连接到同一个会话。使用 KDE 时，主显示器的桌面可能比你的窗口略小：最多窄 7 个像素、矮 1 个像素，那条细边保持黑色。暂时还不支持：用 RDP 登录解锁已锁定的桌面。没有 GPU 时，KWin 通过 `/dev/udmabuf` 用软件绘制，你的账户必须能打开它：`ls -l /dev/udmabuf` 会显示它的用户组（通常是 `kvm`）；用 `sudo usermod -aG kvm $USER`（换成那个组的名字）把自己加进去，然后注销再重新登录。 **sway**（1.12 或更新）：`uvx rdp-kit-server desktop sway`。它支持画面、键盘和鼠标、调整大小和多个显示器、剪贴板（双向文字，以及从你的电脑复制的文件）、声音、你共享的驱动器，以及重新连接到同一个会话。鼠标指针是画面的一部分，所以看起来稍微模糊，在慢速连接上会比你的手稍慢一点（在 GNOME 和 KDE 上，指针由你自己的电脑来画）。其他基于 wlroots 的合成器也许也能用，但只有一个显示器，而且只有 sway 经过测试。暂时还不支持：用 RDP 登录解锁已锁定的桌面。
 - **你自己的 Plasma 或 sway：** 如果你已经在这台电脑上登录了 KDE Plasma 或 sway，会话管理器会按原样共享那个桌面：用它自己的显示器，由你的客户端缩放。这台电脑自己的屏幕会显示你做的一切，坐在它前面的任何人都能看到并使用。如果那个桌面已锁定，你会看到它的锁屏，并在那里输入密码；RDP 登录不能解锁 KDE 或 sway。断开连接时，连接时已锁定的 KDE 桌面会重新锁定。sway 桌面不会替你锁定，所以如果可能有人在那台电脑前，请在断开之前自己锁定它。
 
@@ -283,7 +284,7 @@ ssh -L 13388:127.0.0.1:3388 <ユーザー>@<このコンピューター>
 ssh -L 13388:/run/freerdp-sesman/sesman.socket <ユーザー>@<このコンピューター>
 ```
 
-その後、クライアントで `127.0.0.1:13388` を開きます。`<ユーザー>` はこのグループに入っている必要があります。ほかのユーザーは `sudo usermod -aG freerdp-sesman <ユーザー>` で追加します。
+その後、クライアントで `127.0.0.1:13388` を開きます。`<ユーザー>` はこのグループに入っている必要があります。ほかのユーザーは `uvx rdp-kit-server allow <ユーザー>` で許可します（取り消しは `deny <ユーザー>`）。そのユーザーは一度ログアウトして、ログインし直してください。
 
 **Linux：自分のネットワークでUDP。** RDPはセッションをUDPで運ぶこともでき、遠い回線や損失のある回線で、より滑らかになることがあります。UDPはSSHトンネルを通れないので、クライアントはこのコンピューターに直接届く必要があります(同じネットワーク、または自分のメッシュ経由)。そのネットワークでのこのコンピューターのアドレスで、UDP付きでサーバーをインストールします：
 
@@ -292,7 +293,7 @@ uvx rdp-kit-server install --bind <そのネットワークでのこのコンピ
 ```
 
 GNOMEではこれがセッションマネージャーで、すべてのユーザーのセッションがUDPを使えます。ヘッドレスのセッションも同じです。次に、RDP Kit
-Clientで**サーバーが対応していればUDPを使う**にチェックを入れます(「詳細」タブ)。チェックしないクライアントは、これまでどおりTCPを使います。セッション中にUDPが切れると、クライアントは自分でTCPで再接続し、デスクトップはそのまま残ります。このコンピューターのファイアウォールでは、そのポートのTCPとUDPの両方を許可してください。インターネットから届かないアドレスだけにバインドしてください。すでに動いているセッションは、そのサーバーが次に起動したとき(サインアウトの後や更新の後)からUDPを使います。`uvx
+Clientで**サーバーが対応していればUDPを使う**にチェックを入れます(「詳細」タブ)。チェックしないクライアントは、これまでどおりTCPを使います。セッション中にUDPが切れると、クライアントは自分でTCPで再接続し、デスクトップはそのまま残ります。このコンピューターでファイアウォールが動いている場合は、`--open-firewall` を付けると、そのポートのTCPとUDPの両方を通します。インターネットから届かないアドレスだけにバインドしてください。すでに動いているセッションは、そのサーバーが次に起動したとき(サインアウトの後や更新の後)からUDPを使います。`uvx
 rdp-kit-server install --disable-udp`でUDPを再びオフにできます。`--socket`ではUDPは使えません。ソケットにはネットワークのアドレスがないからです。
 
 ## xrdp からの移行
@@ -326,13 +327,13 @@ uvx rdp-kit-server uninstall
 ## 注意
 
 - **Linux：** モードは自動で選びます。GNOME ではセッションマネージャー（ログイン前でも接続可能）、ほかのデスクトップでは自分のデスクトップ。`--mode sesman|user-unit|headless` で自分で選べます。
-- **macOS：** システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音、およびアクセシビリティで FreeRDP Shadow を許可してください。未許可なら `doctor` が知らせます。Developer ID で署名済み：以降の更新では許可が保持されるはずです。署名のない以前の版からの最初の更新では、もう一度確認されます。古い FreeRDP Shadow の項目を削除し（−）、新しいものを許可してください。
+- **macOS：** FreeRDP Shadow には二つの許可が必要です：画面収録とシステムオーディオ録音、およびアクセシビリティ。足りないときに Mac の前にいれば、install がシステム設定の両方の画面を開くので、そこで FreeRDP Shadow を許可してください。未許可なら `doctor` が知らせます。Developer ID で署名済み：以降の更新では許可が保持されるはずです。署名のない以前の版からの最初の更新では、もう一度確認されます。古い FreeRDP Shadow の項目を削除し（−）、新しいものを許可してください。
 - **更新：** install をもう一度実行すると、その場で更新され、選んだ設定は保たれます。セッションマネージャーでは、クライアントが接続していないユーザーのサーバーは停止され、次の接続で新しい設定で起動します。クライアントが接続しているサーバーは、そのクライアントが接続し直すまで古い設定のままです（どれがそうかは install が表示します）。以前の設定ファイルのせいで新しいオプションが効かない場合、install は確認してからそれを脇へ移し、uninstall で元に戻します。
 - **カメラ：** クライアントのカメラをこのデスクトップで使えます：Windows 11 と Windows Server 2025、v4l2loopback を入れた Linux。Linux では `uvx rdp-kit-server install --enable-camera` で準備できます（既定はオフ）。v4l2loopback を「FreeRDP Camera」として今すぐと起動のたびに読み込み、あなたをグループ `video` に加えます。そのあと一度、完全にサインアウト（または再起動）してください。`--disable-camera` で元に戻り、uninstall で取り除かれます。システムを変更するので、どのモードでも install はその部分のために一度だけパスワード（sudo）を求めます。v4l2loopback のパッケージが入っていない場合は、install がお使いのディストリビューション用のコマンドを表示します。macOS：まだ未対応です（Apple のプロファイル2つと、実機の Mac でのテストが必要です）。
 - **共有ドライブ（Linux、プレビュー）：** クライアントが共有したフォルダーやドライブは、接続中は `~/RemoteDrives/<名前>` に現れ、切断すると消えます。あなた自身のマウントなので、このコンピューターのほかの人には見えません。共有するには、RDP Kit Client の「デバイス」タブ →「共有フォルダー」、FreeRDP の `/drive:<名前>,<フォルダー>`、または Windows のリモート デスクトップの「ローカル リソース → 詳細 → ドライブ」を使います。パッケージ `fuse3` が必要で、ないときは `doctor` が教えてくれます。
 - **ロックされたデスクトップ：** GNOME のデスクトップがロックされていても、自分のアカウントのパスワードで RDP からログインするとロックが解除されるので、パスワードは一度だけ入力すれば済みます。このとき、このコンピューター自体の画面にもロック解除されたデスクトップが表示されます。その前にいる人は誰でも見たり操作したりできます。切断すると再びロックされます。
 - **映像のコーデック：** サーバーは HEVC、AV1、AV2 を提供し、Windows と macOS では H.264 も提供します（Windows 自身のリモートデスクトップが使うもの。Linux のサーバーには H.264 のエンコーダーがないので、Windows のリモートデスクトップはそこから H.264 を受け取れません）。`--disable-hevc`、`--disable-av1`、`--disable-av2`、`--disable-h264` で一つずつオフにでき、`--enable-…` で戻せます。色（文字がくっきりする 4:4:4、データが小さい 4:2:0）とビット数（10 か 8）は、クライアントがコーデックごとに選びます。サーバーは求められたものを、`--max-chroma`（既定 444）と `--max-bit-depth`（既定 10。今は HEVC だけ）を上限として送ります。Windows では H.264 は常に 4:2:0 です（そこでの 4:4:4 のエンコーダーは画面がブロック状になるため）。macOS では HEVC は 4:2:0 で、Mac のハードウェアエンコーダーが使われます。UDP：`--enable-udp` / `--disable-udp`（既定はオフ）。
-- **別のアドレスやポート：** `--bind <アドレス> --port <番号>`（既定は 127.0.0.1 と 3388）。127.0.0.1 や ::1 以外のアドレスにすると、ほかのコンピューターが SSH を通さずにログイン画面へ直接届きます。`doctor` が警告します。Windows と macOS でも同じで、`--enable-udp` で RDP の UDP を使えます。`0.0.0.0` ではなく、メッシュや VPN のアドレスを指定してください。`0.0.0.0` だと、カフェの Wi-Fi も含め、このコンピューターがつながっているすべてのネットワークに開きます。ファイアウォールは `--open-firewall` を付けない限り変更しません（Windows：そのアドレスに規則を1つ、プライベートとドメインのネットワークだけ。macOS：アプリケーションファイアウォールがサーバーを通します）。uninstall でまた取り除かれます。Linux では、ファイアウォール自身のツール（firewalld、ufw）でポートを開けてください。
+- **別のアドレスやポート：** `--bind <アドレス> --port <番号>`（既定は 127.0.0.1 と 3388）。127.0.0.1 や ::1 以外のアドレスにすると、ほかのコンピューターが SSH を通さずにログイン画面へ直接届きます。`doctor` が警告します。Windows と macOS でも同じで、`--enable-udp` で RDP の UDP を使えます。`0.0.0.0` ではなく、メッシュや VPN のアドレスを指定してください。`0.0.0.0` だと、カフェの Wi-Fi も含め、このコンピューターがつながっているすべてのネットワークに開きます。ファイアウォールは `--open-firewall` を付けない限り変更しません（Windows：そのアドレスに規則を1つ、プライベートとドメインのネットワークだけ。macOS：アプリケーションファイアウォールがサーバーを通します）。uninstall でまた取り除かれます。Linux では、`--open-firewall` が、動いているファイアウォール（firewalld か ufw）でポートを開けます。
 - **デスクトップを選ぶ：** セッションマネージャーが始めるセッションは、別のものを選ばない限り GNOME です。`uvx rdp-kit-server desktop plasma`（または `sway`、`gnome`）を実行すると、次の新しいセッションから使われます。すでにあるセッションは、サインアウトするまで今のデスクトップのままです。そのデスクトップがこのコンピューターにないか古すぎる場合は、直すためのコマンドと一緒にそう表示します。`uvx rdp-kit-server desktop` だけを実行すると、今どれを選んでいるかを表示します。**KDE Plasma**（KWin 6.8以降）では、画面、キーとポインター、サイズ変更と複数のモニター、クリップボード（双方向のテキストと、自分のコンピューターからのファイル）、音、共有したドライブ、同じセッションへの再接続が使えます。KDE では、メインのモニターのデスクトップがウィンドウより少し小さくなることがあり（幅が最大7ピクセル、高さが1ピクセル）、その細い縁は黒いままです。まだできないこと：RDP のログインでロックされたデスクトップを解除すること。GPU がない場合、KWin は `/dev/udmabuf` を使ってソフトウェアで描画するため、自分のアカウントがそれを開ける必要があります。`ls -l /dev/udmabuf` でグループ（多くは `kvm`）を確認し、`sudo usermod -aG kvm $USER`（そのグループ名で）で自分を加えてから、サインアウトしてもう一度サインインしてください。 **sway**（1.12以降）：`uvx rdp-kit-server desktop sway` を実行します。画面、キーとポインター、サイズ変更と複数のモニター、クリップボード（双方向のテキストと、自分のコンピューターからのファイル）、音、共有したドライブ、同じセッションへの再接続が使えます。マウスポインターは画面の一部として送られるので、少しぼやけて見え、遅い接続では手の動きより少し遅れることがあります（GNOME と KDE では、自分のコンピューターがポインターを描きます）。wlroots を使うほかのコンポジターでも動くかもしれませんが、モニターは1つだけで、テストしているのは sway だけです。まだできないこと：RDP のログインでロックされたデスクトップを解除すること。
 - **自分の Plasma または sway：** このコンピューターで KDE Plasma または sway にすでにログインしている場合、セッションマネージャーはそのデスクトップをそのまま共有します。そのデスクトップ自身のモニターを使い、クライアントが拡大縮小します。このコンピューター自体の画面には操作がすべて表示されるので、その前にいる人は誰でも見たり操作したりできます。そのデスクトップがロックされていれば、ロック画面が表示されるので、そこでパスワードを入力します。RDP のログインでは KDE や sway のロックは解除できません。切断すると、接続したときにロックされていた KDE のデスクトップは再びロックされます。sway のデスクトップは自動ではロックされないので、コンピューターの前に誰かがいるかもしれない場合は、切断する前に自分でロックしてください。
 
@@ -383,8 +384,8 @@ pour l’utiliser dans un terminal déjà ouvert). Les clients passent par SSH d
 ssh -L 13388:/run/freerdp-sesman/sesman.socket <utilisateur>@<cet ordinateur>
 ```
 
-puis ouvrez `127.0.0.1:13388` dans un client. `<utilisateur>` doit être dans le groupe ; ajoutez un autre utilisateur
-avec `sudo usermod -aG freerdp-sesman <utilisateur>`.
+puis ouvrez `127.0.0.1:13388` dans un client. Pour autoriser un autre utilisateur : `uvx rdp-kit-server allow
+<utilisateur>` (et `deny <utilisateur>` pour le retirer) ; cet utilisateur se déconnecte puis se reconnecte une fois.
 
 **Linux : l’UDP sur votre propre réseau.** RDP peut aussi transporter la session en UDP, ce qui peut être plus fluide
 sur une liaison longue ou avec des pertes. L’UDP ne passe pas par un tunnel SSH : le client doit donc atteindre cet
@@ -398,10 +399,10 @@ uvx rdp-kit-server install --bind <adresse de cet ordinateur dans ce réseau> --
 Sous GNOME, c’est le gestionnaire de sessions : la session de chaque utilisateur a l’UDP, les sessions sans écran aussi.
 Cochez ensuite **Utiliser l’UDP si le serveur le propose** dans RDP Kit Client (onglet Avancé). Un client qui ne le
 coche pas reste en TCP, comme avant. Si l’UDP tombe pendant une session, le client se reconnecte en TCP de lui-même, et
-votre bureau reste tel quel. Un pare-feu sur cet ordinateur doit laisser passer le TCP et l’UDP sur ce port. Ne liez
-qu’une adresse injoignable depuis Internet. Une session déjà en cours a l’UDP au prochain démarrage de son serveur
-(après une déconnexion de votre compte, ou une mise à jour). `uvx rdp-kit-server install --disable-udp` désactive à
-nouveau l’UDP. Avec `--socket`, pas d’UDP : un socket n’a pas d’adresse réseau.
+votre bureau reste tel quel. Si un pare-feu tourne sur cet ordinateur, ajoutez `--open-firewall` pour laisser passer le
+TCP et l’UDP sur ce port. Ne liez qu’une adresse injoignable depuis Internet. Une session déjà en cours a l’UDP au
+prochain démarrage de son serveur (après une déconnexion de votre compte, ou une mise à jour). `uvx rdp-kit-server
+install --disable-udp` désactive à nouveau l’UDP. Avec `--socket`, pas d’UDP : un socket n’a pas d’adresse réseau.
 
 ## Passer de xrdp à notre serveur
 
@@ -450,10 +451,11 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
 - **Linux :** l’installation choisit le mode elle-même : sous GNOME, le gestionnaire de sessions (sessions possibles
   avant toute connexion) ; sur un autre bureau, votre propre bureau. `--mode sesman|user-unit|headless` le choisit à
   votre place.
-- **macOS :** autorisez FreeRDP Shadow dans Réglages Système > Confidentialité et sécurité > Enregistrement de l’écran
-  et de l’audio système, et Accessibilité ; `doctor` signale ce qui manque. Signée avec un Developer ID : les mises à
-  jour suivantes devraient conserver les autorisations. La première mise à jour depuis une ancienne version non signée
-  les redemande une fois : retirez l’ancienne entrée FreeRDP Shadow (−), puis autorisez la nouvelle.
+- **macOS :** FreeRDP Shadow a besoin de deux autorisations, Enregistrement de l’écran et de l’audio système, et
+  Accessibilité ; quand elles manquent et que vous êtes devant le Mac, install ouvre pour vous Réglages Système à ces
+  deux endroits : autorisez-y FreeRDP Shadow. `doctor` signale ce qui manque encore. Signée avec un Developer ID : les
+  mises à jour suivantes devraient conserver les autorisations. La première mise à jour depuis une ancienne version non
+  signée les redemande une fois : retirez l’ancienne entrée FreeRDP Shadow (−), puis autorisez la nouvelle.
 - **Mises à jour :** relancer install met à jour sur place et garde vos choix. Avec le gestionnaire de sessions, le
   serveur d’un utilisateur sans client connecté est arrêté et démarre avec les nouveaux réglages à la connexion
   suivante ; un serveur avec un client garde les anciens jusqu’à ce que ce client se reconnecte (install dit lesquels).
@@ -488,7 +490,7 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
   réseau maillé ou de votre VPN, pas `0.0.0.0`, qui l’ouvre sur tous les réseaux où se trouve l’ordinateur, Wi-Fi de
   café compris. Le pare-feu n’est jamais modifié sans `--open-firewall` (Windows : une règle pour cette adresse, réseaux
   privés et de domaine seulement ; macOS : le pare-feu d’applications laisse entrer le serveur), et uninstall la retire.
-  Sous Linux, ouvrez le port avec l’outil de votre pare-feu (firewalld, ufw).
+  Sous Linux, `--open-firewall` ouvre le port dans le pare-feu actif (firewalld ou ufw).
 - **Choisir votre bureau :** une session que le gestionnaire de sessions lance pour vous est GNOME, sauf si vous en choisissez un autre : `uvx rdp-kit-server desktop plasma` (ou `sway`, ou `gnome`), et votre prochaine nouvelle session l’utilise ; une session que vous avez déjà garde son bureau jusqu’à ce que vous vous en déconnectiez. Si ce bureau manque ou est trop ancien ici, la commande le dit, avec la commande pour y remédier ; `uvx rdp-kit-server desktop` seul indique celui que vous avez. **KDE Plasma** (KWin 6.8 ou plus récent) a l’image, le clavier et le pointeur, le redimensionnement et plusieurs écrans, le presse-papiers (le texte dans les deux sens, et les fichiers venant de votre ordinateur), le son, vos lecteurs partagés et la reconnexion à la même session. Avec KDE, le bureau de l’écran principal peut être un peu plus petit que votre fenêtre : jusqu’à 7 pixels plus étroit et 1 pixel moins haut, et ce fin bord reste noir. Il n’a pas encore : le déverrouillage d’un bureau verrouillé par votre connexion RDP. Sans GPU, KWin dessine en logiciel grâce à `/dev/udmabuf`, et votre compte doit pouvoir l’ouvrir : `ls -l /dev/udmabuf` montre son groupe (souvent `kvm`) ; ajoutez-vous avec `sudo usermod -aG kvm $USER` (le nom de ce groupe), puis déconnectez-vous et reconnectez-vous. **sway** (1.12 ou plus récent) : `uvx rdp-kit-server desktop sway`. Il a l’image, le clavier et le pointeur, le redimensionnement et plusieurs écrans, le presse-papiers (le texte dans les deux sens, et les fichiers venant de votre ordinateur), le son, vos lecteurs partagés et la reconnexion à la même session. Le pointeur de la souris fait partie de l’image : il paraît un peu flou et peut suivre votre main avec un léger retard sur une connexion lente (sous GNOME et KDE, c’est votre propre ordinateur qui le dessine). D’autres compositeurs basés sur wlroots peuvent aussi marcher, avec un seul écran, mais seul sway est testé. Pas encore : le déverrouillage d’un bureau verrouillé par votre connexion RDP.
 - **Votre propre Plasma ou sway :** si vous êtes déjà connecté à KDE Plasma ou sway sur cet ordinateur, le gestionnaire
   de sessions partage ce bureau tel quel : avec ses propres écrans, que votre client met à l’échelle. L’écran de

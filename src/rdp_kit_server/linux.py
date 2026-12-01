@@ -1024,6 +1024,5 @@ def connect_lines(record: rec.Record) -> list[str]:
     lines = [f"To connect from another computer: ssh -L 13388:{where.ssh_target()} <user>@<this computer>,",
              f"then open 127.0.0.1:13388 in a client (e.g. {CLIENT_HINT})."]
     if where.socket:
-        lines.append(f"<user> must be in the group; add another user with "
-                     f"sudo usermod -aG {lis.SOCKET_GROUP} <user>.")
+        lines.append("Another user: uvx rdp-kit-server allow <user> (then that user logs out and in again).")
     return lines
