@@ -6,6 +6,15 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261130.21
+
+- **The server of rdp-release-kit 20261202.1** (FreeRDP 20261202.1): 10-bit HEVC encodes faster (the RGB to YUV
+  conversion is exact by shift and has AVX2/NEON versions), an X11 desktop is captured faster (a word-at-a-time
+  compare: 42 ms → about 7 ms in the test bed), and the X11 display is unlocked after a failed grab.
+- **BBR, opt-in (Linux, session manager):** `install --enable-bbr` sets BBR congestion control on each client's
+  connection; `--disable-bbr` takes it out. It keeps a session fluid on a lossy link, but on a link with a small
+  buffer it takes most of the bandwidth from other downloads, so it stays off unless you choose it.
+
 ## 20261130.20
 
 - **An update says before it disconnects anyone:** with the session manager an update restarts it, which disconnects
