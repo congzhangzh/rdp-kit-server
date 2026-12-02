@@ -8,10 +8,11 @@ release page doesn't show it.
 
 ## 20261202.1
 
-- **The server of rdp-release-kit 20261202.4** (FreeRDP 20261202.9): HEVC's colour is decided in order: a client
-  that names 4:4:4 gets it, `--enable-hevc=420` caps it at 4:2:0, and when the client leaves it open the server
-  picks the video hardware first (on the Mac, 4:4:4 in hardware with VideoToolbox when the Mac can), and says its
-  choice in its log.
+- **The server of rdp-release-kit 20261202.4** (FreeRDP 20261202.9): HEVC's colour is decided in order: a client that
+  names 4:4:4 gets it; `--enable-hevc=420` caps it at 4:2:0; when the client leaves it open, the server picks the video
+  hardware first (on the Mac, 4:4:4 in hardware with VideoToolbox where the Mac can, else 4:2:0 in hardware), and where
+  there is no HEVC hardware encoder (Linux and Windows today), 4:4:4 in software as before. The server writes its choice
+  in its log.
 - **Updating safely:** New: `install --dry-run` shows what an update would change without changing anything, and on
   Linux and Windows every update now keeps the previous version: `uvx rdp-kit-server rollback` brings it back in one
   command. <!-- on update linux, windows: This update keeps your previous version: `uvx rdp-kit-server rollback` brings it back. -->
