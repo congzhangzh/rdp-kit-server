@@ -513,3 +513,7 @@ def test_first_is_a_tagged_version():
     from rdp_kit_server import notes
 
     assert notes.version_key(previous.FIRST)
+    # the release that first keeps a version is the one whose notes say so: FIRST and its section move together
+    text = (Path(notes.__file__).parent / "RELEASE_NOTES.md").read_text(encoding="utf-8")
+    assert f"\n## {previous.FIRST}\n" in text
+    assert "`uvx rdp-kit-server rollback` brings it back" in text.split(f"\n## {previous.FIRST}\n")[1].split("\n## ")[0]

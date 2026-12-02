@@ -6,6 +6,21 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261202.1
+
+- **The server of rdp-release-kit 20261202.4** (FreeRDP 20261202.9): HEVC's colour is decided in order: a client
+  that names 4:4:4 gets it, `--enable-hevc=420` caps it at 4:2:0, and when the client leaves it open the server
+  picks the video hardware first (on the Mac, 4:4:4 in hardware with VideoToolbox when the Mac can), and says its
+  choice in its log.
+- **Updating safely:** New: `install --dry-run` shows what an update would change without changing anything, and on
+  Linux and Windows every update now keeps the previous version: `uvx rdp-kit-server rollback` brings it back in one
+  command. <!-- on update linux, windows: This update keeps your previous version: `uvx rdp-kit-server rollback` brings it back. -->
+- **Codec switches are per codec now:** `--enable-hevc=10:420`, `--enable-av1=420` and so on, each a ceiling the
+  client chooses under (bits first, then colour; `=420` or `=8` alone works too). `--max-chroma` and `--max-bit-depth`
+  are gone; an update carries your choice over. HEVC is offered up to 4:4:4 on every system, the Mac included: a
+  client that leaves the colour open gets the server's choice, hardware first. The install record gains
+  `updated_from` and per-codec video fields (older rdp-kit-server versions ignore them). <!-- on update: Codec switches are per codec now (for example `--enable-hevc=10:420`); a choice you made with --max-chroma or --max-bit-depth was carried over. -->
+
 ## 20261130.21
 
 - **The server of rdp-release-kit 20261202.1** (FreeRDP 20261202.1): 10-bit HEVC encodes faster (the RGB to YUV
