@@ -353,6 +353,14 @@ def record_lines(old: rec.Record | None, server, listen, udp: bool, chosen, reco
     return lines or ["   no change"]
 
 
+def clients_now(count: int) -> str:
+    """The dry run's line for the clients an update or a going back would disconnect (the product
+    owner's words; one client in the singular, the live check of 20261202.1)."""
+    if count == 1:
+        return "1 client is connected now: it would be disconnected for a moment; its session stays."
+    return f"{count} clients are connected now: they would be disconnected for a moment; their sessions stay."
+
+
 def going_back_ok(count: int) -> None:
     """rollback with clients connected: asked in a terminal (no: nothing changes), said once
     without one (the product owner's words, B1)."""
@@ -366,11 +374,14 @@ def going_back_ok(count: int) -> None:
         terminal = False
     if terminal:
         try:
-            answer = input(f"{count} clients are connected: going back disconnects them for a moment; their "
-                           "sessions stay. Go back? [Y/n] ").strip().lower()
+            answer = input(("1 client is connected: going back disconnects it for a moment; its session stays."
+                            if count == 1 else
+                            f"{count} clients are connected: going back disconnects them for a moment; their "
+                            "sessions stay.") + " Go back? [Y/n] ").strip().lower()
         except EOFError:
             answer = "n"
         if answer not in ("", "y", "yes"):
             raise Stop(f"{SAID_NO}\n{NOTHING}")
         return
-    say(f"== {count} clients are connected: they will be disconnected for a moment; their sessions stay.")
+    say("== 1 client is connected: it will be disconnected for a moment; its session stays." if count == 1 else
+        f"== {count} clients are connected: they will be disconnected for a moment; their sessions stay.")

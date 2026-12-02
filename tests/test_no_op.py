@@ -158,3 +158,31 @@ def test_macos_the_daemons_arguments_are_ours_when_the_port_and_the_tail_are(mon
     assert not macos._same_arguments(listen, video, False)
     monkeypatch.setattr(macos, "plist_arguments", lambda: None)
     assert not macos._same_arguments(listen, video, False)
+
+
+# --- one client, in the singular (the product owner's words, the live check of 20261202.1) ----------
+
+
+def test_one_client_in_the_singular():
+    assert previous.clients_now(1) == ("1 client is connected now: it would be disconnected for a moment; "
+                                       "its session stays.")
+    assert previous.clients_now(2) == ("2 clients are connected now: they would be disconnected for a moment; "
+                                       "their sessions stay.")
+
+
+@pytest.mark.parametrize("count, line", [
+    (1, "== 1 client is connected: it will be disconnected for a moment; its session stays."),
+    (3, "== 3 clients are connected: they will be disconnected for a moment; their sessions stay.")])
+def test_going_back_without_a_terminal_says_it_once(monkeypatch, capsys, count, line):
+    monkeypatch.setattr(previous.sys.stdin, "isatty", lambda: False, raising=False)
+    previous.going_back_ok(count)
+    assert capsys.readouterr().out.strip() == line
+
+
+def test_going_back_asks_one_client_in_the_singular(monkeypatch):
+    asked = []
+    monkeypatch.setattr(previous.sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr("builtins.input", lambda text: asked.append(text) or "y")
+    previous.going_back_ok(1)
+    assert asked == ["1 client is connected: going back disconnects it for a moment; its session stays. "
+                     "Go back? [Y/n] "]

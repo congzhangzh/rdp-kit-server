@@ -345,8 +345,7 @@ def describe(p: Plan) -> list[str]:
     elif old:
         out.append(f"   restarts {DAEMON} and {AGENT}")
         if p.clients:
-            out.append(f"   {p.clients} clients are connected now: they would be disconnected for a moment; "
-                       "their sessions stay.")
+            out.append(f"   {previous.clients_now(p.clients)}")
         out += [f"   {UNTOUCHED}", f"   {DRY_NOW}"]
     else:
         out.append(f"   starts {DAEMON} and {AGENT}")

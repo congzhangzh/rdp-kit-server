@@ -721,8 +721,7 @@ def describe(p: Plan) -> list[str]:
     elif old:
         out.append(f"   restarts {p.unit}")
         if p.clients:
-            out.append(f"   {p.clients} clients are connected now: they would be disconnected for a moment; "
-                       "their sessions stay.")
+            out.append(f"   {previous.clients_now(p.clients)}")
         if p.mode == "sesman":
             idle = idle_shadow_users()
             if idle:
@@ -944,8 +943,7 @@ def describe_back(b: Back) -> list[str]:
         out.append("   none")
     out += ["", "6. Connected clients and sessions", f"   restarts {b.unit}"]
     if b.clients:
-        out.append(f"   {b.clients} clients are connected now: they would be disconnected for a moment; their "
-                   "sessions stay.")
+        out.append(f"   {previous.clients_now(b.clients)}")
     out += [f"   {UNTOUCHED}", f"   {DRY_NOW}", "", "7. The way back",
             f"   FreeRDP {b.live.server_version} is kept: `{TOOL} rollback` again brings it back.", "", DRY_LAST]
     return out
