@@ -1,8 +1,8 @@
 """Linux: install --open-firewall lets the server's port in through the firewall that is running
 (firewalld or ufw), opt-in only, as on Windows and macOS (C9; Boss Cong: "do not auto enable it").
 
-firewalld: the port in its default zone, permanent and now. ufw: an allow rule for the bound
-address (any for 0.0.0.0 or ::). TCP, and UDP with --enable-udp. Each command that opens has its
+firewalld: the port in its default zone, permanent and now. ufw: an allow rule for each bound
+address other computers reach (any for 0.0.0.0 or ::; a loopback one in a list needs none). TCP, and UDP with --enable-udp. Each command that opens has its
 closing command recorded, so uninstall removes exactly what install added. A loopback address
 or a socket has nothing to open. Root is needed: the session manager's install has it; a
 user-unit install (no root) prints the commands instead.
@@ -44,11 +44,12 @@ def commands(kind: str, listen: lis.Listen, udp: bool, zone: str = "") -> tuple[
                       ["firewall-cmd", z, f"--add-port={port}"]]
             closes += [["firewall-cmd", z, "--permanent", f"--remove-port={port}"],
                        ["firewall-cmd", z, f"--remove-port={port}"]]
-        else:
-            to = "any" if listen.bind in ("0.0.0.0", "::") else listen.bind
-            rule = ["proto", proto, "to", to, "port", str(listen.port)]
-            opens.append(["ufw", "allow", *rule])
-            closes.append(["ufw", "delete", "allow", *rule])
+        else:  # one rule per address other computers reach (a loopback one needs none)
+            for address in listen.reachable():
+                to = "any" if address in lis.EVERY else address
+                rule = ["proto", proto, "to", to, "port", str(listen.port)]
+                opens.append(["ufw", "allow", *rule])
+                closes.append(["ufw", "delete", "allow", *rule])
     return opens, closes
 
 

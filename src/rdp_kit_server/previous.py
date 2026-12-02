@@ -352,6 +352,9 @@ def record_lines(old: rec.Record | None, server, listen, udp: bool, chosen, reco
              ("UDP", on[old.udp], on[udp]),
              ("video", codecs.summary(codecs.of(old), system).removeprefix("Video: "),
               codecs.summary(chosen, system).removeprefix("Video: "))]
+    if system == "linux" and not listen.socket:  # the session manager's --missing-address (the product owner's words)
+        start = {"": "retry (the default)", "error": "refuse to start"}
+        pairs.append(("a missing address at start", start[getattr(old, "missing_address", "")], start[listen.missing]))
     if bbr is not None:
         pairs.append(("BBR", on[old.bbr], on[bbr]))
     if camera is not None:

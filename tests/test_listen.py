@@ -48,7 +48,7 @@ def test_bind_and_port():
     assert six.bind == "::1" and six.text() == "[::1]:4000" and six.ssh_target() == "[::1]:4000"
     with pytest.raises(lis.ListenError, match="3389 stays free"):
         lis.from_options(None, 3389, None)
-    with pytest.raises(lis.ListenError, match="not a name"):
+    with pytest.raises(lis.ListenError, match="is not an IP address"):
         lis.from_options("localhost", None, None)
 
 

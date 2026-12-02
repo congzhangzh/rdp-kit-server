@@ -25,11 +25,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from rdp_kit_server import listen as lis
+
 OPTION = re.compile(r"([/+-])([A-Za-z0-9-]+)(?::(.*))?")
 # the session manager's options that take a value, and the ones doctor says elsewhere or that
 # are its plumbing (not repeated in the settings line)
 SESMAN_VALUED = ("--bind", "--port", "--socket", "--socket-group", "--headless-group", "--shadow",
-                 "--tcp-congestion")
+                 "--tcp-congestion", "--missing-address")
 SESMAN_QUIET = ("--socket-group", "--headless-group", "--shadow", "--tcp-congestion")
 EVERY = ("0.0.0.0", "::", "[::]", "*")
 HERE = ("127.0.0.1", "::1", "[::1]")
@@ -73,6 +75,8 @@ def parse(argv: list[str]) -> Start:
                     s.port = value
                 elif word == "--socket":
                     s.socket = value
+                elif word == "--missing-address" and value != "retry":  # retry is its default: not said
+                    s.other += [word, value]
                 i += 2
                 continue
             if word == "--udp":
@@ -118,10 +122,17 @@ def _shadow(s: Start, options: list[str], listen: bool) -> None:
             s.other.append(word)
 
 
+def _binds(s: Start) -> list[str]:
+    """The addresses of a list (`a,b,[v6]`: the session manager's --bind, the shadow's /bind-address)."""
+    return [b.strip().removeprefix("[").removesuffix("]") for b in (s.bind or "").split(",") if b.strip()]
+
+
 def _where(s: Start) -> str:
     if s.socket:
         return f"listens on the socket {s.socket} (this computer only)"
-    if s.bind is None or s.bind in EVERY:
+    if len(binds := _binds(s)) > 1:  # the product owner's joining: A and B; A, B and C; IPv6 in brackets
+        where = lis.joined([lis.bracketed(b) for b in binds])
+    elif s.bind is None or s.bind in EVERY:
         where = "every network address"
     elif s.bind in HERE:
         where = f"this computer only ({s.bind.strip('[]')})"
@@ -155,7 +166,7 @@ NO_H264 = " (but this server has no H.264 encoder: a client that offers only H.2
 
 def open_without_login(s: Start) -> bool:
     """-auth on a listener other computers reach: doctor warns (the product owner, item 9)."""
-    return s.no_login and not s.socket and (s.bind is None or s.bind not in HERE)
+    return s.no_login and not s.socket and (s.bind is None or any(b not in HERE for b in _binds(s)))
 
 
 def words(s: Start, system: str = "") -> str:

@@ -312,6 +312,32 @@ check "restart: exit 0, a new session manager process, listening again" \
     '[ $code = 0 ] && [ "$pid_before" != "$pid_after" ] && [ "$pid_after" != 0 ] && [ "$(listeners)" = "0100007F:0D3C" ] &&
      grep -q "Restarted: the server is running again" "$OUT/restart.log"' "exit $code; MainPID $pid_before -> $pid_after"
 
+# several addresses (plan-sesman-multi-bind step c): the session manager listens on 127.0.0.1 and ::1, and
+# waits for 192.0.2.99 (not on this host: --missing-address retry, its default); doctor and status say so
+# from its journal (tester may read it here, as the first user of a desktop may: the group adm/systemd-journal)
+usermod -aG systemd-journal tester 2> /dev/null
+as "$TOOL install --mode sesman --bind 127.0.0.1,::1,192.0.2.99" > "$OUT/install-list.log" 2>&1
+code=$?
+sleep 7  # one retry of the session manager (every 5 s)
+as "$TOOL doctor" > "$OUT/doctor-list.log" 2>&1
+as "$TOOL status" > "$OUT/status-list.log" 2>&1
+journalctl -u freerdp-shadow-sesman -n 40 -o cat --no-pager > "$OUT/sesman-list.log" 2>&1
+check "several addresses: listening on 127.0.0.1 and ::1, waiting for 192.0.2.99; doctor and status say it" \
+    '[ $code = 0 ] && [ "$(listeners | sort | tr "\n" " ")" = "00000000000000000000000001000000:0D3C 0100007F:0D3C " ] &&
+     grep -q "freerdp-shadow-sesman --bind 127.0.0.1,\[::1\],192.0.2.99 --port 3388 " /etc/systemd/system/freerdp-shadow-sesman.service &&
+     grep -q "settings: listens on 127.0.0.1, \[::1\] and 192.0.2.99, port 3388" "$OUT/doctor-list.log" &&
+     grep -q "192.0.2.99: waiting for the address to appear (the server retries every 5 s; the others already listen)" "$OUT/doctor-list.log" &&
+     grep -q "is the network that owns 192.0.2.99 up? (ip -brief address)" "$OUT/doctor-list.log" &&
+     grep -q "192.0.2.99: waiting for the address to appear" "$OUT/status-list.log" &&
+     grep -q "listening on 127.0.0.1:3388, \[::1\]:3388 and 192.0.2.99:3388" "$OUT/status-list.log"' \
+    "exit $code; $(listeners | tr '\n' ' '); $(grep -m1 waiting "$OUT/sesman-list.log")"
+as "$TOOL install --mode sesman --bind 127.0.0.1" > "$OUT/install-list-back.log" 2>&1
+code=$?
+check "several addresses: back on 127.0.0.1 alone, the unit's line as before" \
+    '[ $code = 0 ] && [ "$(listeners)" = "0100007F:0D3C" ] &&
+     grep -q "freerdp-shadow-sesman --bind 127.0.0.1 --port 3388 --headless-group" /etc/systemd/system/freerdp-shadow-sesman.service' \
+    "exit $code; $(listeners | tr '\n' ' ')"
+
 # the administrator's own settings beside the server's certificate (the USB switch lives there):
 # uninstall takes the certificate and keeps them
 SHADOW_DIR=/home/tester/.config/freerdp/shadow
@@ -481,15 +507,16 @@ cat "$OUT/left-user.diff"
 # bound address is there after install and gone after uninstall
 if ufw --force enable > "$OUT/ufw-enable.log" 2>&1; then
     IP=$(hostname -I | awk '{print $1}')
-    as "$TOOL install --mode sesman --bind $IP --open-firewall" > "$OUT/install-ufw.log" 2>&1
+    as "$TOOL install --mode sesman --bind 127.0.0.1,$IP --open-firewall" > "$OUT/install-ufw.log" 2>&1
     code=$?
     ufw status > "$OUT/ufw-after-install.txt" 2>&1
     as "$TOOL uninstall" > "$OUT/uninstall-ufw.log" 2>&1
     ucode=$?
     ufw status > "$OUT/ufw-after-uninstall.txt" 2>&1
-    check "firewall: --open-firewall lets port 3388 in on $IP (ufw); uninstall takes it out (C9)" \
+    check "firewall: --bind 127.0.0.1,$IP --open-firewall lets port 3388 in on $IP only (ufw); uninstall takes it out (C9)" \
         '[ $code = 0 ] && grep -q "ufw: letting port 3388 in" "$OUT/install-ufw.log" &&
-         grep -q "^$IP 3388/tcp .*ALLOW" "$OUT/ufw-after-install.txt" && [ $ucode = 0 ] &&
+         grep -q "^$IP 3388/tcp .*ALLOW" "$OUT/ufw-after-install.txt" && ! grep -q "^127.0.0.1 3388" "$OUT/ufw-after-install.txt" &&
+         [ $ucode = 0 ] &&
          ! grep -q "3388" "$OUT/ufw-after-uninstall.txt"' "exit $code, uninstall $ucode"
     ufw --force disable > /dev/null 2>&1
 else

@@ -167,11 +167,13 @@ check "switches: HEVC offered plain (4:4:4 where the Mac can), after the kit's o
     "$(ok 'daemon_args | grep -q -- "/gfx-hevc:on /gfx-avc420 -gfx-avc444"')" "$(daemon_args)"
 IP=$(ipconfig getifaddr en0 || ipconfig getifaddr en1)
 FW=/usr/libexec/ApplicationFirewall/socketfilterfw
-"$TOOL" install --bind "$IP" --enable-udp --open-firewall > "$OUT/install-bind.log" 2>&1
+"$TOOL" install --bind "127.0.0.1,$IP" --enable-udp --open-firewall > "$OUT/install-bind.log" 2>&1
 code=$?
 cat "$OUT/install-bind.log"
-check "switches: --bind $IP --enable-udp reach the daemon's arguments" \
-    "$(ok '[ $code = 0 ] && daemon_args | grep -q "/bind-address:$IP" && daemon_args | grep -q /multitransport')" \
+sleep 3
+check "switches: --bind 127.0.0.1,$IP --enable-udp reach the daemon's arguments, listening on both" \
+    "$(ok '[ $code = 0 ] && daemon_args | grep -q "/bind-address:127.0.0.1,$IP " && daemon_args | grep -q /multitransport &&
+           netstat -anp tcp | grep LISTEN | grep -q "127.0.0.1.3388 " && netstat -anp tcp | grep LISTEN | grep -qF "$IP.3388 "')" \
     "exit $code; $(daemon_args)"
 check "switches: --open-firewall: the Application Firewall lists the server" \
     "$(ok 'sudo $FW --listapps | grep -q "$APP/Contents/MacOS/freerdp-shadow-cli"')"

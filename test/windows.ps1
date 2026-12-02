@@ -163,18 +163,19 @@ $line = CliLine
 Check "switches: HEVC offered by default, plain (the server's choice), H.264 kept at 4:2:0" ($line -match '/gfx-hevc:on' -and $line -match '-gfx-avc444') "$line"
 $ip = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
        Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1).IPAddress
-& $tool install --bind $ip --enable-udp --open-firewall 2>&1 | Tee-Object "$Out\install-bind.log"
+& $tool install --bind "127.0.0.1,$ip" --enable-udp --open-firewall 2>&1 | Tee-Object "$Out\install-bind.log"
 $code = $LASTEXITCODE
 Start-Sleep -Seconds 3
 $line = CliLine
 $l = Get-NetTCPConnection -State Listen -LocalPort 3388 -ErrorAction SilentlyContinue
-Check "switches: --bind $ip --enable-udp: the server's arguments, listening there" `
-    ($code -eq 0 -and $line -match "/bind-address:$([regex]::Escape($ip))" -and $line -match '/multitransport' -and
-     ($l | Where-Object { $_.LocalAddress -eq $ip })) "exit $code; $($l.LocalAddress); $line"
+Check "switches: --bind 127.0.0.1,$ip --enable-udp: the server's arguments, listening on both" `
+    ($code -eq 0 -and $line -match "/bind-address:127\.0\.0\.1,$([regex]::Escape($ip)) " -and $line -match '/multitransport' -and
+     ($l | Where-Object { $_.LocalAddress -eq $ip }) -and ($l | Where-Object { $_.LocalAddress -eq '127.0.0.1' })) `
+    "exit $code; $($l.LocalAddress); $line"
 $rules = @(Get-NetFirewallRule -DisplayName "rdp-kit-server FreeRDPShadow" -ErrorAction SilentlyContinue)
 $ports = $rules | Get-NetFirewallPortFilter
 $addrs = $rules | Get-NetFirewallAddressFilter
-Check "switches: --open-firewall: TCP and UDP rules for $ip on Private and Domain only" `
+Check "switches: --open-firewall: TCP and UDP rules for $ip (not 127.0.0.1) on Private and Domain only" `
     ($rules.Count -eq 2 -and -not ($rules | Where-Object { $_.Profile -match 'Public' -or $_.Profile -eq 'Any' }) -and
      (@($ports.Protocol | Sort-Object) -join ',') -eq 'TCP,UDP' -and -not ($addrs | Where-Object { $_.LocalAddress -ne $ip })) `
     "$($rules.Count) rules; $(@($rules.Profile) -join ','); $(@($ports.Protocol) -join ','); $(@($addrs.LocalAddress) -join ',')"

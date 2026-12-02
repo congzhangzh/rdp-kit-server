@@ -78,7 +78,7 @@ def why_admin(mode: str, port: int, headless_user: str | None) -> list[str]:
         why.append(f"let {headless_user} have a headless GNOME session (the group {HEADLESS})")
     return why + ["keep a record of what it added (so uninstall removes exactly that)"]
 
-SESMAN_LISTEN = re.compile(r"--bind \S+ --port \d+")
+SESMAN_LISTEN = re.compile(r"--bind \S+ --port \d+(?: --missing-address \S+)?")
 CLI_LISTEN = re.compile(r"/bind-address:\S+ /port:\d+")
 # RDP's UDP transport (MS-RDPEMT), opt-in (the release manager, 2026-11-30). The user unit's
 # shadow server offers it with /multitransport and binds UDP on the address and port each
@@ -128,8 +128,11 @@ def with_listen(text: str, listen: lis.Listen) -> str:
             # does not make the folder
             text = text.replace("[Service]\n", "[Service]\nRuntimeDirectory=freerdp-sesman\n", 1)
         return text
-    return on_exec(f"--bind {listen.bind} --port {listen.port}" if sesman
-                   else f"/bind-address:{listen.bind} /port:{listen.port}")
+    if listen.missing and not sesman:
+        raise Stop(lis.MISSING_NOT_HERE)
+    missing = f" --missing-address {listen.missing}" if listen.missing else ""
+    return on_exec(f"--bind {listen.server_list()} --port {listen.port}{missing}" if sesman
+                   else f"/bind-address:{listen.server_list()} /port:{listen.port}")
 
 
 def _sesman_options(line: str) -> tuple[str, str]:
@@ -835,8 +838,58 @@ def status(record: rec.Record) -> tuple[bool, list[str]]:
         extra.append("camera: on")
     if record.usb:
         extra.append(f"USB from clients: {', '.join(record.usb)}")
+    if running:
+        extra[:0] = [waiting_line(a, why) for a, why in sesman_waiting(record).items()]
     return running, previous.status_lines(record, running, running and _wait_listen(where, 0),
                                           connected_count(where), "linux", extra)
+
+
+# The session manager's own lines for an address that isn't there yet (FreeRDP release-20261202.15,
+# --missing-address retry, its default): "<addr>:<port>: waiting for the address to appear; trying again
+# every 5 s", "<addr>:<port>: cannot listen yet (<reason>); trying again every 5 s", and once it is there
+# "listening on <addr>:<port> now (TCP and UDP)". The last one per address since the unit started counts.
+SESMAN_WAITING = re.compile(r"(\[[0-9a-fA-F:.]+\]|[0-9.]+):(\d+): (?:(waiting for the address to appear)|"
+                            r"cannot listen yet \((.*)\)); trying again every 5 s")
+SESMAN_NOW = re.compile(r"listening on (\[[0-9a-fA-F:.]+\]|[0-9.]+):(\d+) now\b")
+
+
+def waiting_addresses(text: str) -> dict[str, str]:
+    """From the session manager's log since its start: each address still waiting -> "" (it isn't
+    there yet) or the reason it can't listen yet."""
+    waiting: dict[str, str] = {}
+    for line in text.splitlines():
+        if m := SESMAN_WAITING.search(line):
+            waiting[m[1].strip("[]")] = "" if m[3] else m[4]
+        elif m := SESMAN_NOW.search(line):
+            waiting.pop(m[1].strip("[]"), None)
+    return waiting
+
+
+def sesman_waiting(record: rec.Record) -> dict[str, str]:
+    """The addresses the running session manager still waits for, read from its journal since this
+    start (its invocation); {} when none, or when this user can't read the system's journal."""
+    if record.mode != "sesman" or record.socket:
+        return {}
+    invocation = run(["systemctl", "show", "-p", "InvocationID", "--value", SESMAN], check=False,
+                     quiet=True).stdout.strip()
+    if not invocation:
+        return {}
+    out = run(["journalctl", "--no-pager", "-o", "cat", "-u", SESMAN, f"_SYSTEMD_INVOCATION_ID={invocation}"],
+              check=False, quiet=True)
+    return waiting_addresses(out.stdout) if out.returncode == 0 else {}
+
+
+def waiting_line(address: str, reason: str) -> str:
+    """The product owner's words (installer-bind-list-words v1, line 2)."""
+    shown = lis.bracketed(address)
+    if reason:
+        return f"{shown}: can't listen there yet ({reason}); the server retries every 5 s"
+    return f"{shown}: waiting for the address to appear (the server retries every 5 s; the others already listen)"
+
+
+def waiting_checks(record: rec.Record) -> list[Check]:
+    return [Check("waiting", WARN, waiting_line(a, why), f"is the network that owns {lis.bracketed(a)} up? "
+                  "(ip -brief address)") for a, why in sesman_waiting(record).items()]
 
 
 def start_line(record: rec.Record) -> tuple[str, list[str]] | None:
@@ -1469,6 +1522,8 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     active = run([*cmd, "is-active", unit], check=False, quiet=True).stdout.strip()
     enabled = run([*cmd, "is-enabled", unit], check=False, quiet=True).stdout.strip()
     checks.append(running_check(record, active, enabled))
+    if active == "active":
+        checks.extend(waiting_checks(record))
     checks.append(_version(opt, record, bundled))
     if kept := kept_check(record):
         checks.append(kept)

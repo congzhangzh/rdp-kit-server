@@ -195,12 +195,14 @@ def server_args(port: int, video: codecs.Video | None = None, listen: lis.Listen
     """The site's options (install.json "windows") with the listener, the codecs chosen (H.264
     stays at 4:2:0 here: codecs.args) and RDP's UDP transport when asked."""
     listen = listen or lis.Listen(port=port)
-    return [f"/bind-address:{listen.bind}", f"/port:{listen.port}",
+    return [f"/bind-address:{listen.server_list()}", f"/port:{listen.port}",
             *codecs.args(video or codecs.Video(), "windows"), *(["/multitransport"] if udp else [])]
 
 
 def firewall_commands(listen: lis.Listen, udp: bool) -> list[list[str]]:
-    local = "any" if listen.bind in ("0.0.0.0", "::") else listen.bind
+    # netsh's localip takes a comma list: the addresses other computers reach (any for 0.0.0.0, ::)
+    reach = listen.reachable()
+    local = "any" if any(a in lis.EVERY for a in reach) else ",".join(reach)
     return [["netsh", "advfirewall", "firewall", "add", "rule", f"name={FIREWALL_RULE}", "dir=in",
              "action=allow", f"protocol={proto}", f"localport={listen.port}", f"localip={local}",
              "profile=private,domain"] for proto in (["TCP", "UDP"] if udp else ["TCP"])]
@@ -649,11 +651,11 @@ def _open_firewall(record: rec.Record, listen: lis.Listen, udp: bool) -> None:
     run(firewall_delete(), check=False, quiet=True)  # its own rules, as they were
     record.items = [i for i in record.items if i["kind"] != "firewall"]
     if listen.local():
-        say(f"== --open-firewall: nothing to open, the server listens on {listen.bind} only")
+        say(f"== --open-firewall: nothing to open, the server listens on {listen.addresses()} only")
         record.save()
         return
     say(f"== Windows Firewall: {FIREWALL_RULE}, {'TCP and UDP' if udp else 'TCP'} port {listen.port} "
-        f"on {listen.bind}, Private and Domain networks only")
+        f"on {lis.joined(list(listen.reachable()))}, Private and Domain networks only")
     record.add("firewall", name=FIREWALL_RULE)
     for cmd in firewall_commands(listen, udp):
         run(cmd)
@@ -810,7 +812,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     if not where.local() and not has_firewall_rule():
         checks.append(Check("firewall-rule", INFO, f"no Windows Firewall rule of rdp-kit-server lets port "
                             f"{where.port} in: other computers may be blocked",
-                            f"{TOOL} install --bind {where.bind} --open-firewall"
+                            f"{TOOL} install --bind {where.bind} --open-firewall"  # the record's own list
                             + (" --enable-udp" if record.udp else "")))
     return checks
 

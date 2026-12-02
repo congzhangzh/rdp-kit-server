@@ -73,7 +73,7 @@ def cmd_install(args) -> int:
     usb = usb_asked(args)  # the same for USB's list
     server = need_server()
     try:
-        asked = lis.from_options(args.bind, args.port, args.socket)
+        asked = lis.from_options(args.bind, args.port, args.socket, args.missing_address)
     except lis.ListenError as e:
         raise Stop(str(e)) from e
     if args.mode and sys.platform != "linux":
@@ -110,9 +110,12 @@ def cmd_install(args) -> int:
         from rdp_kit_server.linux import UDP_SOCKET  # Linux only, as checked above
 
         raise Stop(UDP_SOCKET)
+    if args.missing_address is not None and mode != "sesman":  # honoured or refused, never ignored
+        raise Stop(lis.MISSING_NOT_HERE)
     who = installing_user()
     headless_user = who if headless else None
     before = rec.load(p.record_dir(mode))  # an update: what it had, for "what changed for you"
+    asked = with_missing(asked, args.missing_address, before)
     say(f"rdp-kit-server {__version__}: the FreeRDP shadow server {server.version} "
         f"(rdp-release-kit {server.kit_release})")
     if why:
@@ -201,6 +204,21 @@ def cmd_install(args) -> int:
         notes.say_update(before.tool_version, __version__, system_name(), say)
     say(f"Check it any time: {TOOL} doctor")
     return 0
+
+
+def with_missing(asked: lis.Listen | None, missing: str | None, before) -> lis.Listen | None:
+    """--missing-address, kept by an update as UDP is: alone, it goes on the listener the server has;
+    left out, a new --bind keeps the one the server has."""
+    from dataclasses import replace
+
+    kept = lis.of(before) if before else lis.Listen()
+    if missing is not None and asked is None:
+        if kept.socket:
+            raise Stop(lis.MISSING_SOCKET)
+        return replace(kept, missing=lis.missing_value(missing))
+    if missing is None and asked and not asked.socket and before:
+        return replace(asked, missing=kept.missing)
+    return asked
 
 
 def plan_of(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None, who: str,
@@ -642,7 +660,7 @@ def _do(args) -> int:
             return 0
         if args.action == "install":
             server = need_server()
-            asked = lis.from_options(args.bind, args.port, args.socket)
+            asked = lis.from_options(args.bind, args.port, args.socket, args.missing_address)
             video = video_asked(args)
             if sys.platform.startswith("linux"):  # None: an update keeps its listener
                 p.install(args.mode, asked.port if asked else None, server, args.headless_user,
@@ -702,6 +720,7 @@ def _inner_parser() -> argparse.ArgumentParser:
     inner.add_argument("--port", type=int)  # these three only when install was given them
     inner.add_argument("--bind")
     inner.add_argument("--socket")
+    inner.add_argument("--missing-address", choices=lis.MISSING_CHOICES)
     add_switches(inner, with_help=False)  # None: keep it as it is
     inner.add_argument("--bundle")
     inner.add_argument("--headless-user")
@@ -746,12 +765,15 @@ def doctor_checks() -> tuple[list[Check], bundle.Server | None]:
                                 "socket only; clients come in over SSH)"))
         elif where.local():
             checks.append(Check("firewall", OK, f"firewall: nothing to open (the server listens on "
-                                f"{where.bind} only; clients come in over SSH)"))
-        else:
+                                f"{where.addresses()} only; clients come in over SSH)"))
+        elif len(where.binds) == 1:
             checks.append(Check("firewall", WARN, f"listening on {where.text()}: other computers can "
                                 "reach the login screen directly, without SSH",
                                 f"{TOOL} install --bind 127.0.0.1 (or --socket), "
                                 "then connect over SSH"))
+        else:  # a list: one line per address other computers reach (the product owner's words)
+            checks.extend(Check("firewall", WARN, f"{lis.bracketed(a)} is reachable by other computers: logins "
+                                "come in over that network") for a in where.reachable())
     return checks, server
 
 
@@ -848,9 +870,12 @@ def parser() -> argparse.ArgumentParser:
     i = sub.add_parser("install", help="install the server the platform's way (asks for admin rights once)",
                        allow_abbrev=False)
     i.add_argument("--port", type=int, help=f"the port to listen on ({DEFAULT_PORT})")
-    i.add_argument("--bind", metavar="ADDRESS",
-                   help=f"the address to listen on ({lis.DEFAULT_BIND}); another address lets other "
-                        "computers reach the login directly")
+    i.add_argument("--bind", metavar="ADDRESS[,ADDRESS…]",  # the product owner's words
+                   help="where the server listens (up to 5 addresses, one port; default 127.0.0.1: this "
+                        "computer only, reached over SSH)")
+    i.add_argument("--missing-address", choices=lis.MISSING_CHOICES, metavar="retry|error",
+                   help="Linux session manager: an address that isn't there yet at start: retry every 5 s "
+                        "and serve the others meanwhile (retry, the default), or refuse to start (error)")
     i.add_argument("--socket", nargs="?", const=lis.DEFAULT_SOCKET, metavar="PATH",
                    help=f"listen on a Unix socket instead of a port (default {lis.DEFAULT_SOCKET}; "
                         f"Linux session manager; group {lis.SOCKET_GROUP})")

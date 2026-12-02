@@ -309,7 +309,7 @@ def apply(p: Plan) -> rec.Record:
     had = any(i["kind"] == "appfirewall" for i in record.items)
     if firewall and not had:
         if listen.local():
-            say(f"== --open-firewall: nothing to open, the server listens on {listen.bind} only")
+            say(f"== --open-firewall: nothing to open, the server listens on {listen.addresses()} only")
         else:
             say(f"== the Application Firewall: allowing {SERVER_BINARY}")
             record.add("appfirewall", app=str(SERVER_BINARY))
@@ -391,7 +391,8 @@ def describe(p: Plan) -> list[str]:
 
 def daemon_args(listen: lis.Listen, video: codecs.Video, udp: bool) -> list[str]:
     """The daemon's options after the kit's own: where it listens, the codecs, UDP."""
-    return [f"/bind-address:{listen.bind}", *codecs.args(video, "macos"), *(["/multitransport"] if udp else [])]
+    return [f"/bind-address:{listen.server_list()}", *codecs.args(video, "macos"),
+            *(["/multitransport"] if udp else [])]
 
 
 def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:

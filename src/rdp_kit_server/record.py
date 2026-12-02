@@ -40,9 +40,12 @@ class Record:
     server_version: str
     kit_release: str
     # where it listens (listen.py): bind and port, or a Unix socket (then those are unused);
-    # a record from before 20261129.4 has neither: 127.0.0.1
+    # a record from before 20261129.4 has neither: 127.0.0.1. bind may be several addresses joined by
+    # commas (install --bind a,b); missing_address "error" is the session manager's
+    # --missing-address error ("": retry, its default; a record from before it has none)
     bind: str = "127.0.0.1"
     socket: str = ""
+    missing_address: str = ""
     # Linux: the server offers RDP's UDP transport (the user unit's /multitransport, the session
     # manager's own --udp), asked for by install --enable-udp and kept by an update; a record from
     # before it has none: off

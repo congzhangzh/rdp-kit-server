@@ -65,12 +65,15 @@ def run(cmd: list[str], check: bool = True, timeout: float | None = 120,
 
 
 def listens(port: int, host: str = "127.0.0.1", timeout: float = 1.0) -> bool:
-    """Something accepts TCP connections on host:port."""
-    try:
-        with socket.create_connection((host, port), timeout=timeout):
-            return True
-    except OSError:
-        return False
+    """Something accepts TCP connections on host:port; host may be several addresses joined by
+    commas (listen.Listen.probe_host): any one that answers."""
+    for one in host.split(","):
+        try:
+            with socket.create_connection((one, port), timeout=timeout):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def wait_listens(port: int, seconds: float, host: str = "127.0.0.1") -> bool:
