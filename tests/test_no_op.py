@@ -186,3 +186,23 @@ def test_going_back_asks_one_client_in_the_singular(monkeypatch):
     previous.going_back_ok(1)
     assert asked == ["1 client is connected: going back disconnects it for a moment; its session stays. "
                      "Go back? [Y/n] "]
+
+
+# --- doctor's encoder line names HEVC (Kvazaar, in software on Linux and Windows) -----------------
+
+
+@pytest.mark.parametrize("system", ["linux", "windows"])
+def test_doctor_names_hevc_among_the_software_encoders(system, monkeypatch, tmp_path):
+    import importlib
+
+    platform = importlib.import_module(f"rdp_kit_server.{system}")
+    cli_path = tmp_path / "freerdp-shadow-cli"
+    cli_path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(platform, "run", lambda cmd, **k: subprocess.CompletedProcess(
+        cmd, 0, "no hardware video encoder\n", ""))
+    if system == "windows":  # no log yet: it asks the server in its folder
+        monkeypatch.setattr(platform, "logs_dir", lambda: tmp_path / "logs")
+        monkeypatch.setattr(platform, "server_dir", lambda: tmp_path)
+        (tmp_path / "freerdp-shadow-cli.exe").write_text("", encoding="utf-8")
+    check = platform._encoder(cli_path) if system == "linux" else platform._encoder()
+    assert check.text == "video: HEVC, AV1 and AV2 in software (no hardware video encoder found)"
