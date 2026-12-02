@@ -90,6 +90,8 @@ jobs:
           # BBR for the --enable-bbr check, loaded first (the release manager: deterministic; the
           # container shares this kernel and can't load modules itself)
           sudo modprobe tcp_bbr || echo "no tcp_bbr in this runner's kernel"
+          # vhci-hcd for --enable-usb the same way (the kit's probe-usb-runner loads it on this runner)
+          sudo modprobe vhci-hcd || echo "no vhci-hcd in this runner's kernel"
       - name: The released rdp-kit-server (PyPI), for the safe update's rollback checks
         run: |
           python3 -m pip download -q --no-deps --only-binary=:all: --python-version 3.12 \

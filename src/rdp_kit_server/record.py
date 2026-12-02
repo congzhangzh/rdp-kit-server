@@ -62,6 +62,10 @@ class Record:
     # FREERDP_SHADOW_CAMERA_SINK=off in the service's environment (windows.py); the camera is on by
     # default there, and in older records
     camera_off: bool = False
+    # Linux: install --enable-usb=<vid:pid>,… lists the client's USB devices the server may take
+    # (usb.py; its files, the group and the member are items, its environment is in the unit);
+    # off ([]) by default and in older records
+    usb: list = field(default_factory=list)
     tool_version: str = __version__
     # the rdp-kit-server whose install this one updated (rollback's "the earlier version" where none
     # is kept); "" for a first install and in older records

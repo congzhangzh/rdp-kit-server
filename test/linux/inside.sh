@@ -249,6 +249,46 @@ check "camera: --enable-camera without the module stops at once: nothing written
     '[ $code = 2 ] && grep -q "needs the v4l2loopback module" "$OUT/install-camera.log" && [ ! -e /etc/modprobe.d/freerdp-camera.conf ] &&
      [ "$(systemctl is-active freerdp-shadow-sesman)" = active ] && [ "$(listeners)" = "0100007F:0D3C" ]' "exit $code"
 
+# --enable-usb (the kit README's USB steps, done by the tool): a list is needed (no "all"); with
+# vhci-hcd loaded on the runner (the job loads it; the container shares the kernel and can't load
+# modules itself) the group, the member, the udev rule, the boot file and the unit's environment,
+# and --disable-usb takes them back; without it, a refusal that changes nothing
+as "$TOOL install --mode headless --enable-usb" > "$OUT/install-usb-bare.log" 2>&1
+code=$?
+check "usb: --enable-usb without a list stops (exit 2), says how to find vid:pid, nothing written" \
+    '[ $code = 2 ] && grep -q "lsusb" "$OUT/install-usb-bare.log" && [ ! -e /etc/udev/rules.d/70-freerdp-usb-host.rules ] &&
+     ! grep -q FREERDP_SHADOW_USB $UNIT' "exit $code"
+if [ -d /sys/module/vhci_hcd ]; then
+    as "$TOOL install --mode headless --enable-usb=1D6B:0104,0781:5581" > "$OUT/install-usb.log" 2>&1
+    code=$?
+    check "usb: --enable-usb does the README's steps: group, member, rule, boot file, the unit's environment, recorded" \
+        '[ $code = 0 ] && getent group freerdp-usb > /dev/null && id -nG tester | grep -qw freerdp-usb &&
+         grep -q "chgrp freerdp-usb /sys%p/attach" /etc/udev/rules.d/70-freerdp-usb-host.rules &&
+         grep -qx vhci-hcd /etc/modules-load.d/freerdp-usb.conf &&
+         grep -qx "Environment=FREERDP_SHADOW_USB=on" $UNIT && grep -qx "Environment=FREERDP_SHADOW_USB_ALLOW=1d6b:0104,0781:5581" $UNIT &&
+         python3 -c "import json,sys; sys.exit(json.load(open(\"/var/lib/rdp-kit-server/install.json\"))[\"usb\"] != [\"1d6b:0104\", \"0781:5581\"])" &&
+         [ "$(listeners)" = "0100007F:0D3C" ]' "exit $code"
+    as "$TOOL doctor" > "$OUT/doctor-usb.log" 2>&1
+    check "usb: doctor names the list" 'grep -q "1d6b:0104, 0781:5581" "$OUT/doctor-usb.log"' \
+        "$(grep -i usb "$OUT/doctor-usb.log" | head -2)"
+    as "$TOOL install --mode headless" > "$OUT/install-usb-keeps.log" 2>&1
+    check "usb: an install without the switch keeps it (nothing to change)" \
+        'grep -qx "Environment=FREERDP_SHADOW_USB_ALLOW=1d6b:0104,0781:5581" $UNIT &&
+         grep -q "Nothing to change" "$OUT/install-usb-keeps.log"' "$(tail -1 "$OUT/install-usb-keeps.log")"
+    as "$TOOL install --mode headless --disable-usb" > "$OUT/install-usb-off.log" 2>&1
+    code=$?
+    check "usb: --disable-usb takes it all back: rule, boot file, member, group, the unit's environment" \
+        '[ $code = 0 ] && [ ! -e /etc/udev/rules.d/70-freerdp-usb-host.rules ] && [ ! -e /etc/modules-load.d/freerdp-usb.conf ] &&
+         ! getent group freerdp-usb > /dev/null && ! grep -q FREERDP_SHADOW_USB $UNIT && [ "$(listeners)" = "0100007F:0D3C" ]' "exit $code"
+else
+    as "$TOOL install --mode headless --enable-usb=1d6b:0104" > "$OUT/install-usb.log" 2>&1
+    code=$?
+    check "usb: without vhci-hcd, --enable-usb stops at once: nothing written, still listening" \
+        '[ $code = 2 ] && grep -q "needs the kernel module vhci-hcd" "$OUT/install-usb.log" &&
+         [ ! -e /etc/udev/rules.d/70-freerdp-usb-host.rules ] && ! getent group freerdp-usb > /dev/null &&
+         [ "$(listeners)" = "0100007F:0D3C" ]' "exit $code"
+fi
+
 # the administrator's own settings beside the server's certificate (the USB switch lives there):
 # uninstall takes the certificate and keeps them
 SHADOW_DIR=/home/tester/.config/freerdp/shadow

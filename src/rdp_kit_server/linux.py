@@ -28,6 +28,7 @@ from rdp_kit_server import congestion as cc
 from rdp_kit_server import firewall as fw
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
+from rdp_kit_server import usb as usbhost
 from rdp_kit_server.bundle import Server, manifest_version
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, WARN, Check
 from rdp_kit_server.previous import BACK_FIRST, DRY_FIRST, DRY_LAST, DRY_NOW, UNTOUCHED
@@ -58,16 +59,17 @@ def user_units() -> Path:
 
 CAMERA = "camera"  # the record of --enable-camera's system part for a user-unit install (root's)
 FIREWALL = "firewall"  # the same for its --open-firewall
+USB = "usb"  # the same for its --enable-usb
 
 
 def record_dir(mode: str) -> Path:
-    if mode in (CAMERA, FIREWALL):
+    if mode in (CAMERA, FIREWALL, USB):
         return rec.system_dir() / mode
     return rec.system_dir() if mode == "sesman" else rec.user_dir()
 
 
 def needs_admin(mode: str) -> bool:
-    return mode in ("sesman", CAMERA, FIREWALL)
+    return mode in ("sesman", CAMERA, FIREWALL, USB)
 
 
 def why_admin(mode: str, port: int, headless_user: str | None) -> list[str]:
@@ -157,6 +159,19 @@ def with_udp(text: str, udp: bool) -> str:
     if udp:
         line = CLI_LISTEN.sub(lambda m: f"{m[0]} {UDP}", line, count=1)
     lines[start] = line
+    return "\n".join(lines)
+
+
+def with_usb(text: str, allow: list[str]) -> str:
+    """The unit with FREERDP_SHADOW_USB=on and its list in [Service] (usbhost.env_lines), or with
+    neither: any earlier form taken out first. The session manager passes them on to each user's
+    server; the user unit's server reads them itself."""
+    lines = [line for line in text.split("\n")
+             if not line.startswith(("Environment=FREERDP_SHADOW_USB=", "Environment=FREERDP_SHADOW_USB_ALLOW="))]
+    add = usbhost.env_lines(allow)
+    if add:
+        at = next(i for i, line in enumerate(lines) if line.strip() == "[Service]") + 1
+        lines[at:at] = add
     return "\n".join(lines)
 
 
@@ -433,6 +448,7 @@ class Plan:
     udp: bool
     chosen: codecs.Video
     camera_on: bool
+    usb_on: list[str]
     bbr_on: bool
     bbr_asked: bool | None
     firewall: bool | None
@@ -449,13 +465,15 @@ class Plan:
 def plan(mode: str, port: int | None, server: Server, headless_user: str | None = None,
          for_user: str | None = None, listen: lis.Listen | None = None,
          udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
-         firewall: bool | None = None, bbr: bool | None = None) -> Plan:
+         firewall: bool | None = None, bbr: bool | None = None, usb: list[str] | None = None) -> Plan:
     """Every check install makes before it changes anything, and what it would write. Read-only.
     listen: what install was asked for; None keeps an update's listener (a first install:
     127.0.0.1:3388); port is the platforms' shared signature, listen says it here.
     udp: --enable-udp (True) or --disable-udp (False); None keeps what an update has (a first
     install: off). video: the codec switches asked for (codecs.merged), None each: keep.
-    camera: --enable-camera / --disable-camera (the session manager only: it needs root), None keeps."""
+    camera: --enable-camera / --disable-camera (the session manager only: it needs root), None keeps.
+    usb: --enable-usb's list, [] for --disable-usb, None keeps (its system part: the session manager
+    here, a user unit's own step usb_step)."""
     if not _has_systemd():
         raise Stop("this computer does not run systemd; the kit's server needs it on Linux")
     folder = record_dir(mode)
@@ -484,6 +502,9 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
         raise Stop(cc.MISSING)
     if camera_on and mode == "sesman":
         cam.precheck(old.items if old else [], drive.distro())
+    usb_on = list(old.usb if old else []) if usb is None else usb
+    if usb_on and mode == "sesman":
+        usbhost.precheck(old.items if old else [], drive.distro())
     if udp and listen.socket:
         raise Stop(UDP_SOCKET)
     # the session manager starts each user's shadow server with /multitransport, so that one must
@@ -505,6 +526,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
                       chosen)
     if mode == "sesman":
         text = cc.with_bbr(text, bbr_on)
+    text = with_usb(text, usb_on)
     try:
         unit_now = (units / unit).read_bytes()
     except OSError:
@@ -516,14 +538,14 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     dropins = pinning_dropins(units, unit)
     unchanged = bool(old) and not hand and not dropins and previous.same_server(old, server, opt, server.path) \
         and unit_now == text.encode("utf-8") and lis.of(old) == listen and old.udp == udp \
-        and codecs.of(old) == chosen and old.camera == camera_on and old.bbr == bbr_on \
+        and codecs.of(old) == chosen and old.camera == camera_on and old.bbr == bbr_on and list(old.usb) == usb_on \
         and not (firewall and not any(i["kind"] == fw.KIND for i in old.items)) \
         and (not headless_user or headless_user in _group_members(HEADLESS)) \
         and (not listen.socket or not for_user or for_user == "root"
              or for_user in _group_members(lis.SOCKET_GROUP)) \
         and run([*_systemd(scope), "is-active", unit], check=False, quiet=True).stdout.strip() == "active"
     return Plan(mode, scope, folder, opt, units, unit, server, old, old_bytes, hand, listen, udp, chosen,
-                camera_on, bbr_on, bbr, firewall, headless_user, for_user, unit_now, text,
+                camera_on, usb_on, bbr_on, bbr, firewall, headless_user, for_user, unit_now, text,
                 dropins, connected_count(lis.of(old)) if drops and not unchanged else 0,
                 bool(old) and (opt / rec.MARKER).exists(), unchanged)
 
@@ -531,9 +553,10 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
 def install(mode: str, port: int | None, server: Server, headless_user: str | None = None,
             for_user: str | None = None, listen: lis.Listen | None = None,
             udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
-            firewall: bool | None = None, bbr: bool | None = None) -> rec.Record:
+            firewall: bool | None = None, bbr: bool | None = None, usb: list[str] | None = None) -> rec.Record:
     """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user)."""
-    return apply(plan(mode, port, server, headless_user, for_user, listen, udp, video, camera, firewall, bbr))
+    return apply(plan(mode, port, server, headless_user, for_user, listen, udp, video, camera, firewall, bbr,
+                      usb))
 
 
 def apply(p: Plan) -> rec.Record:
@@ -650,6 +673,15 @@ def apply(p: Plan) -> rec.Record:
     if record.camera != p.camera_on:
         record.camera = p.camera_on
         record.save()
+    # before the server starts too: it opens vhci-hcd's attach file when a client lends a device
+    # (a user unit's system part is its own step with root rights, usb_step, before this)
+    if p.usb_on and mode == "sesman":
+        usbhost.enable(record, p.for_user, drive.distro())
+    elif record.usb and mode == "sesman":
+        usbhost.disable(record, undo)
+    if record.usb != p.usb_on:
+        record.usb = list(p.usb_on)
+        record.save()
     # --open-firewall (opt-in), or the rule an earlier install opened, for the listener it has now
     if mode == "sesman" and (p.firewall or any(i["kind"] == fw.KIND for i in record.items)):
         fw.open_port(record, listen, udp)
@@ -714,6 +746,10 @@ def describe(p: Plan) -> list[str]:
             *previous.record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder),
                                    p.bbr_on if p.mode == "sesman" else None,
                                    p.camera_on if p.mode == "sesman" else None, "linux")]
+    if p.old and p.old.usb != p.usb_on:  # ⚠️ the label's words to come from the product owner
+        out.append(f"   USB devices: {', '.join(p.old.usb) or 'off'} -> {', '.join(p.usb_on) or 'off'}")
+    elif not p.old and p.usb_on:
+        out.append(f"   USB devices: {', '.join(p.usb_on)}")
     out += ["", "5. Other changes (groups, camera, firewall)", *other_changes(p)]
     out += ["", "6. Connected clients and sessions"]
     if p.unchanged:
@@ -757,6 +793,15 @@ def other_changes(p: Plan) -> list[str]:
             out.append(f"   the camera: {cam.LOAD_FILE} and {cam.OPTIONS_FILE} written, v4l2loopback loaded")
         elif had_camera and not p.camera_on:
             out.append(f"   the camera: {cam.LOAD_FILE} and {cam.OPTIONS_FILE} removed")
+        had_usb = bool(old and old.usb)
+        who = p.for_user if p.for_user and p.for_user != "root" else None
+        if p.usb_on and not had_usb:  # ⚠️ words to come from the product owner
+            out.append(f"   USB: {usbhost.LOAD_FILE} and {usbhost.RULE_FILE} written, vhci-hcd loaded"
+                       + ("" if usbhost.group_exists() else f", the group {usbhost.GROUP} made")
+                       + (f", {who} joins it" if who and not usbhost.in_group(who) else ""))
+        elif had_usb and not p.usb_on:
+            out.append(f"   USB: {usbhost.LOAD_FILE} and {usbhost.RULE_FILE} removed"
+                       + (f", {who} leaves the group {usbhost.GROUP}" if who else ""))
         had_rule = bool(old) and any(i["kind"] == fw.KIND for i in old.items)
         if p.firewall or had_rule:
             if p.listen.local():
@@ -826,6 +871,8 @@ def back_plan(mode: str) -> Back:
     removed = [i for i in removed if i["kind"] not in SAME]
     if any(i["kind"] == "camera-file" for i in removed):
         cam.precheck([i for i in kept.record.items if i["kind"] == "camera-file"], drive.distro())
+    if any(i["kind"] == "usb-file" for i in removed):
+        usbhost.precheck([i for i in kept.record.items if i["kind"] == "usb-file"], drive.distro())
     drops = mode != "sesman" or not keeps_clients(live_unit.decode("utf-8", "replace"))
     return Back(mode, scope, opt, units, unit, live, live.path.read_bytes(), live_unit, kept, added, removed,
                 connected_count(lis.of(live)) if drops else 0)
@@ -864,6 +911,8 @@ def rollback(b: Back) -> rec.Record:
     say(f"== The server is running, listening on {now.text()}.")
     if any(i["kind"] == "camera-file" for i in b.removed):
         say(f"The camera was turned on again; check it with `{TOOL} doctor`.")
+    if any(i["kind"] == "usb-file" for i in b.removed):  # ⚠️ words to come from the product owner
+        say(f"USB from clients was turned on again; check it with `{TOOL} doctor`.")
     restored = rec.load(record_dir(b.mode))
     assert restored
     return restored
@@ -888,6 +937,11 @@ def reapply(b: Back) -> None:
                     None)
         say("== Putting back what the update had turned off: the camera")
         cam.enable(scratch, user, drive.distro())
+    if any(usbhost.is_ours(i) for i in b.removed):
+        user = next((i["user"] for i in scratch.items if i["kind"] == "member" and i.get("group") == usbhost.GROUP),
+                    None)
+        say("== Putting back what the update had turned off: USB from clients")
+        usbhost.enable(scratch, user, drive.distro())
     for item in b.removed:
         if item["kind"] == "group" and item["name"] in (HEADLESS, lis.SOCKET_GROUP):
             try:
@@ -914,6 +968,8 @@ def item_text(item: dict) -> str:
         return f"the group {item['name']}"
     if kind == "camera-file":
         return f"the camera ({item['path']})"
+    if kind == "usb-file":
+        return f"USB from clients ({item['path']})"
     if kind == fw.KIND:
         return f"the firewall rule ({item['tool']})"
     if kind == "dropin-moved":
@@ -1172,6 +1228,8 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
         fw.undo(item)
     elif kind == "camera-file":
         cam.undo_file(Path(item["path"]))
+    elif kind == "usb-file":
+        usbhost.undo_file(Path(item["path"]))
     elif kind == "dropin-moved":
         path, aside = Path(item["path"]), Path(item["aside"])
         if aside.exists() and not path.exists():
@@ -1354,6 +1412,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
             checks.append(Check("session", OK, "your desktop session starts it"))
 
     checks.append(cam.check(me, drive.distro()))
+    checks.append(usbhost.check(list(record.usb) if record else [], me, drive.distro()))
     checks.append(_encoder(opt / "bin" / "freerdp-shadow-cli"))
     checks.extend(drive.checks(opt, Path.home()))  # the shadow server runs as this user
     kde = _udmabuf(Path.home(), me)
@@ -1428,6 +1487,28 @@ def camera_step(enable: bool, for_user: str | None) -> None:
             rec.remove(record)
 
 
+def usb_step(allow: list[str], for_user: str | None) -> None:
+    """--enable-usb / --disable-usb for a user-unit install: only the system part (the group, the
+    udev rule, vhci-hcd) runs with root rights, with a record of its own in
+    /var/lib/rdp-kit-server/usb that uninstall takes back (as camera_step); the unit's environment is
+    the user unit's own install."""
+    folder = record_dir(USB)
+    had = rec.load(folder)
+    record = had or rec.new(folder, mode=USB, port=0, server_version="", kit_release="")
+    if allow:
+        usbhost.precheck(record.items, drive.distro())  # a refusal writes nothing, not even the record
+        record.save()
+        usbhost.enable(record, for_user, drive.distro())
+        record.usb = list(allow)
+        record.save()
+    elif had:
+        usbhost.disable(record, undo)
+        if record.items:
+            record.save()
+        else:
+            rec.remove(record)
+
+
 def firewall_step(listen: lis.Listen, udp: bool) -> None:
     """A user-unit install's --open-firewall (the user's explicit ask, so the tool does it: the
     release manager, 2026-12-01): only the firewall part runs with root rights, after the
@@ -1484,6 +1565,10 @@ def install_hints(record: rec.Record) -> list[Check]:
         camera = cam.check(me, drive.distro())
         if camera.status != OK:
             hints.append(camera)
+    if record.usb:
+        usb = usbhost.check(list(record.usb), me, drive.distro())
+        if usb.status != OK:
+            hints.append(usb)
     return hints
 
 

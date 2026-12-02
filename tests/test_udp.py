@@ -405,7 +405,7 @@ def test_install_passes_udp_through_to_the_part_that_does_it(bundled, monkeypatc
     class Linux:  # _do on to linux.install, with --enable-udp as it was given
         @staticmethod
         def install(mode, port, server, headless_user=None, for_user=None, listen=None, udp=None, video=None, camera=None,
-                    firewall=None, bbr=None):
+                    firewall=None, bbr=None, usb=None):
             got.append(udp)
 
     monkeypatch.setattr(cli, "plat", lambda: Linux)

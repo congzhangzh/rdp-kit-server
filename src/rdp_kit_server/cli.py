@@ -70,6 +70,7 @@ def need_server() -> bundle.Server:
 def cmd_install(args) -> int:
     p = plat()
     video = video_asked(args)  # a value a codec can't take, a gone switch: first, before anything
+    usb = usb_asked(args)  # the same for USB's list
     server = need_server()
     try:
         asked = lis.from_options(args.bind, args.port, args.socket)
@@ -122,6 +123,7 @@ def cmd_install(args) -> int:
     inner += video_inner_args(args)
     if args.camera is not None:
         inner.append("--enable-camera" if args.camera else "--disable-camera")
+    inner += usb_inner_args(usb)
     if args.bbr is not None:
         inner.append("--enable-bbr" if args.bbr else "--disable-bbr")
     if args.open_firewall:
@@ -148,6 +150,12 @@ def cmd_install(args) -> int:
                 "--enable-camera" if args.camera else "--disable-camera"]
         code = run_as_admin(step, camera_why(args.camera, who)) if not is_admin() else \
             _do(_inner_parser().parse_args(step[1:]))
+        if code != 0:
+            return code
+    if mode == "user-unit" and usb is not None:
+        # USB's system part the same way: one sudo of its own, first, so a refusal changes nothing else
+        step = ["_do", "usb", "--mode", "usb", "--for-user", who, *usb_inner_args(usb)]
+        code = run_as_admin(step, usb_why(usb, who)) if not is_admin() else _do(_inner_parser().parse_args(step[1:]))
         if code != 0:
             return code
     if p.needs_admin(mode) and not is_admin():
@@ -198,7 +206,8 @@ def plan_of(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None,
     video = video_asked(args)
     if sys.platform.startswith("linux"):
         return p.plan(mode, asked.port if asked else None, server, headless_user, who, listen=asked,
-                      udp=args.udp, video=video, camera=args.camera, firewall=args.open_firewall, bbr=args.bbr)
+                      udp=args.udp, video=video, camera=args.camera, firewall=args.open_firewall, bbr=args.bbr,
+                      usb=usb_asked(args))
     had = rec.load(p.record_dir(mode))
     port = asked.port if asked else (had.port if had else DEFAULT_PORT)
     if sys.platform == "win32":
@@ -237,6 +246,9 @@ def dry_run(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None,
         extra.append("   the camera, with one sudo of its own: " + "; ".join(camera_why(args.camera, who)))
     if mode == "user-unit" and args.open_firewall:
         extra.append("   the firewall, with one sudo of its own: let the port in (firewalld or ufw)")
+    usb = usb_asked(args)
+    if mode == "user-unit" and usb is not None:
+        extra.append("   USB, with one sudo of its own: " + "; ".join(usb_why(usb, who)))
     if extra:
         at = lines.index("6. Connected clients and sessions") - 1
         if lines[at - 1] == "   none":
@@ -296,6 +308,14 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
     # ⚠️ --help words to come from the product owner
     pair.add_argument("--disable-camera", dest="camera", action="store_const", const=False,
                       help=h("take that back; on Windows, turn the server's camera off"))
+    pair = parser.add_mutually_exclusive_group()
+    # ⚠️ --help words to come from the product owner
+    pair.add_argument("--enable-usb", dest="usb", nargs="?", const="", default=None, metavar="VID:PID,…",
+                      help=h("Linux: let connected clients lend these USB devices to this computer (vid:pid, four "
+                             "hex digits each, e.g. =0781:5581,046d:c52b; lsusb lists them; there's no \"all\"): "
+                             "loads vhci-hcd now and at every start, with the group freerdp-usb (off by default)"))
+    pair.add_argument("--disable-usb", dest="usb", action="store_const", const=False,
+                      help=h("take that back"))
     parser.add_argument("--open-firewall", action="store_true",
                         help=h("Windows and macOS: let this server through the firewall (never done "
                                "without it; Windows: one rule for the bound address, Private and Domain "
@@ -315,6 +335,7 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
 NOTHING_TO_DISABLE = {
     "bbr": "--disable-bbr: nothing to turn off here: rdp-kit-server sets BBR only for Linux's session manager",
     "camera-macos": "--disable-camera: nothing to turn off here: this macOS build has no server camera",
+    "usb": "--disable-usb: nothing to turn off here: only the Linux server takes a client's USB devices",
 }
 # the kit README's macOS camera words (rdp-release-kit README, Camera)
 MAC_NO_CAMERA = ("--enable-camera: this macOS build has no server camera: it needs the signed build, which is not "
@@ -348,6 +369,41 @@ def _user_firewall(p, listen: lis.Listen, udp: bool) -> int:
         if commands:
             say(f"To let the port in by hand: {commands}")
     return code
+
+
+def usb_asked(args) -> list[str] | None:
+    """--enable-usb's list, [] for --disable-usb, None for neither (an update keeps what it has);
+    Linux only: the Windows and macOS servers have no USB (the kit builds the USB server for Linux)."""
+    if args.usb is None:
+        return None
+    if not sys.platform.startswith("linux"):
+        if args.usb is False:  # already true here: said once, and the install goes on
+            if not getattr(args, "usb_said", False):
+                say(NOTHING_TO_DISABLE["usb"])
+                args.usb_said = True
+            return None
+        # ⚠️ words to come from the product owner
+        raise Stop("--enable-usb is for Linux: the Windows and macOS servers can't take a client's USB devices "
+                   "yet")
+    from rdp_kit_server import usb
+
+    return [] if args.usb is False else usb.allowed(args.usb)
+
+
+def usb_inner_args(usb: list[str] | None) -> list[str]:
+    if usb is None:
+        return []
+    return [f"--enable-usb={','.join(usb)}"] if usb else ["--disable-usb"]
+
+
+def usb_why(usb: list[str], who: str) -> list[str]:
+    """⚠️ words to come from the product owner."""
+    if usb:
+        return ["load vhci-hcd (the kernel's virtual USB host), now and at every start, with a udev rule that "
+                "lets the group freerdp-usb attach a device (two files in /etc)",
+                f"make the group freerdp-usb if it isn't there, and add {who} to it",
+                "keep a record of it (so uninstall removes exactly that)"]
+    return ["take back what --enable-usb put here (its two files in /etc, the group freerdp-usb)"]
 
 
 def camera_why(enable: bool, who: str) -> list[str]:
@@ -471,8 +527,8 @@ def cmd_desktop(args) -> int:
 def cmd_uninstall(args) -> int:
     p = plat()
     records = rec.find()
-    for step in (getattr(p, "CAMERA", None), getattr(p, "FIREWALL", None)):  # Linux: a user-unit
-        extra = rec.load(p.record_dir(step)) if step else None             # install's root steps
+    for step in (getattr(p, "CAMERA", None), getattr(p, "FIREWALL", None), getattr(p, "USB", None)):
+        extra = rec.load(p.record_dir(step)) if step else None  # Linux: a user-unit install's root steps
         if extra:
             records.append(extra)
     if not records:
@@ -519,6 +575,9 @@ def _do(args) -> int:
         if args.action == "camera":  # Linux, a user-unit install's --enable-/--disable-camera
             p.camera_step(bool(args.camera), args.for_user)
             return 0
+        if args.action == "usb":  # Linux, a user-unit install's --enable-usb / --disable-usb
+            p.usb_step(usb_asked(args) or [], args.for_user)
+            return 0
         if args.action == "rollback":  # Linux and Windows
             p.rollback(p.back_plan(args.mode))
             return 0
@@ -536,7 +595,7 @@ def _do(args) -> int:
             if sys.platform.startswith("linux"):  # None: an update keeps its listener
                 p.install(args.mode, asked.port if asked else None, server, args.headless_user,
                           args.for_user, listen=asked, udp=args.udp, video=video, camera=args.camera,
-                          firewall=args.open_firewall, bbr=args.bbr)
+                          firewall=args.open_firewall, bbr=args.bbr, usb=usb_asked(args))
             else:  # an update without --port keeps the port it has, as on Linux
                 had = rec.load(p.record_dir(args.mode))
                 port = asked.port if asked else (had.port if had else DEFAULT_PORT)
@@ -585,7 +644,7 @@ def _do(args) -> int:
 def _inner_parser() -> argparse.ArgumentParser:
     inner = argparse.ArgumentParser(prog="rdp-kit-server _do", allow_abbrev=False)
     inner.add_argument("action", choices=["install", "uninstall", "camera", "firewall", "allow", "deny",
-                                          "rollback"])
+                                          "rollback", "usb"])
     inner.add_argument("--who")  # allow / deny
     inner.add_argument("--mode", required=True)
     inner.add_argument("--port", type=int)  # these three only when install was given them
