@@ -43,9 +43,16 @@ H264_OFF = ("Windows' own Remote Desktop and other standard clients use H.264; w
             "slower codecs.")
 # the product owner's words (switches release v1): Linux, instead of that warning
 H264_NONE_HERE = "This Linux server has no H.264 encoder, so --enable-h264 and --disable-h264 change nothing here."
-# the product owner's words (codec switches v2): H.264 4:4:4 asked for on Windows or macOS
-H264_444 = ("Windows' H.264 encoder makes 4:4:4 blocky (FreeRDP's 4:4:4 needs an encoder that looks two "
-            "pictures back); 4:2:0 is the default for that reason.")
+# the product owner's words (codec-switch-words v1, 3w and 3m): H.264 4:4:4 asked for on Windows or
+# macOS; only Windows' was measured blocky, the Mac's was never checked
+H264_444 = {"windows": "Windows' H.264 encoder makes 4:4:4 blocky (FreeRDP's 4:4:4 needs an encoder that looks two "
+                       "pictures back); 4:2:0 is the default for that reason.",
+            "macos": "H.264 4:4:4 from the Mac's encoder has not been checked yet (on Windows it comes out blocky); "
+                     "4:2:0 is the default for that reason."}
+# doctor's piece for H.264 left at its default there (codec-switch-words v1, 4)
+H264_DEFAULT = {"windows": "H.264 4:2:0 only (Windows' encoder makes 4:4:4 blocky)",
+                "macos": "H.264 4:2:0 only (4:4:4 not checked on the Mac)"}
+H264_ALREADY = " (H.264 is 4:2:0 already)"  # Windows and macOS only: Linux has no H.264 encoder
 
 # a codec option in a server command line, in any form the kit's units and plists have it
 OPTION = re.compile(r"(?<!\S)[/+-]gfx-(?:av1|av2|hevc|avc420|avc444)(?::\S*)?(?!\S)"
@@ -97,17 +104,17 @@ def of(record) -> Video:
     return Video(**{k: v for k, v in saved.items() if k in Video.__dataclass_fields__})
 
 
-def migrated_line(record) -> str | None:
-    """Said once, by the update that turns a record's old switches into per-codec ones."""
+def migrated_line(record, system: str) -> str | None:
+    """Said once, by the update that turns a record's old switches into per-codec ones (the product
+    owner's words, codec-switch-words v1, 8)."""
     saved = getattr(record, "video", None) or {}
     chosen = {k: saved[k] for k, default in (("max_chroma", 444), ("max_bit_depth", 10))
               if saved.get(k, default) != default}  # 20261130.14 on recorded both, chosen or not
     if not chosen:
         return None
     old = " ".join(f"--{k.replace('_', '-')} {v}" for k, v in chosen.items())
-    now = str(gone_switch(chosen.get("max_chroma"), chosen.get("max_bit_depth"))).split("use ", 1)[1]
-    # ⚠️ words to come from the product owner
-    return f"Your {old} is per codec now: {now}"
+    now = per_codec(chosen.get("max_chroma"), chosen.get("max_bit_depth"), system)
+    return f"Your {old} is now set per codec: {now}"
 
 
 def store(record, video: Video) -> None:
@@ -117,9 +124,10 @@ def store(record, video: Video) -> None:
 # --- the switches' values ------------------------------------------------------------------
 
 def form_error(codec: str, text: str) -> Stop:
-    """⚠️ words to come from the product owner (listed in the code's report)."""
-    return Stop(f"--enable-{codec}={text}: the value is <bits>:<colour>, bits 8 or 10, colour 420 or 444 "
-                f"(either may be left out or written default), e.g. --enable-{codec}=10:420")
+    """The product owner's words (codec-switch-words v1, 6), the example following the codec."""
+    example = "10:420" if codec in DEEP else "8:420"
+    return Stop(f"--enable-{codec}={text}: write <bits>:<colour>, with bits 8 or 10 and colour 420 or 444 "
+                f"(either may be left out or written default), for example --enable-{codec}={example}")
 
 
 def parse(codec: str, text: str) -> tuple[int, int]:
@@ -133,15 +141,15 @@ def parse(codec: str, text: str) -> tuple[int, int]:
         parts = [word, "default"] if word in ("8", "10") else ["default", word]
     b, c = parts or ["default", "default"]
     if b in ("420", "444") and c in ("8", "10"):  # colour first: the order is bits, then colour
-        # ⚠️ words to come from the product owner
-        raise Stop(f"--enable-{codec}={text}: bits come first, then colour: --enable-{codec}={c}:{b}")
+        # the product owner's words (codec-switch-words v1, 5)
+        raise Stop(f"--enable-{codec}={text}: the bit depth comes first, then the colour: --enable-{codec}={c}:{b}")
     if b not in ("8", "10", "default") or c not in ("420", "444", "default"):
         raise form_error(codec, text)
     chroma_ = 0 if c == "default" else int(c)
     bits_ = 0 if b == "default" else int(b)
     if bits_ == 10 and codec not in DEEP:
         keep = f"8:{chroma_}" if chroma_ else "8"
-        # the product owner's words (codec switches v2), for each 8-bit-only codec
+        # the product owner's words (codec switches v2; codec-switch-words v1, 1), each 8-bit-only codec
         raise Stop(f"{NAMES[codec]} on this server is 8-bit only: use --enable-{codec}={keep}, or leave the "
                    "bit depth out.")
     return chroma_, (bits_ if codec in DEEP else 0)
@@ -164,21 +172,25 @@ def asked(switches: dict) -> dict:
     return out
 
 
-def gone_switch(max_chroma: int | None, max_bit_depth: int | None) -> Stop | None:
-    """--max-chroma / --max-bit-depth (20261201): gone, one name per thing; the per-codec form that
-    means the same."""
-    if max_chroma is None and max_bit_depth is None:
-        return None
+def per_codec(max_chroma: int | None, max_bit_depth: int | None, system: str) -> str:
+    """The per-codec switches that mean what --max-chroma / --max-bit-depth meant ("" for the
+    defaults); the H.264 bracket on Windows and macOS only (Linux has no H.264 encoder)."""
     low, shallow = max_chroma == 420, max_bit_depth == 8
     hevc = ":".join(v for v, on in (("8", shallow), ("420", low)) if on)
     same = ([f"--enable-hevc={hevc}"] if hevc else []) + (["--enable-av1=420", "--enable-av2=420"] if low else [])
+    return " ".join(same) + (H264_ALREADY if low and system != "linux" else "")
+
+
+def gone_switch(max_chroma: int | None, max_bit_depth: int | None, system: str) -> Stop | None:
+    """--max-chroma / --max-bit-depth (20261130.14): gone, one name per thing; the per-codec form that
+    means the same (the product owner's words, codec-switch-words v1, 2 and 7)."""
+    if max_chroma is None and max_bit_depth is None:
+        return None
+    same = per_codec(max_chroma, max_bit_depth, system)
     if not same:  # 444 / 10: the defaults
-        # ⚠️ words to come from the product owner
         return Stop("--max-chroma and --max-bit-depth are gone: each codec has its own switch now, and 4:4:4 "
-                    "and 10-bit are its defaults, so leave them out")
-    tail = " (H.264 is 4:2:0 already)" if max_chroma == 420 else ""
-    # the product owner's words (codec switches v2), the switches gone
-    return Stop(f"--max-chroma and --max-bit-depth are gone: use {' '.join(same)}{tail}")
+                    "and 10-bit are already the most it offers, so just leave them out.")
+    return Stop(f"--max-chroma and --max-bit-depth are gone: use {same}")
 
 
 def inner_args(video_switches: dict) -> list[str]:
@@ -259,9 +271,7 @@ def summary(video: Video, system: str, udp: bool | None = None) -> str:
         elif codec in DEEP:
             parts.append(f"{name} up to {_form(chroma(video, codec, system))}, {bits(video, codec)}-bit")
         elif codec == "h264" and not video.h264_chroma and default_chroma(codec, system) == 420:
-            # ⚠️ macOS: the product owner's words name Windows' encoder; the Mac's words to come
-            whose = "Windows'" if system == "windows" else "the Mac's"
-            parts.append(f"{name} 4:2:0 only ({whose} encoder makes 4:4:4 blocky)")
+            parts.append(H264_DEFAULT[system])
         else:
             parts.append(f"{name} up to {_form(chroma(video, codec, system))} (8-bit only)")
     text = "Video: " + "; ".join(parts)

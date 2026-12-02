@@ -230,8 +230,8 @@ def apply(p: Plan) -> rec.Record:
             f"(kit {server.kit_release})")
         if codecs.of(old) != chosen:
             say(f"== {codecs.summary(chosen, 'macos')} now")
-        if codecs.migrated_line(old):  # 20261201's --max-chroma / --max-bit-depth, once
-            say(f"== {codecs.migrated_line(old)}")
+        if codecs.migrated_line(old, "macos"):  # 20261130.14's --max-chroma / --max-bit-depth, once
+            say(f"== {codecs.migrated_line(old, 'macos')}")
         if lis.of(old) != listen:
             say(f"== it listened on {lis.of(old).text()}, now on {listen.text()}")
         if old.udp != udp:

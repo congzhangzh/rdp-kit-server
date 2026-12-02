@@ -563,8 +563,8 @@ def apply(p: Plan) -> rec.Record:
             say("== UDP: offered now" if udp else "== UDP: off now")
         if codecs.of(old) != chosen:
             say(f"== {codecs.summary(chosen, 'linux')} now")
-        if codecs.migrated_line(old):  # 20261201's --max-chroma / --max-bit-depth, once
-            say(f"== {codecs.migrated_line(old)}")
+        if codecs.migrated_line(old, "linux"):  # 20261130.14's --max-chroma / --max-bit-depth, once
+            say(f"== {codecs.migrated_line(old, 'linux')}")
         # the way back: the server as it is, its unit and its record, kept before they change
         previous.keep(p.folder, opt, p.old_bytes, p.unit_now or b"", unit, old, server.version, server.kit_release)
         record.updating_to(server.version, server.kit_release)

@@ -83,15 +83,18 @@ def test_the_values_a_codec_takes(codec, text, chroma_bits):
 
 
 def test_colour_first_is_refused_with_the_right_order():
-    with pytest.raises(Stop, match=r"--enable-hevc=420:10: bits come first, then colour: --enable-hevc=10:420"):
+    with pytest.raises(Stop, match=r"--enable-hevc=420:10: the bit depth comes first, then the colour: "
+                                   r"--enable-hevc=10:420"):
         codecs.parse("hevc", "420:10")
 
 
 @pytest.mark.parametrize("text", ["422", "12", "12:420", "10:422", "10:420:1", "high", ":"])
-def test_a_value_no_codec_takes_is_refused_with_the_form(text):
-    with pytest.raises(Stop, match=rf"--enable-av1={text}: the value is <bits>:<colour>, bits 8 or 10, colour "
-                                   r"420 or 444 .* e\.g\. --enable-av1=10:420"):
-        codecs.parse("av1", text)
+@pytest.mark.parametrize("codec, example", [("hevc", "10:420"), ("av1", "8:420"), ("h264", "8:420")])
+def test_a_value_no_codec_takes_is_refused_with_the_form(text, codec, example):
+    with pytest.raises(Stop) as e:
+        codecs.parse(codec, text)
+    assert str(e.value) == (f"--enable-{codec}={text}: write <bits>:<colour>, with bits 8 or 10 and colour 420 or "
+                            f"444 (either may be left out or written default), for example --enable-{codec}={example}")
 
 
 @pytest.mark.parametrize("codec, text, use", [("av1", "10:444", "--enable-av1=8:444"), ("av2", "10", "--enable-av2=8"),
@@ -111,16 +114,19 @@ def test_the_bare_switches_put_the_ceiling_back_to_the_default():
     assert codecs.merged(old, codecs.asked({"hevc": ""})) == V(av1_chroma=420)
 
 
-@pytest.mark.parametrize("max_chroma, max_bits, said", [
-    (420, None, "--max-chroma and --max-bit-depth are gone: use --enable-hevc=420 --enable-av1=420 "
-                "--enable-av2=420 (H.264 is 4:2:0 already)"),
-    (None, 8, "--max-chroma and --max-bit-depth are gone: use --enable-hevc=8"),
-    (420, 8, "--max-chroma and --max-bit-depth are gone: use --enable-hevc=8:420 --enable-av1=420 "
-             "--enable-av2=420 (H.264 is 4:2:0 already)"),
-    (444, 10, "4:4:4 and 10-bit are its defaults, so leave them out")])
-def test_the_gone_switches_stop_with_the_per_codec_form(max_chroma, max_bits, said):
-    assert said in str(codecs.gone_switch(max_chroma, max_bits))
-    assert codecs.gone_switch(None, None) is None
+GONE = "--max-chroma and --max-bit-depth are gone: "
+
+
+@pytest.mark.parametrize("max_chroma, max_bits, system, said", [
+    (420, None, "windows", GONE + "use --enable-hevc=420 --enable-av1=420 --enable-av2=420 (H.264 is 4:2:0 already)"),
+    (420, None, "linux", GONE + "use --enable-hevc=420 --enable-av1=420 --enable-av2=420"),  # no H.264 there
+    (None, 8, "macos", GONE + "use --enable-hevc=8"),
+    (420, 8, "macos", GONE + "use --enable-hevc=8:420 --enable-av1=420 --enable-av2=420 (H.264 is 4:2:0 already)"),
+    (444, 10, "linux", GONE + "each codec has its own switch now, and 4:4:4 and 10-bit are already the most it "
+                       "offers, so just leave them out.")])
+def test_the_gone_switches_stop_with_the_per_codec_form(max_chroma, max_bits, system, said):
+    assert str(codecs.gone_switch(max_chroma, max_bits, system)) == said
+    assert codecs.gone_switch(None, None, system) is None
 
 
 def test_the_choice_keeps_what_was_not_asked_and_never_none():
@@ -144,16 +150,17 @@ def test_a_record_with_the_gone_switches_turns_into_per_codec_ceilings_once(tmp_
     record = rec.new(tmp_path, mode="sesman", port=3388, server_version="1", kit_release="k")
     record.video = {"hevc": True, "av1": True, "av2": False, "h264": True, "max_chroma": 420, "max_bit_depth": 8}
     assert codecs.of(record) == V(av2=False, **LOW, hevc_bits=8)
-    assert codecs.migrated_line(record) == ("Your --max-chroma 420 --max-bit-depth 8 is per codec now: "
-                                            "--enable-hevc=8:420 --enable-av1=420 --enable-av2=420 "
-                                            "(H.264 is 4:2:0 already)")
+    assert codecs.migrated_line(record, "windows") == (
+        "Your --max-chroma 420 --max-bit-depth 8 is now set per codec: --enable-hevc=8:420 --enable-av1=420 "
+        "--enable-av2=420 (H.264 is 4:2:0 already)")
+    assert codecs.migrated_line(record, "linux").endswith("--enable-av2=420")
     codecs.store(record, codecs.of(record))
-    assert "max_chroma" not in record.video and codecs.migrated_line(record) is None
+    assert "max_chroma" not in record.video and codecs.migrated_line(record, "windows") is None
     # every record from 20261130.14 on has both, chosen or not: the defaults say nothing
     record.video = {"hevc": True, "max_chroma": 444, "max_bit_depth": 10}
-    assert codecs.of(record) == V() and codecs.migrated_line(record) is None
+    assert codecs.of(record) == V() and codecs.migrated_line(record, "linux") is None
     record.video = {"max_chroma": 444, "max_bit_depth": 8}
-    assert codecs.migrated_line(record) == "Your --max-bit-depth 8 is per codec now: --enable-hevc=8"
+    assert codecs.migrated_line(record, "macos") == "Your --max-bit-depth 8 is now set per codec: --enable-hevc=8"
 
 
 def test_doctors_line_says_each_codec_in_words():
@@ -161,6 +168,8 @@ def test_doctors_line_says_each_codec_in_words():
     assert codecs.summary(V(av2=False), "windows", udp=True) == (
         "Video: HEVC up to 4:4:4, 10-bit; AV1 up to 4:4:4 (8-bit only); AV2 off; H.264 4:2:0 only "
         "(Windows' encoder makes 4:4:4 blocky); UDP on")
+    # the Mac's H.264 4:4:4 was never checked: it says so, it doesn't claim blocky
+    assert codecs.summary(V(), "macos").endswith("; H.264 4:2:0 only (4:4:4 not checked on the Mac)")
     assert codecs.summary(V(hevc=False, av1_chroma=420, hevc_bits=8), "linux") == (
         "Video: HEVC off; AV1 up to 4:2:0 (8-bit only); AV2 up to 4:4:4 (8-bit only)")
     assert codecs.summary(V(h264_chroma=444, hevc_chroma=420, hevc_bits=8), "windows") == (
@@ -186,8 +195,8 @@ def test_the_switches_parse_and_pass_through():
     (["--max-chroma", "420"], "--max-chroma and --max-bit-depth are gone: use --enable-hevc=420"),
     (["--max-bit-depth", "8"], "--max-chroma and --max-bit-depth are gone: use --enable-hevc=8"),
     (["--enable-av1=10"], "AV1 on this server is 8-bit only: use --enable-av1=8, or leave the bit depth out."),
-    (["--enable-hevc=420:10"], "bits come first, then colour: --enable-hevc=10:420"),
-    (["--enable-hevc=420:10", "--dry-run"], "bits come first, then colour: --enable-hevc=10:420")])
+    (["--enable-hevc=420:10"], "the bit depth comes first, then the colour: --enable-hevc=10:420"),
+    (["--enable-hevc=420:10", "--dry-run"], "the bit depth comes first, then the colour: --enable-hevc=10:420")])
 def test_install_stops_before_anything_for_a_value_or_a_gone_switch(argv, said, monkeypatch, capsys):
     monkeypatch.setattr(cli, "run_as_admin", lambda *a: pytest.fail("asked for rights"))
     monkeypatch.setattr(cli, "pick_mode", lambda asked: ("sesman", False, ""))
@@ -251,20 +260,22 @@ def test_an_update_turns_the_gone_switches_into_per_codec_ones_once(box, capsys)
     capsys.readouterr()
     linux.install("sesman", None, box.server)
     out = capsys.readouterr().out
-    assert ("== Your --max-chroma 420 is per codec now: --enable-hevc=420 --enable-av1=420 "
-            "--enable-av2=420 (H.264 is 4:2:0 already)") in out
+    assert ("== Your --max-chroma 420 is now set per codec: --enable-hevc=420 --enable-av1=420 "
+            "--enable-av2=420\n") in out  # Linux: no H.264 bracket
     assert exec_line(box.sesman_unit.read_text(encoding="utf-8")).endswith(
         "-- /gfx-av1:profile:low /gfx-av2:profile:low /gfx-hevc:i420 /gfx-avc420 -gfx-avc444")
     saved = rec.load(box.tmp / "system").video
     assert "max_chroma" not in saved and saved["hevc_chroma"] == 420
     linux.install("sesman", None, box.server)
-    assert "per codec now" not in capsys.readouterr().out  # once
+    assert "set per codec" not in capsys.readouterr().out  # once
 
 
 @pytest.mark.parametrize("platform, flag, said", [
     ("linux", "--disable-h264", codecs.H264_NONE_HERE), ("linux", "--enable-h264", codecs.H264_NONE_HERE),
     ("win32", "--disable-h264", f"--disable-h264: {codecs.H264_OFF}"), ("darwin", "--enable-h264", None),
-    ("win32", "--enable-h264=444", f"--enable-h264=444: {codecs.H264_444}")])
+    ("win32", "--enable-h264=444", f"--enable-h264=444: {codecs.H264_444['windows']}"),
+    ("darwin", "--enable-h264=444", "--enable-h264=444: H.264 4:4:4 from the Mac's encoder has not been checked yet "
+                                    "(on Windows it comes out blocky); 4:2:0 is the default for that reason.")])
 def test_what_install_says_about_h264(platform, flag, said, monkeypatch, capsys, tmp_path):
     from rdp_kit_server import bundle
 
