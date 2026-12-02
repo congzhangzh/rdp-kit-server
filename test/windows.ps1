@@ -113,6 +113,27 @@ Check "install again, nothing to change: exit 0, said so, the same service proce
      (Select-String -Quiet -Path "$Out\install-again.log" -SimpleMatch -Pattern "Nothing to change: this server is already FreeRDP") -and
      -not (Select-String -Quiet -Path "$Out\install-again.log" -Pattern "updating")) "exit $code; service process $pidBefore -> $pidAfter"
 
+# the camera (the release manager, 2026-12-02): on by default here, so --enable-camera is honoured with
+# nothing to install; --disable-camera puts FREERDP_SHADOW_CAMERA_SINK=off in the service's environment
+# (its key's Environment value, which the service passes on to the server) and restarts it
+function ServiceEnv { @((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\FreeRDPShadow" -Name Environment -ErrorAction SilentlyContinue).Environment) }
+& $tool install --enable-camera 2>&1 | Tee-Object "$Out\install-camera-on.log"
+$code = $LASTEXITCODE
+Check "camera: --enable-camera is honoured (exit 0, said what it means, nothing in the service's environment)" `
+    ($code -eq 0 -and (Select-String -Quiet -Path "$Out\install-camera-on.log" -SimpleMatch -Pattern "--enable-camera: ") -and
+     -not ((ServiceEnv) -contains "FREERDP_SHADOW_CAMERA_SINK=off")) "exit $code"
+& $tool install --disable-camera 2>&1 | Tee-Object "$Out\install-camera-off.log"
+$code = $LASTEXITCODE
+$svc = Get-Service FreeRDPShadow -ErrorAction SilentlyContinue
+Check "camera: --disable-camera puts it in the service's environment, recorded; the service runs and listens" `
+    ($code -eq 0 -and ((ServiceEnv) -contains "FREERDP_SHADOW_CAMERA_SINK=off") -and $svc.Status -eq "Running" -and (Listening 3388) -and
+     (Get-Content "$env:ProgramData\rdp-kit-server\install.json" -Raw | ConvertFrom-Json).camera_off) "exit $code; env: $(ServiceEnv)"
+& $tool install --enable-camera 2>&1 | Out-File "$Out\install-camera-back.log"
+$code = $LASTEXITCODE
+Check "camera: --enable-camera takes it out again; the service runs" `
+    ($code -eq 0 -and -not ((ServiceEnv) -contains "FREERDP_SHADOW_CAMERA_SINK=off") -and (Get-Service FreeRDPShadow).Status -eq "Running" -and
+     (Listening 3388)) "exit $code; env: $(ServiceEnv)"
+
 # the switches (the product owner's v2): HEVC offered by default; --bind, --enable-udp and
 # --open-firewall; then back to 127.0.0.1, which takes its firewall rules away again
 function CliLine { (Get-CimInstance Win32_Process -Filter "Name='freerdp-shadow-cli.exe'" | Select-Object -First 1).CommandLine }

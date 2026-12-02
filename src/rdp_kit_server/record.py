@@ -58,6 +58,10 @@ class Record:
     # Linux session manager: install --enable-bbr asked for BBR on the clients' connections
     # (congestion.py); off (the system's) by default and in older records
     bbr: bool = False
+    # Windows: install --disable-camera turned the server's virtual camera ("FreeRDP Camera") off,
+    # FREERDP_SHADOW_CAMERA_SINK=off in the service's environment (windows.py); the camera is on by
+    # default there, and in older records
+    camera_off: bool = False
     tool_version: str = __version__
     # the rdp-kit-server whose install this one updated (rollback's "the earlier version" where none
     # is kept); "" for a first install and in older records

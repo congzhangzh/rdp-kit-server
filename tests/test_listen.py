@@ -457,7 +457,7 @@ def test_an_update_elsewhere_keeps_its_port(monkeypatch, tmp_path):
 
         @staticmethod
         def install(mode, port, server, headless_user=None, for_user=None, video=None, listen=None,
-                    udp=None, firewall=None):
+                    udp=None, firewall=None, camera=None):
             got.append(port)
 
     monkeypatch.setattr(cli, "plat", lambda: Elsewhere)

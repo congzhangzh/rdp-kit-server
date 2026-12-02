@@ -80,11 +80,23 @@ def cmd_install(args) -> int:
     if args.socket is not None and not sys.platform.startswith("linux"):
         raise Stop("--socket is for Linux's session manager; here the server listens on an address "
                    "(--bind, 127.0.0.1 by default) and a port (--port)")
+    # a switch is honoured or refused (Boss Cong's model): a --disable- that is already true here is
+    # said and the install goes on; an --enable- this system can't do stops it, with the reason
+    # (the release manager, 2026-12-02, from his Windows server's install --enable-camera)
     if args.bbr is not None and not sys.platform.startswith("linux"):
-        raise Stop("--enable-bbr and --disable-bbr are for Linux's session manager")
-    if args.camera is not None and not sys.platform.startswith("linux"):
-        raise Stop("--enable-camera and --disable-camera are for Linux (v4l2loopback); here a client's "
-                   "camera needs nothing installed")
+        if args.bbr:
+            raise Stop("--enable-bbr and --disable-bbr are for Linux's session manager")
+        say(NOTHING_TO_DISABLE["bbr"])
+        args.bbr = None
+    if args.camera is not None and sys.platform == "darwin":
+        if args.camera:
+            raise Stop(MAC_NO_CAMERA)
+        say(NOTHING_TO_DISABLE["camera-macos"])
+        args.camera = None
+    if args.camera and sys.platform == "win32":
+        from rdp_kit_server import windows
+
+        say(windows.camera_line(windows.windows_build()))
     mode, headless, why = pick_mode(args.mode)
     if asked and asked.socket and mode != "sesman":
         raise Stop("--socket is for the session manager (it listens for every user); this desktop "
@@ -189,6 +201,9 @@ def plan_of(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None,
                       udp=args.udp, video=video, camera=args.camera, firewall=args.open_firewall, bbr=args.bbr)
     had = rec.load(p.record_dir(mode))
     port = asked.port if asked else (had.port if had else DEFAULT_PORT)
+    if sys.platform == "win32":
+        return p.plan(mode, port, server, headless_user, who, video=video, listen=asked, udp=args.udp,
+                      firewall=args.open_firewall, camera=args.camera)
     return p.plan(mode, port, server, headless_user, who, video=video, listen=asked, udp=args.udp,
                   firewall=args.open_firewall)
 
@@ -275,11 +290,12 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
                       help=h("back to the system's TCP congestion control"))
     pair = parser.add_mutually_exclusive_group()
     pair.add_argument("--enable-camera", dest="camera", action="store_const", const=True, default=None,
-                      help=h("Linux session manager: load v4l2loopback as \"FreeRDP Camera\" now and at "
-                             "every boot, and add you to the group video, so a client's camera shows "
-                             "up here (off by default)"))
+                      help=h("Linux: load v4l2loopback as \"FreeRDP Camera\" now and at every boot, and add "
+                             "you to the group video, so a client's camera shows up here (off by default). "
+                             "Windows: on by default, nothing to install (Windows 11 or Server 2025)"))
+    # ⚠️ --help words to come from the product owner
     pair.add_argument("--disable-camera", dest="camera", action="store_const", const=False,
-                      help=h("take that back"))
+                      help=h("take that back; on Windows, turn the server's camera off"))
     parser.add_argument("--open-firewall", action="store_true",
                         help=h("Windows and macOS: let this server through the firewall (never done "
                                "without it; Windows: one rule for the bound address, Private and Domain "
@@ -293,6 +309,16 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
     pair.add_argument("--disable-udp", dest="udp", action="store_const", const=False,
                       help=h("stop offering UDP (off by default); an update without either keeps "
                              "what it has"))
+
+
+# ⚠️ words to come from the product owner: a --disable- switch that is already true on this system
+NOTHING_TO_DISABLE = {
+    "bbr": "--disable-bbr: nothing to turn off here: rdp-kit-server sets BBR only for Linux's session manager",
+    "camera-macos": "--disable-camera: nothing to turn off here: this macOS build has no server camera",
+}
+# the kit README's macOS camera words (rdp-release-kit README, Camera)
+MAC_NO_CAMERA = ("--enable-camera: this macOS build has no server camera: it needs the signed build, which is not "
+                 "released yet. The macOS client's camera works.")
 
 
 def video_asked(args) -> dict:
@@ -515,7 +541,8 @@ def _do(args) -> int:
                 had = rec.load(p.record_dir(args.mode))
                 port = asked.port if asked else (had.port if had else DEFAULT_PORT)
                 p.install(args.mode, port, server, args.headless_user, args.for_user, video=video,
-                          listen=asked, udp=args.udp, firewall=args.open_firewall)
+                          listen=asked, udp=args.udp, firewall=args.open_firewall,
+                          **({"camera": args.camera} if sys.platform == "win32" else {}))
             return 0
         record = rec.load(p.record_dir(args.mode))
         if not record:

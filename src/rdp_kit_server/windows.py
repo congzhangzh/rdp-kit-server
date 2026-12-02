@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,63 @@ from rdp_kit_server.checks import FIX, INFO, OFF, OK, Check
 from rdp_kit_server.util import Stop, copy_server, listens, remove_tree, run, say, wait_listens
 
 SERVICE = "FreeRDPShadow"
+SERVICE_KEY = rf"SYSTEM\CurrentControlSet\Services\{SERVICE}"
+# the server's camera (FreeRDP server/shadow/camera): on by default on Windows, as "FreeRDP Camera"
+# through MFCreateVirtualCamera, which Windows has from build 22000 (Windows 11, Windows Server
+# 2025; Server 2022, build 20348, has none: camera/win/sink_win.c); off with this in its
+# environment (shadow_camera.c), which the service passes on to the server it starts
+# (shadow_service.c: CreateProcessAsUserW with no environment of its own, so the service's, which
+# the service manager reads from the service key's Environment value)
+CAMERA_MIN_BUILD = 22000
+CAMERA_OFF = "FREERDP_SHADOW_CAMERA_SINK=off"
+
+
+def windows_build() -> int:
+    """This Windows' real build number (platform_version: not the one a program is shown)."""
+    if sys.platform != "win32":
+        return 0
+    return sys.getwindowsversion().platform_version[2]
+
+
+def camera_line(build: int) -> str:
+    """What --enable-camera means here: nothing to install, the server does it (⚠️ words to come
+    from the product owner)."""
+    if build >= CAMERA_MIN_BUILD:
+        return ('--enable-camera: the camera is on by default here: a client\'s camera appears to apps on this '
+                'computer as "FreeRDP Camera"')
+    return (f"--enable-camera: this Windows (build {build}) has no virtual cameras, so a client's camera can't "
+            f"appear here: that needs Windows 11 or Windows Server 2025 (build {CAMERA_MIN_BUILD} or later)")
+
+
+def service_environment() -> list[str]:
+    """The service key's Environment value (the service manager gives it to the service)."""
+    if sys.platform != "win32":
+        return []
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, SERVICE_KEY) as key:
+            return list(winreg.QueryValueEx(key, "Environment")[0] or [])
+    except OSError:
+        return []
+
+
+def set_camera_off(off: bool) -> None:
+    """--disable-camera: CAMERA_OFF in the service's environment (or out of it), then the service
+    restarted, so the server it starts has it. The value goes with the service when it is removed."""
+    import winreg
+
+    now = service_environment()
+    want = [v for v in now if not v.startswith("FREERDP_SHADOW_CAMERA_SINK=")] + ([CAMERA_OFF] if off else [])
+    if want == now:
+        return
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, SERVICE_KEY, 0, winreg.KEY_SET_VALUE) as key:
+        if want:
+            winreg.SetValueEx(key, "Environment", 0, winreg.REG_MULTI_SZ, want)
+        else:
+            winreg.DeleteValue(key, "Environment")
+    say("== the server's camera: off" if off else "== the server's camera: on")
+    run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", f"Restart-Service -Name {SERVICE} -Force"])
 
 
 def service_command(qc: str | None = None) -> str:
@@ -221,11 +279,12 @@ class Plan:
     clients: int
     keeps_previous: bool
     unchanged: bool = False  # nothing would change: install says so and restarts nothing
+    camera_off: bool = False
 
 
 def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
          for_user: str | None = None, video: dict | None = None, listen: lis.Listen | None = None,
-         udp: bool | None = None, firewall: bool | None = None) -> Plan:
+         udp: bool | None = None, firewall: bool | None = None, camera: bool | None = None) -> Plan:
     """listen: --bind/--port (None: an update keeps its own; port is the old signature's);
     udp: --enable-udp/--disable-udp, None keeps; firewall: --open-firewall (True) adds the rule.
     Read-only: every refusal comes from here."""
@@ -234,6 +293,7 @@ def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
     chosen = codecs.merged(codecs.of(old) if old else None, video or {})
     listen = listen or (lis.of(old) if old else lis.Listen(port=port))
     udp = (old.udp if old else False) if udp is None else udp
+    camera_off = (old.camera_off if old else False) if camera is None else not camera
     had_rule = bool(old) and any(i["kind"] == "firewall" for i in old.items)
     target = server_dir()
     hand = False
@@ -256,17 +316,18 @@ def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
     options = server_args(listen.port, chosen, listen, udp)
     unchanged = bool(old) and previous.same_server(old, server, target, server.path) \
         and bool(command) and options_of(command) == options and lis.of(old) == listen and old.udp == udp \
-        and codecs.of(old) == chosen and not (firewall and not had_rule) and service_state() == "running"
+        and codecs.of(old) == chosen and not (firewall and not had_rule) and old.camera_off == camera_off \
+        and (CAMERA_OFF in service_environment()) == camera_off and service_state() == "running"
     return Plan(mode, folder, server, old, old.path.read_bytes() if old and old.path else b"", hand, listen, udp,
                 chosen, firewall, had_rule, command, options,
                 connected_count(lis.of(old).port) if old and not unchanged else 0,
-                bool(old) and (target / rec.MARKER).exists(), unchanged)
+                bool(old) and (target / rec.MARKER).exists(), unchanged, camera_off)
 
 
 def install(mode: str, port: int, server: Server, headless_user: str | None = None,
             for_user: str | None = None, video: dict | None = None, listen: lis.Listen | None = None,
-            udp: bool | None = None, firewall: bool | None = None) -> rec.Record:
-    return apply(plan(mode, port, server, headless_user, for_user, video, listen, udp, firewall))
+            udp: bool | None = None, firewall: bool | None = None, camera: bool | None = None) -> rec.Record:
+    return apply(plan(mode, port, server, headless_user, for_user, video, listen, udp, firewall, camera))
 
 
 def apply(p: Plan) -> rec.Record:
@@ -332,6 +393,11 @@ def apply(p: Plan) -> rec.Record:
          "--allow-sas", "--", *p.options])
     if p.firewall or p.had_rule:  # an update keeps a rule it made, for the listener it has now
         _open_firewall(record, listen, udp)
+    if p.camera_off:  # the service was installed afresh just now: its environment is new too
+        set_camera_off(True)
+    if record.camera_off != p.camera_off:
+        record.camera_off = p.camera_off
+        record.save()
     if not wait_listens(port, 20, host=listen.probe_host()):
         raise Stop(f"the service {SERVICE} started but does not listen on {listen.text()}: "
                    f"see {logs_dir()}")
@@ -366,6 +432,9 @@ def describe(p: Plan) -> list[str]:
             "", "5. Other changes (groups, camera, firewall)"]
     if p.hand:
         out.append(f"   the kit's own {SERVICE}, installed by hand, is removed with its own uninstall")
+    if p.camera_off != bool(old and old.camera_off):  # ⚠️ words to come from the product owner
+        out.append(f"   the server's camera: off ({CAMERA_OFF} in the service's environment)" if p.camera_off
+                   else "   the server's camera: on again (its default here)")
     if p.firewall or p.had_rule:
         if p.listen.local():
             out.append("   firewall: nothing to open (the server listens on this computer only)")
@@ -446,6 +515,8 @@ def rollback(b: Back) -> rec.Record:
     previous.swap(target, b.kept.server)
     run([str(target / "freerdp-shadow-service.exe"), "install", "--log", str(logs_dir()), "--allow-sas", "--",
          *b.kept_options])
+    if kept.camera_off:  # the service is new: its environment, as the kept version had it
+        set_camera_off(True)
     if b.rule_moves and any(i["kind"] == "firewall" for i in kept.items):
         say(f"== Putting back what the update had turned off: the firewall rule {FIREWALL_RULE}")
         scratch = previous.kept_record(b.kept.record_bytes)
@@ -571,7 +642,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
         checks.append(Check("version", OK, f"the server is {have} (kit {record.kit_release})"))
     if kept := kept_check(record):
         checks.append(kept)
-    checks.append(_camera())
+    checks.append(_camera(record))
     checks.append(_encoder())
     checks.append(_ssh())
     checks.append(Check("video", INFO, codecs.summary(codecs.of(record), "windows")))
@@ -585,8 +656,18 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     return checks
 
 
-def _camera() -> Check:
-    """Windows' camera privacy switch: apps here see a client's camera only when it allows them."""
+def _camera(record: rec.Record) -> Check:
+    """The server's camera: off by install --disable-camera, or a Windows without virtual cameras, or
+    Windows' camera privacy switch: apps here see a client's camera only when it allows them.
+    ⚠️ the first two lines' words to come from the product owner."""
+    if record.camera_off:
+        return Check("camera", INFO, "the server's camera is off (install --disable-camera)",
+                     f"{TOOL} install --enable-camera")
+    build = windows_build()
+    if build and build < CAMERA_MIN_BUILD:
+        return Check("camera", INFO, f"this Windows (build {build}) has no virtual cameras: a client's camera "
+                     f"can't appear here (that needs Windows 11 or Windows Server 2025, build {CAMERA_MIN_BUILD} "
+                     "or later)")
     import winreg
     key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam"
     values = {}
