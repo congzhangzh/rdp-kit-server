@@ -186,8 +186,10 @@ check "switches: --disable-hevc --enable-av1=420 --enable-av2=8:420 reach the un
     "exit $code"
 as "$TOOL install --mode headless" > "$OUT/install-keeps.log" 2>&1
 code=$?
-check "switches: an update without them keeps them" \
-    '[ $code = 0 ] && grep -q "/gfx-hevc:off" $UNIT && [ "$(listeners)" = "0100007F:0D3C" ]' "exit $code"
+check "switches: an install without them keeps them; nothing to change, so nothing restarted" \
+    '[ $code = 0 ] && grep -q "/gfx-hevc:off" $UNIT && [ "$(listeners)" = "0100007F:0D3C" ] &&
+     grep -q "Nothing to change: this server is already FreeRDP" "$OUT/install-keeps.log" &&
+     ! grep -q updating "$OUT/install-keeps.log"' "exit $code"
 as "$TOOL install --mode headless --enable-hevc=8:444" > "$OUT/install-hevc-back.log" 2>&1
 check "switches: --enable-hevc=8:444 puts HEVC back, up to 4:4:4 and 8-bit; AV1 and AV2 keep 4:2:0" \
     'grep -q "/gfx-av1:profile:low /gfx-av2:profile:low /gfx-hevc:on /gfx-avc420 /gfx-avc444 /codec:hevc:bit-depth:8" $UNIT'

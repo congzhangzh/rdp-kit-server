@@ -220,6 +220,7 @@ class Plan:
     options: list[str]
     clients: int
     keeps_previous: bool
+    unchanged: bool = False  # nothing would change: install says so and restarts nothing
 
 
 def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
@@ -252,10 +253,14 @@ def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
     if old and kept.exists() and not (kept / rec.MARKER).exists():
         raise Stop(f"{kept} is there, and rdp-kit-server did not put it there: move it away, then "
                    f"run {TOOL} install again")
+    options = server_args(listen.port, chosen, listen, udp)
+    unchanged = bool(old) and previous.same_server(old, server, target, server.path) \
+        and bool(command) and options_of(command) == options and lis.of(old) == listen and old.udp == udp \
+        and codecs.of(old) == chosen and not (firewall and not had_rule) and service_state() == "running"
     return Plan(mode, folder, server, old, old.path.read_bytes() if old and old.path else b"", hand, listen, udp,
-                chosen, firewall, had_rule, command, server_args(listen.port, chosen, listen, udp),
-                connected_count(lis.of(old).port) if old else 0,
-                bool(old) and (target / rec.MARKER).exists())
+                chosen, firewall, had_rule, command, options,
+                connected_count(lis.of(old).port) if old and not unchanged else 0,
+                bool(old) and (target / rec.MARKER).exists(), unchanged)
 
 
 def install(mode: str, port: int, server: Server, headless_user: str | None = None,
@@ -265,6 +270,9 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
 
 
 def apply(p: Plan) -> rec.Record:
+    if p.unchanged and p.old:  # the same server and settings, running: no restart, nothing written
+        say(previous.nothing_to_change(p.old))
+        return p.old
     old, server, listen, udp, chosen = p.old, p.server, p.listen, p.udp, p.chosen
     port = listen.port
     target = server_dir()
@@ -367,7 +375,9 @@ def describe(p: Plan) -> list[str]:
     if out[-1].startswith("5."):
         out.append("   none")
     out += ["", "6. Connected clients and sessions"]
-    if old:
+    if p.unchanged:
+        out.append(previous.DRY_NOTHING)
+    elif old:
         out.append(f"   restarts the service {SERVICE}")
         if p.clients:
             out.append(f"   {p.clients} clients are connected now: they would be disconnected for a moment; "

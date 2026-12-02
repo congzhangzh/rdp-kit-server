@@ -102,9 +102,16 @@ Check "session: the client holds and gets AV1 frames" (-not $s.HasExited -and $f
 if (-not $s.HasExited) { Stop-Process -Id $s.Id -Force }
 Start-Sleep -Seconds 2
 
+# install again, nothing to change: said so, the service left running (no restart; the product owner's
+# live check of 20261202.1)
+$pidBefore = (Get-CimInstance Win32_Service -Filter "Name='FreeRDPShadow'").ProcessId
 & $tool install 2>&1 | Tee-Object "$Out\install-again.log"
 $code = $LASTEXITCODE
-Check "install again (an update): exit 0 and listening" ($code -eq 0 -and (Listening 3388) -and (Select-String -Quiet -Path "$Out\install-again.log" -Pattern "updating")) "exit $code"
+$pidAfter = (Get-CimInstance Win32_Service -Filter "Name='FreeRDPShadow'").ProcessId
+Check "install again, nothing to change: exit 0, said so, the same service process, listening" `
+    ($code -eq 0 -and (Listening 3388) -and $pidBefore -and $pidBefore -eq $pidAfter -and
+     (Select-String -Quiet -Path "$Out\install-again.log" -SimpleMatch -Pattern "Nothing to change: this server is already FreeRDP") -and
+     -not (Select-String -Quiet -Path "$Out\install-again.log" -Pattern "updating")) "exit $code; service process $pidBefore -> $pidAfter"
 
 # the switches (the product owner's v2): HEVC offered by default; --bind, --enable-udp and
 # --open-firewall; then back to 127.0.0.1, which takes its firewall rules away again

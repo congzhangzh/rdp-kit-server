@@ -122,6 +122,13 @@ def cmd_install(args) -> int:
         say(f"--enable-h264={args.h264}: {codecs.H264_444[system_name()]}")
     if args.dry_run:
         return dry_run(p, args, mode, server, asked, who, headless_user)
+    if before and nothing_changes(p, args, mode, server, asked, who, headless_user):
+        # the same server and settings, running: no administrator rights asked, no restart (his "update
+        # fear": the product owner's live check of 20261202.1, where a no-op install dropped the clients)
+        from rdp_kit_server import previous
+
+        say(previous.nothing_to_change(before))
+        return 0
     if mode == "user-unit" and args.camera is not None:
         # the user unit runs without root; the camera's system part takes one sudo of its own, first,
         # so a refusal there changes nothing else
@@ -173,22 +180,39 @@ def cmd_install(args) -> int:
     return 0
 
 
+def plan_of(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None, who: str,
+            headless_user: str | None):
+    """The platform's plan for these switches (read-only: install's own checks)."""
+    video = video_asked(args)
+    if sys.platform.startswith("linux"):
+        return p.plan(mode, asked.port if asked else None, server, headless_user, who, listen=asked,
+                      udp=args.udp, video=video, camera=args.camera, firewall=args.open_firewall, bbr=args.bbr)
+    had = rec.load(p.record_dir(mode))
+    port = asked.port if asked else (had.port if had else DEFAULT_PORT)
+    return p.plan(mode, port, server, headless_user, who, video=video, listen=asked, udp=args.udp,
+                  firewall=args.open_firewall)
+
+
+def nothing_changes(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None, who: str,
+                    headless_user: str | None) -> bool:
+    """An install here would change nothing (the platform's plan says so). Only a skip is decided
+    here: a refusal, or anything this check can't read, is install's own to say, so it runs as usual."""
+    if not hasattr(p, "plan"):
+        return False
+    try:
+        return bool(getattr(plan_of(p, args, mode, server, asked, who, headless_user), "unchanged", False))
+    except Exception:  # noqa: BLE001 - never a reason to stop: the install itself says what is wrong
+        return False
+
+
 def dry_run(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None, who: str,
             headless_user: str | None) -> int:
     """install --dry-run: the platform's plan, printed; nothing changes, no administrator rights
     (the release manager's design, 2026-12-02: the same checks as install, then print)."""
     from rdp_kit_server import previous
 
-    video = video_asked(args)
     try:
-        if sys.platform.startswith("linux"):
-            plan = p.plan(mode, asked.port if asked else None, server, headless_user, who, listen=asked,
-                          udp=args.udp, video=video, camera=args.camera, firewall=args.open_firewall, bbr=args.bbr)
-        else:
-            had = rec.load(p.record_dir(mode))
-            port = asked.port if asked else (had.port if had else DEFAULT_PORT)
-            plan = p.plan(mode, port, server, headless_user, who, video=video, listen=asked, udp=args.udp,
-                          firewall=args.open_firewall)
+        plan = plan_of(p, args, mode, server, asked, who, headless_user)
     except (Stop, lis.ListenError) as e:
         say(f"{previous.DRY_REFUSED}{e}")
         return 2

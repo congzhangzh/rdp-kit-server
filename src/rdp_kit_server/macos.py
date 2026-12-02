@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from rdp_kit_server import TOOL, codecs
+from rdp_kit_server import TOOL, codecs, previous
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server
@@ -174,6 +174,7 @@ class Plan:
     chosen: codecs.Video
     firewall: bool | None
     clients: int
+    unchanged: bool = False  # nothing would change: install says so and restarts nothing
 
 
 def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
@@ -194,8 +195,26 @@ def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
         if not found and listens(listen.port, host=listen.probe_host()):
             raise Stop(f"something already listens on {listen.text()}. Stop it, or choose another "
                        f"port: {TOOL} install --port <port> (never 3389)")
+    unchanged = bool(old) and previous.same_server(old, server, APP, server.path / APP.name) \
+        and _same_arguments(listen, chosen, udp) and lis.of(old) == listen and old.udp == udp \
+        and codecs.of(old) == chosen \
+        and not (firewall and not any(i["kind"] == "appfirewall" for i in old.items)) and running()
     return Plan(mode, folder, server, old, found, listen, udp, chosen, firewall,
-                connected_count(lis.of(old).port) if old else 0)
+                connected_count(lis.of(old).port) if old and not unchanged else 0, unchanged)
+
+
+def _same_arguments(listen: lis.Listen, video: codecs.Video, udp: bool) -> bool:
+    """The daemon's plist already runs the server so: install-daemon.sh sets its /port: in place and
+    puts our options last (the kit's build/macos/install-daemon.sh, step 6)."""
+    now, ours = plist_arguments(), daemon_args(listen, video, udp)
+    return now is not None and f"/port:{listen.port}" in now and now[len(now) - len(ours):] == ours
+
+
+def running() -> bool:
+    """The daemon is loaded (launchctl print of the system domain may want root; its root server
+    process does not)."""
+    server = ["pgrep", "-U", "0", "-f", f"^{APP}/Contents/MacOS/freerdp-shadow-cli"]
+    return _loaded(f"system/{DAEMON}") or run(server, check=False, quiet=True).returncode == 0
 
 
 def install(mode: str, port: int, server: Server, headless_user: str | None = None,
@@ -205,6 +224,9 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
 
 
 def apply(p: Plan) -> rec.Record:
+    if p.unchanged and p.old:  # the same server and settings, running: no restart, nothing written
+        say(previous.nothing_to_change(p.old))
+        return p.old
     old, server, listen, udp, chosen, firewall = p.old, p.server, p.listen, p.udp, p.chosen, p.firewall
     port = listen.port
     replaced: list[Path] = []
@@ -318,7 +340,9 @@ def describe(p: Plan) -> list[str]:
     if out[-1].startswith("5."):
         out.append("   none")
     out += ["", "6. Connected clients and sessions"]
-    if old:
+    if p.unchanged:
+        out.append(previous.DRY_NOTHING)
+    elif old:
         out.append(f"   restarts {DAEMON} and {AGENT}")
         if p.clients:
             out.append(f"   {p.clients} clients are connected now: they would be disconnected for a moment; "

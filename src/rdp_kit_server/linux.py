@@ -443,6 +443,7 @@ class Plan:
     dropins: list[Path]
     clients: int
     keeps_previous: bool
+    unchanged: bool = False  # nothing would change: install says so and restarts nothing
 
 
 def plan(mode: str, port: int | None, server: Server, headless_user: str | None = None,
@@ -512,10 +513,19 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     # the user unit's server is the one the clients talk to: an update always drops them; the
     # session manager's relays survive only with KillMode=process in its unit
     drops = bool(old) and (mode != "sesman" or not keeps_clients((unit_now or b"").decode("utf-8", "replace")))
+    dropins = pinning_dropins(units, unit)
+    unchanged = bool(old) and not hand and not dropins and previous.same_server(old, server, opt, server.path) \
+        and unit_now == text.encode("utf-8") and lis.of(old) == listen and old.udp == udp \
+        and codecs.of(old) == chosen and old.camera == camera_on and old.bbr == bbr_on \
+        and not (firewall and not any(i["kind"] == fw.KIND for i in old.items)) \
+        and (not headless_user or headless_user in _group_members(HEADLESS)) \
+        and (not listen.socket or not for_user or for_user == "root"
+             or for_user in _group_members(lis.SOCKET_GROUP)) \
+        and run([*_systemd(scope), "is-active", unit], check=False, quiet=True).stdout.strip() == "active"
     return Plan(mode, scope, folder, opt, units, unit, server, old, old_bytes, hand, listen, udp, chosen,
                 camera_on, bbr_on, bbr, firewall, headless_user, for_user, unit_now, text,
-                pinning_dropins(units, unit), connected_count(lis.of(old)) if drops else 0,
-                bool(old) and (opt / rec.MARKER).exists())
+                dropins, connected_count(lis.of(old)) if drops and not unchanged else 0,
+                bool(old) and (opt / rec.MARKER).exists(), unchanged)
 
 
 def install(mode: str, port: int | None, server: Server, headless_user: str | None = None,
@@ -528,6 +538,9 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
 
 def apply(p: Plan) -> rec.Record:
     """Carry out what plan decided."""
+    if p.unchanged and p.old:  # the same server and settings, running: no restart, nothing written
+        say(previous.nothing_to_change(p.old))
+        return p.old
     mode, scope, opt, units, unit, server, old = p.mode, p.scope, p.opt, p.units, p.unit, p.server, p.old
     listen, udp, chosen = p.listen, p.udp, p.chosen
     if p.hand:  # the kit's own install by hand: replaced now, after every other check
@@ -703,7 +716,9 @@ def describe(p: Plan) -> list[str]:
                                    p.camera_on if p.mode == "sesman" else None, "linux")]
     out += ["", "5. Other changes (groups, camera, firewall)", *other_changes(p)]
     out += ["", "6. Connected clients and sessions"]
-    if old:
+    if p.unchanged:
+        out.append(previous.DRY_NOTHING)
+    elif old:
         out.append(f"   restarts {p.unit}")
         if p.clients:
             out.append(f"   {p.clients} clients are connected now: they would be disconnected for a moment; "

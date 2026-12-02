@@ -125,9 +125,16 @@ if [ $have_user = 1 ] && listening 3388; then
     kill $c 2> /dev/null; sleep 2
 fi
 
+# install again, nothing to change: said so, the daemon's server left running (no restart; the
+# product owner's live check of 20261202.1)
+before_pid=$(pgrep -U 0 -f "^$APP/Contents/MacOS/freerdp-shadow-cli" | head -1)
 "$TOOL" install > "$OUT/install-again.log" 2>&1
 code=$?
-check "install again (an update): exit 0" "$(ok '[ $code = 0 ] && grep -q updating "$OUT/install-again.log"')" "exit $code"
+after_pid=$(pgrep -U 0 -f "^$APP/Contents/MacOS/freerdp-shadow-cli" | head -1)
+check "install again, nothing to change: exit 0, said so, the same server process" \
+    "$(ok '[ $code = 0 ] && grep -q "Nothing to change: this server is already FreeRDP" "$OUT/install-again.log" &&
+          ! grep -q updating "$OUT/install-again.log" && [ -n "$before_pid" ] && [ "$before_pid" = "$after_pid" ]')" \
+    "exit $code; server process $before_pid -> $after_pid"
 
 # the switches (the product owner's v2): the daemon's arguments after the kit's own; --bind,
 # --enable-udp, --open-firewall (the Application Firewall allows the server), then back

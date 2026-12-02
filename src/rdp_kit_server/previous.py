@@ -265,6 +265,29 @@ def _digests(folder: Path) -> dict[str, str] | None:
     return out
 
 
+# an install that would change nothing restarts nothing (the product owner's live check of
+# 20261202.1, his "update fear": a no-op install dropped the clients); the product owner's words
+NOTHING_TO_CHANGE = ("Nothing to change: this server is already FreeRDP {version} (kit {kit}) with the same "
+                     "settings. Nothing was restarted.")
+# ⚠️ the dry run's section 6 for it: words to come from the product owner
+DRY_NOTHING = "   restarts nothing: nothing changes"
+
+
+def nothing_to_change(old) -> str:
+    return NOTHING_TO_CHANGE.format(version=old.server_version, kit=old.kit_release)
+
+
+def same_server(old, server, now: Path, new: Path) -> bool:
+    """The install here is this very server: the same FreeRDP, kit and rdp-kit-server, and every
+    file the same as the bundle's (a file that can't be read counts as changed)."""
+    from rdp_kit_server import __version__
+
+    if not old or (old.server_version, old.kit_release, old.tool_version) != (
+            server.version, server.kit_release, __version__):
+        return False
+    return tree_changes(now, new) == ([], [], [])
+
+
 def tree_changes(now: Path, new: Path) -> tuple[list[str], list[str], list[str]] | None:
     """(changed, new, gone) file names between the installed folder and the bundled one; None when
     nothing is installed there."""
