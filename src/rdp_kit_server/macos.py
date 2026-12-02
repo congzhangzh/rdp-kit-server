@@ -21,7 +21,7 @@ from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, Check
-from rdp_kit_server.util import Stop, listens, run, say
+from rdp_kit_server.util import Stop, listens, run, say, wait_listens
 
 APP = Path("/Applications/FreeRDP-Shadow.app")
 ID = "io.github.congzhangzh.freerdp-shadow"
@@ -202,6 +202,27 @@ def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
         and not (firewall and not any(i["kind"] == "appfirewall" for i in old.items)) and running()
     return Plan(mode, folder, server, old, found, listen, udp, chosen, firewall,
                 connected_count(lis.of(old).port) if old and not unchanged else 0, unchanged)
+
+
+def status(record: rec.Record) -> tuple[bool, list[str]]:
+    where = lis.of(record)
+    up = running()
+    return up, previous.status_lines(record, up, up and listens(where.port, host=where.probe_host()),
+                                     connected_count(where.port), "macos")
+
+
+def restart_clients(record: rec.Record) -> int:
+    return connected_count(lis.of(record).port)
+
+
+def restart(record: rec.Record) -> None:
+    """restart: the LaunchDaemon's server again (launchctl kickstart -k: stopped, then started)."""
+    where = lis.of(record)
+    say(f"== restarting {DAEMON}")
+    run(["launchctl", "kickstart", "-k", f"system/{DAEMON}"])
+    if not wait_listens(where.port, 20, host=where.probe_host()):
+        raise Stop(f"{DAEMON} started but does not listen on {where.text()}: {TOOL} doctor")
+    say(f"Restarted: the server runs again, listening on {where.text()}.")  # ⚠️ words: the product owner
 
 
 def _same_arguments(listen: lis.Listen, video: codecs.Video, udp: bool) -> bool:

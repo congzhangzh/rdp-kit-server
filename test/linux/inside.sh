@@ -289,6 +289,21 @@ else
          [ "$(listeners)" = "0100007F:0D3C" ]' "exit $code"
 fi
 
+# status and restart (Boss Cong, 2026-12-02): status read-only, exit 0 while it runs; restart starts the
+# session manager again (a new MainPID), listening again
+as "$TOOL status" > "$OUT/status.log" 2>&1
+code=$?
+check "status: exit 0, running, where it listens" \
+    '[ $code = 0 ] && grep -q "session manager: running" "$OUT/status.log" && grep -q "listening on 127.0.0.1:3388" "$OUT/status.log"' \
+    "exit $code; $(head -1 "$OUT/status.log")"
+pid_before=$(systemctl show -p MainPID --value freerdp-shadow-sesman)
+as "$TOOL restart" > "$OUT/restart.log" 2>&1
+code=$?
+pid_after=$(systemctl show -p MainPID --value freerdp-shadow-sesman)
+check "restart: exit 0, a new session manager process, listening again" \
+    '[ $code = 0 ] && [ "$pid_before" != "$pid_after" ] && [ "$pid_after" != 0 ] && [ "$(listeners)" = "0100007F:0D3C" ] &&
+     grep -q "Restarted: the server runs again" "$OUT/restart.log"' "exit $code; MainPID $pid_before -> $pid_after"
+
 # the administrator's own settings beside the server's certificate (the USB switch lives there):
 # uninstall takes the certificate and keeps them
 SHADOW_DIR=/home/tester/.config/freerdp/shadow
@@ -297,6 +312,8 @@ as "mkdir -p $SHADOW_DIR && printf 'FREERDP_SHADOW_USB=off\n' > $SHADOW_DIR/shad
 
 # uninstall: everything it put here, the headless session too
 as "$TOOL uninstall --end-sessions" > "$OUT/uninstall.log" 2>&1
+as "$TOOL status" > "$OUT/status-none.log" 2>&1
+status_none=$?
 code=$?
 cat "$OUT/uninstall.log"
 check "uninstall: exit 0" '[ $code = 0 ]' "exit $code"
@@ -313,6 +330,7 @@ check "doctor after uninstall: not installed (exit 2)" \
     '[ $code = 2 ] && [ "$(status installed "$OUT/doctor-after.json")" = off ] && grep -q "\"installed\": false" "$OUT/doctor-after.json"' "exit $code"
 snapshot > "$OUT/after.txt"
 diff "$OUT/before.txt" "$OUT/after.txt" > "$OUT/left.diff"
+check "status after uninstall: exit 4, nothing installed here" '[ $status_none = 4 ]' "exit $status_none"
 check "nothing left behind: files, units, users, groups, ports, processes" '[ ! -s "$OUT/left.diff" ]' \
     "$(grep -c '^[<>]' "$OUT/left.diff") lines differ, see left.diff"
 cat "$OUT/left.diff"

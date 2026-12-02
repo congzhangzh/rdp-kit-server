@@ -458,6 +458,44 @@ def cmd_rollback(args) -> int:
     return _do(_inner_parser().parse_args(inner[1:]))
 
 
+# --- status, restart -------------------------------------------------------------------------
+
+
+def cmd_status(args) -> int:
+    """The server at a glance, read-only, no administrator rights. Exit as an LSB status: 0 running,
+    3 not running, 4 nothing installed here."""
+    from rdp_kit_server import previous
+
+    p = plat()
+    records = rec.find()
+    if not records:
+        say(previous.STATUS_NONE)
+        return 4
+    running, lines = p.status(records[0])
+    for line in lines:
+        say(line)
+    return 0 if running else 3
+
+
+def cmd_restart(args) -> int:
+    """The server started again, so it reads its settings again (its own settings files too), the
+    clients asked about first, then one administrator step where install needed one."""
+    from rdp_kit_server import previous
+
+    p = plat()
+    records = rec.find()
+    if not records:
+        say(previous.RESTART_NONE)
+        return 2
+    record = records[0]
+    previous.restarting_ok(p.restart_clients(record))  # before any password is asked
+    inner = ["_do", "restart", "--mode", record.mode]
+    system = bool(record.path) and rec.system_dir() in (record.path.parent, *record.path.parent.parents)
+    if p.needs_admin(record.mode) and system and not is_admin():
+        return run_as_admin(inner, ["restart the server, so it reads its settings again"])  # ⚠️ PO words
+    return _do(_inner_parser().parse_args(inner[1:]))
+
+
 # --- allow / deny ------------------------------------------------------------------------
 
 
@@ -580,6 +618,15 @@ def _do(args) -> int:
         if args.action == "rollback":  # Linux and Windows
             p.rollback(p.back_plan(args.mode))
             return 0
+        if args.action == "restart":
+            record = rec.load(p.record_dir(args.mode))
+            if not record:
+                from rdp_kit_server import previous
+
+                say(previous.RESTART_NONE)
+                return 2
+            p.restart(record)
+            return 0
         if args.action in ("allow", "deny"):  # Linux, the session manager's socket
             record = rec.load(p.record_dir(args.mode))
             (p.allow if args.action == "allow" else p.deny)(record, args.who)
@@ -643,7 +690,7 @@ def _do(args) -> int:
 def _inner_parser() -> argparse.ArgumentParser:
     inner = argparse.ArgumentParser(prog="rdp-kit-server _do", allow_abbrev=False)
     inner.add_argument("action", choices=["install", "uninstall", "camera", "firewall", "allow", "deny",
-                                          "rollback", "usb"])
+                                          "rollback", "usb", "restart"])
     inner.add_argument("--who")  # allow / deny
     inner.add_argument("--mode", required=True)
     inner.add_argument("--port", type=int)  # these three only when install was given them
@@ -804,6 +851,13 @@ def parser() -> argparse.ArgumentParser:
     k.add_argument("word", nargs="?", choices=["gnome", "plasma", "sway"],
                    help="gnome (the default), plasma or sway; without it, says which one you have")
     k.set_defaults(run=cmd_desktop)
+    # ⚠️ --help words to come from the product owner
+    s = sub.add_parser("status", help="is the server running, where it listens, how many clients are connected "
+                       "(read-only)")
+    s.set_defaults(run=cmd_status)
+    rs = sub.add_parser("restart", help="start the server again, so it reads its settings again (connected "
+                        "clients are asked about first)")
+    rs.set_defaults(run=cmd_restart)
     d = sub.add_parser("doctor", help="check it, read-only, with a fix for each problem")
     d.add_argument("--json", action="store_true")
     d.set_defaults(run=cmd_doctor)

@@ -361,6 +361,59 @@ def clients_now(count: int) -> str:
     return f"{count} clients are connected now: they would be disconnected for a moment; their sessions stay."
 
 
+# status and restart (Boss Cong, 2026-12-02: "could the tool provide restart and status commands? First,
+# they're easy to use; second, even if the server is the same, the parameters may differ": the
+# server reads settings install doesn't own, e.g. ~/.config/freerdp/shadow/shadow.conf, only at its
+# start). ⚠️ every line here: words to come from the product owner
+STATUS_NONE = "rdp-kit-server hasn't installed anything here."
+RESTART_NONE = "rdp-kit-server hasn't installed anything here, so there is nothing to restart."
+RESTART_NO = "Not restarted: nothing was changed."
+MODE_NAMES = {"sesman": "the session manager", "user-unit": "your own desktop", "service": "a Windows service",
+              "daemon": "a LaunchDaemon"}
+
+
+def status_lines(record, running: bool, listening: bool, clients: int, system: str,
+                 extra: list[str] | None = None) -> list[str]:
+    """status: the same few lines on every system (the deep checks are doctor's)."""
+    from rdp_kit_server import codecs
+    from rdp_kit_server import listen as lis
+
+    where = lis.of(record)
+    mode = MODE_NAMES.get(record.mode, record.mode)
+    state = ("running" if listening else "running, but not listening yet") if running else "stopped"
+    lines = [f"FreeRDP shadow server {record.server_version} (kit {record.kit_release}), {mode}: {state}",
+             f"listening on {where.text()}" + (" (TCP and UDP)" if record.udp else ""),
+             "1 client connected" if clients == 1 else f"{clients} clients connected",
+             codecs.summary(codecs.of(record), system), *(extra or [])]
+    if not running:
+        lines.append(f"to start it: {TOOL} restart; to see why it stopped: {TOOL} doctor")
+    return lines
+
+
+def restarting_ok(count: int) -> None:
+    """restart with clients connected: asked in a terminal (no: nothing changes), said once without
+    one, as rollback's question."""
+    from rdp_kit_server.util import say
+
+    if not count:
+        return
+    text = ("1 client is connected: restarting disconnects it for a moment; its session stays." if count == 1 else
+            f"{count} clients are connected: restarting disconnects them for a moment; their sessions stay.")
+    try:
+        terminal = sys.stdin.isatty()
+    except (AttributeError, ValueError):
+        terminal = False
+    if terminal:
+        try:
+            answer = input(f"{text} Restart? [Y/n] ").strip().lower()
+        except EOFError:
+            answer = "n"
+        if answer not in ("", "y", "yes"):
+            raise Stop(RESTART_NO)
+        return
+    say(f"== {text}")
+
+
 def going_back_ok(count: int) -> None:
     """rollback with clients connected: asked in a terminal (no: nothing changes), said once
     without one (the product owner's words, B1)."""

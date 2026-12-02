@@ -815,6 +815,59 @@ def other_changes(p: Plan) -> list[str]:
     return out or ["   none"]
 
 
+# --- status, restart ------------------------------------------------------------------------
+
+def _scope_unit(record: rec.Record) -> tuple[str, str, Path]:
+    if record.mode == "sesman":
+        return "system", SESMAN, SYSTEM_UNITS / SESMAN
+    return "user", USER_UNIT, user_units() / USER_UNIT
+
+
+def status(record: rec.Record) -> tuple[bool, list[str]]:
+    scope, unit, _ = _scope_unit(record)
+    running = run([*_systemd(scope), "is-active", unit], check=False, quiet=True).stdout.strip() == "active"
+    where = lis.of(record)
+    extra = []
+    if record.mode == "sesman":
+        users = shadow_users()
+        extra.append(f"users' shadow servers running: {', '.join(users)}" if users else
+                     "users' shadow servers running: none")  # ⚠️ words to come from the product owner
+    if record.camera:
+        extra.append("camera: on")
+    if record.usb:
+        extra.append(f"USB from clients: {', '.join(record.usb)}")
+    return running, previous.status_lines(record, running, running and _wait_listen(where, 0),
+                                          connected_count(where), "linux", extra)
+
+
+def restart_clients(record: rec.Record) -> int:
+    """The clients a restart would disconnect: the session manager's relays survive one only with
+    KillMode=process in its unit (keeps_clients)."""
+    _, _, path = _scope_unit(record)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    if record.mode == "sesman" and keeps_clients(text):
+        return 0
+    return connected_count(lis.of(record))
+
+
+def restart(record: rec.Record) -> None:
+    """restart: the unit again, so the server reads its settings again; with the session manager,
+    each user's idle shadow server too (stop_idle_shadows: it starts again at the next connection)."""
+    scope, unit, _ = _scope_unit(record)
+    where = lis.of(record)
+    say(f"== restarting {unit}")
+    run([*_systemd(scope), "reset-failed", unit], check=False, quiet=True)  # a start limit hit earlier
+    run([*_systemd(scope), "restart", unit])
+    if not _wait_listen(where, 15):
+        raise Stop(f"{unit} started but does not listen on {where.text()}: {TOOL} doctor")
+    if record.mode == "sesman":
+        stop_idle_shadows(why="restart")
+    say(f"Restarted: the server runs again, listening on {where.text()}.")  # ⚠️ words: the product owner
+
+
 def shadow_users() -> list[str]:
     """The users who connected through the session manager and whose shadow server runs now (its
     socket in /run/user/<uid>): the ones doctor can see."""
@@ -1301,7 +1354,7 @@ def unix_connected(path: str, table: str | None = None) -> int:
     return count
 
 
-def stop_idle_shadows(table: str | None = None) -> None:
+def stop_idle_shadows(table: str | None = None, why: str = "update") -> None:
     """After an update of the session manager: each user's shadow server with no client is
     stopped, so the session manager starts it at the next connection with the new arguments
     (it starts them with the arguments it has at that moment). One with a client keeps running,
@@ -1324,7 +1377,7 @@ def stop_idle_shadows(table: str | None = None) -> None:
             if not busy:
                 break
         if busy:
-            say(f"== {name}'s shadow server had a client: the update disconnected it for a moment (the session "
+            say(f"== {name}'s shadow server had a client: the {why} disconnected it for a moment (the session "
                 f"stays); this server keeps its old settings until it starts again (after {name} signs out).")
             continue
         out = run(["systemctl", "--user", f"--machine={name}@.host", "stop", "freerdp-sesman-shadow.service"],

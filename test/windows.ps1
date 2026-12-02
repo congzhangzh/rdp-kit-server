@@ -134,6 +134,18 @@ Check "camera: --enable-camera takes it out again; the service runs" `
     ($code -eq 0 -and -not ((ServiceEnv) -contains "FREERDP_SHADOW_CAMERA_SINK=off") -and (Get-Service FreeRDPShadow).Status -eq "Running" -and
      (Listening 3388)) "exit $code; env: $(ServiceEnv)"
 
+# status and restart (Boss Cong, 2026-12-02): status exit 0 while it runs; restart gives the service a new
+# process, listening again
+& $tool status 2>&1 | Tee-Object "$Out\status.log"
+$code = $LASTEXITCODE
+Check "status: exit 0, running" ($code -eq 0 -and (Select-String -Quiet -Path "$Out\status.log" -SimpleMatch -Pattern "a Windows service: running")) "exit $code"
+$pidBefore = (Get-CimInstance Win32_Service -Filter "Name='FreeRDPShadow'").ProcessId
+& $tool restart 2>&1 | Tee-Object "$Out\restart.log"
+$code = $LASTEXITCODE
+$pidAfter = (Get-CimInstance Win32_Service -Filter "Name='FreeRDPShadow'").ProcessId
+Check "restart: exit 0, a new service process, listening again" `
+    ($code -eq 0 -and $pidAfter -and $pidBefore -ne $pidAfter -and (Listening 3388)) "exit $code; service process $pidBefore -> $pidAfter"
+
 # the switches (the product owner's v2): HEVC offered by default; --bind, --enable-udp and
 # --open-firewall; then back to 127.0.0.1, which takes its firewall rules away again
 function CliLine { (Get-CimInstance Win32_Process -Filter "Name='freerdp-shadow-cli.exe'" | Select-Object -First 1).CommandLine }

@@ -572,6 +572,28 @@ def remove_previous(mode: str) -> list[str]:
     return previous.remove(record_dir(mode), server_dir())
 
 
+def status(record: rec.Record) -> tuple[bool, list[str]]:
+    where = lis.of(record)
+    running = service_state() == "running"
+    extra = ["camera: off (install --disable-camera)"] if record.camera_off else []
+    return running, previous.status_lines(record, running, running and listens(where.port, host=where.probe_host()),
+                                          connected_count(where.port), "windows", extra)
+
+
+def restart_clients(record: rec.Record) -> int:
+    return connected_count(lis.of(record).port)
+
+
+def restart(record: rec.Record) -> None:
+    """restart: the service again (it starts the server again, with the service's environment)."""
+    where = lis.of(record)
+    say(f"== restarting the service {SERVICE}")
+    run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", f"Restart-Service -Name {SERVICE} -Force"])
+    if not wait_listens(where.port, 20, host=where.probe_host()):
+        raise Stop(f"the service {SERVICE} started but does not listen on {where.text()}: see {logs_dir()}")
+    say(f"Restarted: the server runs again, listening on {where.text()}.")  # ⚠️ words: the product owner
+
+
 def kept_check(record: rec.Record) -> Check | None:
     kept, _ = previous.load(record_dir(record.mode), server_dir())
     if not kept or (kept.live_server, kept.live_kit) != (record.server_version, record.kit_release) \

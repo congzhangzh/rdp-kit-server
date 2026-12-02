@@ -136,6 +136,19 @@ check "install again, nothing to change: exit 0, said so, the same server proces
           ! grep -q updating "$OUT/install-again.log" && [ -n "$before_pid" ] && [ "$before_pid" = "$after_pid" ]')" \
     "exit $code; server process $before_pid -> $after_pid"
 
+# status and restart (Boss Cong, 2026-12-02): status exit 0 while it runs; restart (launchctl kickstart -k)
+# gives the daemon's server a new process, listening again
+"$TOOL" status > "$OUT/status.log" 2>&1
+code=$?
+check "status: exit 0, running" "$(ok '[ $code = 0 ] && grep -q "a LaunchDaemon: running" "$OUT/status.log"')" "exit $code"
+before_pid=$(pgrep -U 0 -f "^$APP/Contents/MacOS/freerdp-shadow-cli" | head -1)
+"$TOOL" restart > "$OUT/restart.log" 2>&1
+code=$?
+after_pid=$(pgrep -U 0 -f "^$APP/Contents/MacOS/freerdp-shadow-cli" | head -1)
+check "restart: exit 0, a new server process, listening again" \
+    "$(ok '[ $code = 0 ] && [ -n "$after_pid" ] && [ "$before_pid" != "$after_pid" ] && listening 3388')" \
+    "exit $code; server process $before_pid -> $after_pid"
+
 # the switches (the product owner's v2): the daemon's arguments after the kit's own; --bind,
 # --enable-udp, --open-firewall (the Application Firewall allows the server), then back
 PLIST=/Library/LaunchDaemons/$ID.daemon.plist
