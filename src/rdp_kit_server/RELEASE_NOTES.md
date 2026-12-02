@@ -25,6 +25,9 @@ release page doesn't show it.
   its user signs out.
 - Fixed: a check as a normal user (`install --dry-run`, doctor) called an installed kernel module "not installed" on
   Debian and Ubuntu; "1 client" now reads in the singular; doctor names HEVC among the software encoders.
+- Fixed (Windows): an update from 20261202.1 could stop halfway when the server's folder was still in use, leaving the
+  service removed. An update now waits for the old server to exit; if its folder stays in use, it puts the server back
+  as it was and names the program holding it.
 
 ## 20261202.1
 
