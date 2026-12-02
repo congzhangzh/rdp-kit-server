@@ -406,9 +406,7 @@ def apply(p: Plan) -> rec.Record:
                           server.version, server.kit_release)
         except OSError as e:  # nothing of the new version is here yet: the server as it was, running again
             _service_back(target, p.command_now, old)
-            raise Stop(f"The update stopped before changing anything: {target} is still in use ({e}). The server "
-                       f"runs as before, FreeRDP {old.server_version}. Run the same install again in a moment."
-                       ) from e  # ⚠️ words to come from the product owner
+            raise Stop(in_use(target, e, old.server_version, holders(target))) from e
         record.updating_to(server.version, server.kit_release)
         lis.store(record, listen)
         record.udp = udp
@@ -659,6 +657,66 @@ def _open_firewall(record: rec.Record, listen: lis.Listen, udp: bool) -> None:
     record.add("firewall", name=FIREWALL_RULE)
     for cmd in firewall_commands(listen, udp):
         run(cmd)
+
+
+def in_use(folder: Path, error: OSError, version: str, programs: list[str]) -> str:
+    """The product owner's words (installer-g3's folder-in-use line): the programs named when
+    Windows' Restart Manager can say which they are."""
+    by = f", by: {', '.join(programs)}" if programs else ""
+    close = "that program" if len(programs) == 1 else "what uses the folder"
+    return (f"The update stopped before changing anything: {folder} is still in use ({error.strerror or error}){by}. "
+            f"The server is running as before, FreeRDP {version}. Close {close}, then run the same install again.")
+
+
+def holders(folder: Path) -> list[str]:
+    """The programs that hold a file in this folder open, by Windows' Restart Manager (RmGetList on
+    the folder's files); [] when it can't say (any failure: the line then goes without names)."""
+    if sys.platform != "win32":
+        return []
+    try:
+        return _rm_list([str(f) for f in folder.rglob("*") if f.is_file()])
+    except Exception:  # only a better message is at stake
+        return []
+
+
+def _rm_list(files: list[str]) -> list[str]:
+    import ctypes
+    from ctypes import wintypes
+
+    class UniqueProcess(ctypes.Structure):
+        _fields_ = [("dwProcessId", wintypes.DWORD), ("ProcessStartTime", wintypes.FILETIME)]
+
+    class ProcessInfo(ctypes.Structure):  # RM_PROCESS_INFO
+        _fields_ = [("Process", UniqueProcess), ("strAppName", ctypes.c_wchar * 256),
+                    ("strServiceShortName", ctypes.c_wchar * 64), ("ApplicationType", ctypes.c_int),
+                    ("AppStatus", wintypes.ULONG), ("TSSessionId", wintypes.DWORD), ("bRestartable", wintypes.BOOL)]
+
+    if not files:
+        return []
+    rm = ctypes.WinDLL("rstrtmgr")
+    session, key = wintypes.DWORD(), ctypes.create_unicode_buffer(33)
+    if rm.RmStartSession(ctypes.byref(session), 0, key):
+        return []
+    try:
+        names = (wintypes.LPCWSTR * len(files))(*files)
+        if rm.RmRegisterResources(session, len(files), names, 0, None, 0, None):
+            return []
+        needed, count, reasons = wintypes.UINT(), wintypes.UINT(0), wintypes.DWORD()
+        rc = rm.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), None, ctypes.byref(reasons))
+        if rc not in (0, 234) or not needed.value:  # ERROR_MORE_DATA: the list's length
+            return []
+        found = (ProcessInfo * needed.value)()
+        count = wintypes.UINT(needed.value)
+        if rm.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), found, ctypes.byref(reasons)):
+            return []
+        seen: list[str] = []
+        for info in found[:count.value]:
+            name = f"{info.strAppName} (PID {info.Process.dwProcessId})"
+            if info.strAppName and name not in seen:
+                seen.append(name)
+        return seen
+    finally:
+        rm.RmEndSession(session)
 
 
 def _service_back(target: Path, command: str, old: rec.Record) -> None:

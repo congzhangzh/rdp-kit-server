@@ -105,3 +105,33 @@ def test_an_update_whose_folder_stays_in_use_puts_the_server_back_as_it_was(win,
     w.install("service", 3388, new, video={"hevc": False})
     assert (w.server_dir() / "freerdp-shadow-service.exe").read_text(encoding="utf-8") == "20261202.9"
     assert w.back_plan("service").kept.record.server_version == "20261202.1"
+
+
+@pytest.mark.parametrize("programs, tail", [
+    (["MsMpEng.exe (PID 3120)"], ", by: MsMpEng.exe (PID 3120). The server is running as before, FreeRDP 20261202.1. "
+                                 "Close that program, then run the same install again."),
+    ([], ". The server is running as before, FreeRDP 20261202.1. Close what uses the folder, then run the same "
+         "install again.")])
+def test_the_folder_in_use_line_names_the_program_when_windows_can(programs, tail):
+    """The product owner's words; the programs from Windows' Restart Manager, or the general form."""
+    from pathlib import PureWindowsPath
+
+    from rdp_kit_server import windows
+
+    folder = PureWindowsPath(r"C:\Program Files\rdp-kit-server\server")
+    line = windows.in_use(folder, PermissionError(13, "Access is denied"), "20261202.1", programs)
+    assert line == ("The update stopped before changing anything: C:\\Program Files\\rdp-kit-server\\server is "
+                    "still in use (Access is denied)" + tail)
+
+
+def test_when_the_restart_manager_cant_say_the_line_goes_without_names(tmp_path, monkeypatch):
+    from rdp_kit_server import windows
+
+    (tmp_path / "freerdp-shadow-service.exe").write_text("", encoding="utf-8")
+    monkeypatch.setattr(windows.sys, "platform", "win32")
+    monkeypatch.setattr(windows, "_rm_list", lambda files: (_ for _ in ()).throw(OSError("no rstrtmgr")))
+    assert windows.holders(tmp_path) == []
+    seen = []
+    monkeypatch.setattr(windows, "_rm_list", lambda files: seen.extend(files) or ["MsMpEng.exe (PID 3120)"])
+    assert windows.holders(tmp_path) == ["MsMpEng.exe (PID 3120)"]
+    assert seen == [str(tmp_path / "freerdp-shadow-service.exe")]  # every file of the folder is asked about
