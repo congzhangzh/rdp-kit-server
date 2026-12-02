@@ -31,7 +31,7 @@ from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server, manifest_version
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, WARN, Check
 from rdp_kit_server.previous import BACK_FIRST, DRY_FIRST, DRY_LAST, DRY_NOW, UNTOUCHED
-from rdp_kit_server.util import Stop, copy_server, listens, remove_tree, run, say, wait_listens
+from rdp_kit_server.util import Stop, copy_server, listens, remove_tree, run, say, wait_listens, which
 
 SESMAN = "freerdp-shadow-sesman.service"
 USER_UNIT = "freerdp-shadow.service"
@@ -954,14 +954,14 @@ def kept_check(record: rec.Record) -> Check | None:
 
 
 def selinux_enabled() -> bool:
-    return bool(shutil.which("selinuxenabled")) and run(
+    return bool(which("selinuxenabled")) and run(
         ["selinuxenabled"], check=False, quiet=True).returncode == 0
 
 
 def relabel(path: Path) -> None:
     """The SELinux policy's own labels on what install copied (bin_t for /opt/*/bin), where
     SELinux is on; nothing to do, and nothing said, where it is not."""
-    if not selinux_enabled() or not shutil.which("restorecon"):
+    if not selinux_enabled() or not which("restorecon"):
         return
     run(["restorecon", "-R", str(path)], check=False, quiet=True)
 

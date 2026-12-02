@@ -198,8 +198,10 @@ def test_install_runs_the_camera_step_first_and_uninstall_takes_it_back(box, hos
     assert step[:3] == ["_do", "camera", "--mode"] and step[-1] == "--enable-camera"
     assert why[0] == 'load v4l2loopback as "FreeRDP Camera", now and at every start (two files in /etc)'
     assert rec.load(box.linux.record_dir(box.linux.CAMERA)) is not None and rec.load(tmp_path / "user").camera
-    # the module missing: the step stops, and the install doesn't run
+    # the module missing (so not loaded either): the step stops, and the install doesn't run
     host["installed"] = False
+    import shutil
+    shutil.rmtree(cam.SYS_MODULE)
     (tmp_path / "user" / "install.json").unlink()
     assert cli.main(["install", "--enable-camera"]) == 2
     assert rec.load(tmp_path / "user") is None
@@ -239,3 +241,11 @@ def test_a_refused_camera_step_writes_nothing_not_even_its_record(box, host, tmp
     monkeypatch.setattr(linux, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, "", ""))
     linux.camera_step(False, "alice")
     assert not (tmp_path / "system").exists()  # the record, its folder and the empty folder above
+
+
+def test_a_loaded_module_is_installed_without_asking_modinfo(host):
+    """The product owner's live check of 20261202.1: install --dry-run as a user said the module
+    "isn't installed" while it was loaded (modinfo is in /usr/sbin, not on a Debian user's PATH)."""
+    host["installed"] = False
+    host["load"]("FreeRDP Camera")
+    assert cam.module_installed() and not any(cmd[0] == "modinfo" for cmd in host["ran"])

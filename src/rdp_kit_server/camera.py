@@ -43,7 +43,9 @@ def install_command(tool: str) -> str:
 
 
 def module_installed() -> bool:
-    return run(["modinfo", "v4l2loopback"], check=False, quiet=True).returncode == 0
+    """Loaded already (/sys), or modinfo finds it (run looks in sbin too: a user's PATH on Debian has
+    no /usr/sbin, the product owner's live check of 20261202.1)."""
+    return loaded() or run(["modinfo", "v4l2loopback"], check=False, quiet=True).returncode == 0
 
 
 def loaded() -> bool:

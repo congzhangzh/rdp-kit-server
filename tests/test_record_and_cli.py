@@ -166,3 +166,24 @@ def test_an_update_records_the_rdp_kit_server_that_made_it(nowhere, monkeypatch)
     assert (again.server_version, again.kit_release, again.tool_version) == ("2", "k2", rec.__version__)
     assert again.installed == r.installed  # when it was first installed stays
 
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Unix's sbin folders")
+def test_run_finds_the_systems_tools_off_a_users_path(monkeypatch, tmp_path):
+    """Debian and Ubuntu keep modinfo, modprobe, groupadd, usermod, ufw… in /usr/sbin, which a user's
+    PATH doesn't have: install --dry-run and doctor run as the user (the product owner's live check of
+    20261202.1: "--enable-camera needs the v4l2loopback module, which isn't installed" while it was)."""
+    from rdp_kit_server import util
+
+    sbin = tmp_path / "sbin"
+    sbin.mkdir()
+    tool = sbin / "rdpkit-sbin-only"
+    tool.write_text("#!/bin/sh\necho found \"$@\"\n", encoding="utf-8")
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))  # no sbin, nothing at all
+    monkeypatch.setattr(util, "SBIN", (str(sbin),))
+    assert util.which("rdpkit-sbin-only") == str(tool)
+    done = util.run(["rdpkit-sbin-only", "x"], quiet=True)
+    assert done.returncode == 0 and done.stdout == "found x\n"
+    assert util.which("no-such-tool-anywhere") is None
+    assert util.run(["no-such-tool-anywhere"], check=False).returncode == 127

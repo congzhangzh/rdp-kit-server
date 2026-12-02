@@ -88,7 +88,7 @@ def _commands(monkeypatch, linux, have: set[str], enabled: bool) -> list[list[st
         return subprocess.CompletedProcess(cmd, code, "", "")
 
     monkeypatch.setattr(linux, "run", run)
-    monkeypatch.setattr(linux.shutil, "which", lambda name: f"/usr/sbin/{name}" if name in have else None)
+    monkeypatch.setattr(linux, "which", lambda name: f"/usr/sbin/{name}" if name in have else None)
     return ran
 
 

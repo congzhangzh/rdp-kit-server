@@ -21,10 +21,27 @@ def say(line: str = "") -> None:
     print(line, flush=True)
 
 
+# where the system's own tools live (modinfo, modprobe, groupadd, usermod, ufw, firewall-cmd,
+# selinuxenabled…): on Debian and Ubuntu a user's PATH has none of these folders, so a check run as
+# the user (install --dry-run, doctor) would not find them and take an installed module for a
+# missing one (the product owner's live check of 20261202.1, 2026-12-02)
+SBIN = ("/usr/local/sbin", "/usr/sbin", "/sbin")
+
+
+def which(name: str) -> str | None:
+    """A program's path: on PATH, or else in the system's sbin folders (Unix)."""
+    found = shutil.which(name)
+    if found or os.sep in name or sys.platform == "win32":
+        return found
+    return shutil.which(name, path=os.pathsep.join(SBIN))
+
+
 def run(cmd: list[str], check: bool = True, timeout: float | None = 120,
         quiet: bool = False) -> subprocess.CompletedProcess:
-    """A command, its output as text (UTF-8 whatever the system's code page)."""
+    """A command, its output as text (UTF-8 whatever the system's code page). A bare name is
+    looked up on PATH, then in the sbin folders (which)."""
     env = {**os.environ, "PYTHONUTF8": "1"}
+    cmd = [which(cmd[0]) or cmd[0], *cmd[1:]] if cmd else cmd
     try:
         done = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace",
                               timeout=timeout, env=env)
