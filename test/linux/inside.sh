@@ -337,6 +337,8 @@ check "several addresses: back on 127.0.0.1 alone, the unit's line as before" \
     '[ $code = 0 ] && [ "$(listeners)" = "0100007F:0D3C" ] &&
      grep -q "freerdp-shadow-sesman --bind 127.0.0.1 --port 3388 --headless-group" /etc/systemd/system/freerdp-shadow-sesman.service' \
     "exit $code; $(listeners | tr '\n' ' ')"
+# the group was this test's own (install never adds it): out again, or the snapshots see it as left behind
+gpasswd -d tester systemd-journal > /dev/null 2>&1
 
 # the administrator's own settings beside the server's certificate (the USB switch lives there):
 # uninstall takes the certificate and keeps them

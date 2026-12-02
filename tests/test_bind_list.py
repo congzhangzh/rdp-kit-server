@@ -234,6 +234,7 @@ JOURNAL = """\
 """
 
 
+@linux_only  # linux.py imports grp, which Windows lacks
 def test_the_waiting_addresses_come_from_the_session_managers_log():
     from rdp_kit_server import linux
 
@@ -245,6 +246,7 @@ def test_the_waiting_addresses_come_from_the_session_managers_log():
         "[2001:db8::20]: can't listen there yet (Address not available); the server retries every 5 s")
 
 
+@linux_only  # linux.py imports grp, which Windows lacks
 def test_doctor_says_each_waiting_address_with_its_fix(monkeypatch):
     from rdp_kit_server import linux
 
@@ -253,6 +255,7 @@ def test_doctor_says_each_waiting_address_with_its_fix(monkeypatch):
     assert check.status == WARN and check.fix == "is the network that owns 192.0.2.20 up? (ip -brief address)"
 
 
+@linux_only  # linux.py imports grp, which Windows lacks
 def test_the_journal_is_read_for_this_start_only(monkeypatch):
     from rdp_kit_server import linux
 
