@@ -48,8 +48,9 @@ class Record:
     # before it has none: off
     udp: bool = False
     # the video codecs offered and the ceiling for colour and bit depth (codecs.Video, as a dict),
-    # asked for by install --enable-/--disable-<codec>, --max-chroma, --max-bit-depth and kept by
-    # an update; a record from before them has none: the defaults (codecs.of)
+    # asked for by install --enable-<codec>[=<bits>:<colour>] / --disable-<codec> and kept by an
+    # update; a record from before them has none: the defaults; one with 20261201's max_chroma /
+    # max_bit_depth is turned into per-codec ceilings once (codecs.of)
     video: dict = field(default_factory=dict)
     # Linux: install --enable-camera loaded v4l2loopback as "FreeRDP Camera" and made it load at
     # every boot (camera.py; its files and the group are items); off by default and in older records

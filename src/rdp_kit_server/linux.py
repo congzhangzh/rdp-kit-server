@@ -188,7 +188,7 @@ def pinning_dropins(units: Path, unit: str) -> list[Path]:
 
 def pinning_text(path: Path) -> str:
     return (f"{path} sets ExecStart= itself: it pins the server's arguments, so install's "
-            "--enable-/--disable- switches, --max-chroma, --max-bit-depth, --bind and --port have no effect")
+            "--enable-/--disable- switches, --bind and --port have no effect")
 
 
 def retire_command(path: Path, unit: str, system: bool) -> str:
@@ -562,7 +562,9 @@ def apply(p: Plan) -> rec.Record:
         if old.udp != udp:
             say("== UDP: offered now" if udp else "== UDP: off now")
         if codecs.of(old) != chosen:
-            say(f"== {codecs.summary(chosen)} now")
+            say(f"== {codecs.summary(chosen, 'linux')} now")
+        if codecs.migrated_line(old):  # 20261201's --max-chroma / --max-bit-depth, once
+            say(f"== {codecs.migrated_line(old)}")
         # the way back: the server as it is, its unit and its record, kept before they change
         previous.keep(p.folder, opt, p.old_bytes, p.unit_now or b"", unit, old, server.version, server.kit_release)
         record.updating_to(server.version, server.kit_release)
@@ -698,7 +700,7 @@ def describe(p: Plan) -> list[str]:
     out += ["", "4. Your saved choices",
             *previous.record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder),
                                    p.bbr_on if p.mode == "sesman" else None,
-                                   p.camera_on if p.mode == "sesman" else None, h264=False)]
+                                   p.camera_on if p.mode == "sesman" else None, "linux")]
     out += ["", "5. Other changes (groups, camera, firewall)", *other_changes(p)]
     out += ["", "6. Connected clients and sessions"]
     if old:
@@ -1305,7 +1307,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     units = SYSTEM_UNITS if sesman else user_units()
     for path in pinning_dropins(units, unit):
         checks.append(Check("dropin", WARN, pinning_text(path), retire_hint(path, unit, sesman)))
-    checks.append(Check("video", INFO, codecs.summary(codecs.of(record), h264=False)))
+    checks.append(Check("video", INFO, codecs.summary(codecs.of(record), "linux")))
     if sesman and (label := _selinux(opt / "bin" / "freerdp-shadow-sesman")):
         checks.append(label)
 

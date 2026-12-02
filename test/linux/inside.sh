@@ -166,29 +166,39 @@ check "install again: it says what changed since 20261130.13, from the release n
      grep -q -- "^  - --udp is now --enable-udp" "$OUT/install-again.log" && grep -q "^  - Our clients now get HEVC instead of AV1" "$OUT/install-again.log"' \
     "$(grep -A1 "What changed" "$OUT/install-again.log" | tail -1 | cut -c1-80)"
 
-# the switches (the product owner's v2): the codecs in the unit, kept by an update; --udp is gone
+# the switches (the product owner's codec-switch-values v2): per codec, a ceiling, in the unit, kept
+# by an update; --udp, --max-chroma and --max-bit-depth are gone
 UNIT=/etc/systemd/system/freerdp-shadow-sesman.service
-check "switches: HEVC offered by default, 4:4:4, AV1 and AV2 at 4:4:4 (the unit's ExecStart)" \
-    'grep -q "^ExecStart=.* -- /gfx-av1:profile:high /gfx-av2:profile:high /gfx-hevc:i444 " $UNIT' \
+check "switches: HEVC offered by default, plain (the server's choice, 4:4:4 where it can), AV1 and AV2 at 4:4:4" \
+    'grep -q "^ExecStart=.* -- /gfx-av1:profile:high /gfx-av2:profile:high /gfx-hevc:on " $UNIT' \
     "$(grep -o -- '-- .*' $UNIT | head -1)"
-as "$TOOL install --mode headless --disable-hevc --max-chroma 420 --max-bit-depth 8" > "$OUT/install-switches.log" 2>&1
+for gone in "--max-chroma 420" "--enable-av1=10" "--enable-hevc=420:10"; do
+    as "$TOOL install --mode headless $gone" > "$OUT/install-refused.log" 2>&1
+    code=$?
+    check "switches: install $gone stops before anything, with the form that works" \
+        '[ $code = 2 ] && grep -q -- "--enable-" "$OUT/install-refused.log" && ! grep -q "the FreeRDP shadow server" "$OUT/install-refused.log" && [ "$(listeners)" = "0100007F:0D3C" ]' \
+        "exit $code: $(tail -1 "$OUT/install-refused.log")"
+done
+as "$TOOL install --mode headless --disable-hevc --enable-av1=420 --enable-av2=8:420" > "$OUT/install-switches.log" 2>&1
 code=$?
-check "switches: --disable-hevc --max-chroma 420 reach the unit, and it listens again" \
-    '[ $code = 0 ] && grep -q "^ExecStart=.* -- /gfx-av1:profile:low /gfx-av2:profile:low /gfx-hevc:off /gfx-avc420 -gfx-avc444" $UNIT && [ "$(listeners)" = "0100007F:0D3C" ]' \
+check "switches: --disable-hevc --enable-av1=420 --enable-av2=8:420 reach the unit, and it listens again" \
+    '[ $code = 0 ] && grep -q "^ExecStart=.* -- /gfx-av1:profile:low /gfx-av2:profile:low /gfx-hevc:off /gfx-avc420 /gfx-avc444" $UNIT && [ "$(listeners)" = "0100007F:0D3C" ]' \
     "exit $code"
 as "$TOOL install --mode headless" > "$OUT/install-keeps.log" 2>&1
 code=$?
 check "switches: an update without them keeps them" \
     '[ $code = 0 ] && grep -q "/gfx-hevc:off" $UNIT && [ "$(listeners)" = "0100007F:0D3C" ]' "exit $code"
-as "$TOOL install --mode headless --enable-hevc --max-chroma 444" > "$OUT/install-hevc-back.log" 2>&1
-check "switches: --enable-hevc --max-chroma 444 put HEVC 4:4:4 back" 'grep -q "/gfx-hevc:i444" $UNIT'
+as "$TOOL install --mode headless --enable-hevc=8:444" > "$OUT/install-hevc-back.log" 2>&1
+check "switches: --enable-hevc=8:444 puts HEVC back, up to 4:4:4 and 8-bit; AV1 and AV2 keep 4:2:0" \
+    'grep -q "/gfx-av1:profile:low /gfx-av2:profile:low /gfx-hevc:on /gfx-avc420 /gfx-avc444 /codec:hevc:bit-depth:8" $UNIT'
 as "$TOOL install --mode headless --udp" > "$OUT/install-old-udp.log" 2>&1
 code=$?
 check "switches: the old --udp is refused, nothing done (renamed --enable-udp)" \
     '[ $code = 2 ] && grep -q "unrecognized arguments: --udp" "$OUT/install-old-udp.log" && [ "$(listeners)" = "0100007F:0D3C" ]' \
     "exit $code"
 as "$TOOL doctor" > "$OUT/doctor-switches.txt" 2>&1
-check "switches: doctor's Video line" 'grep -q "Video: HEVC, AV1, AV2 enabled; up to 4:4:4, 8-bit" "$OUT/doctor-switches.txt"' \
+check "switches: doctor's Video line, each codec in words" \
+    'grep -q "Video: HEVC up to 4:4:4, 8-bit; AV1 up to 4:2:0 (8-bit only); AV2 up to 4:2:0 (8-bit only)" "$OUT/doctor-switches.txt"' \
     "$(grep 'Video:' "$OUT/doctor-switches.txt")"
 
 # a drop-in that sets ExecStart= pins the arguments: install names it with the retire command,
@@ -447,7 +457,8 @@ if ls /wheels-old/*.whl > /dev/null 2>&1; then
         > "$OUT/pip-old.log" 2>&1
     OLD=/home/tester/venv-old/bin/rdp-kit-server
     OLDV=$(as "$OLD --version" | awk '{print $2}')
-    as "$OLD install --mode sesman --disable-av2" > "$OUT/safe-install-old.log" 2>&1
+    # --max-chroma 420: the released version's switch, gone in this one; the update carries it per codec
+    as "$OLD install --mode sesman --disable-av2 --max-chroma 420" > "$OUT/safe-install-old.log" 2>&1
     code=$?
     waitlisten
     OLD_FREERDP=$(manifest /opt/freerdp-host)
@@ -480,6 +491,11 @@ if ls /wheels-old/*.whl > /dev/null 2>&1; then
          [ "$(sha /var/lib/rdp-kit-server/previous/freerdp-shadow-sesman.service)" = "$(sha "$OUT/safe-unit-old.service")" ] &&
          grep -q "The previous version (FreeRDP $OLD_FREERDP) is kept: .* rollback. brings it back." "$OUT/safe-update.log"' \
         "exit $code, now $NEW_FREERDP"
+    check "safe update: the released --max-chroma 420 is carried per codec, and said once" \
+        'grep -q "^== Your --max-chroma 420 is per codec now: --enable-hevc=420 --enable-av1=420 --enable-av2=420" "$OUT/safe-update.log" &&
+         grep -q "^ExecStart=.* -- /gfx-av1:profile:low /gfx-av2:profile:low /gfx-hevc:off /gfx-avc420 -gfx-avc444" $UNIT &&
+         ! grep -q max_chroma /var/lib/rdp-kit-server/install.json' \
+        "$(grep -o -- '-- .*' $UNIT | head -1)"
     as "$TOOL doctor --json" > "$OUT/safe-doctor.json" 2> /dev/null
     check "safe update: doctor names the version kept for the way back" '[ "$(status previous "$OUT/safe-doctor.json")" = info ]'
 

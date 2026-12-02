@@ -135,8 +135,8 @@ PLIST=/Library/LaunchDaemons/$ID.daemon.plist
 daemon_args() {  # the daemon's arguments on one line, space-separated
     /usr/libexec/PlistBuddy -c "Print :ProgramArguments" "$PLIST" 2> /dev/null | sed -n 's/^ *//; /^[^{}]/p' | grep -v '^Array' | tr '\n' ' '
 }
-check "switches: HEVC offered (4:2:0 here), after the kit's own options" \
-    "$(ok 'daemon_args | grep -q -- "/gfx-hevc:i420 /gfx-avc420 -gfx-avc444"')" "$(daemon_args)"
+check "switches: HEVC offered plain (4:4:4 where the Mac can), after the kit's own options" \
+    "$(ok 'daemon_args | grep -q -- "/gfx-hevc:on /gfx-avc420 -gfx-avc444"')" "$(daemon_args)"
 IP=$(ipconfig getifaddr en0 || ipconfig getifaddr en1)
 FW=/usr/libexec/ApplicationFirewall/socketfilterfw
 "$TOOL" install --bind "$IP" --enable-udp --open-firewall > "$OUT/install-bind.log" 2>&1

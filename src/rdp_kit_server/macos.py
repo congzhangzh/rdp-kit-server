@@ -229,7 +229,9 @@ def apply(p: Plan) -> rec.Record:
         say(f"== updating {old.server_version} (kit {old.kit_release}) to {server.version} "
             f"(kit {server.kit_release})")
         if codecs.of(old) != chosen:
-            say(f"== {codecs.summary(chosen)} now")
+            say(f"== {codecs.summary(chosen, 'macos')} now")
+        if codecs.migrated_line(old):  # 20261201's --max-chroma / --max-bit-depth, once
+            say(f"== {codecs.migrated_line(old)}")
         if lis.of(old) != listen:
             say(f"== it listened on {lis.of(old).text()}, now on {listen.text()}")
         if old.udp != udp:
@@ -307,7 +309,7 @@ def describe(p: Plan) -> list[str]:
         out.append(f"   now: {' '.join(now)}")
     out.append(f"   after: the kit's own options, then {' '.join(['/port:' + str(p.listen.port), *ours])}")
     out += ["", "3. Setting files beside the service", "   none", "", "4. Your saved choices",
-            *record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder)), "",
+            *record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder), system="macos"), "",
             "5. Other changes (groups, camera, firewall)"]
     if p.found:
         out.append(f"   the kit's own install by hand is replaced: {', '.join(map(str, p.found))}")
@@ -398,7 +400,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
                         "version, remove the old FreeRDP Shadow entry once and allow the new one"))
     checks.append(_encoder())
     checks.append(_ssh())
-    checks.append(Check("video", INFO, codecs.summary(codecs.of(record))))
+    checks.append(Check("video", INFO, codecs.summary(codecs.of(record), "macos")))
     checks.extend(lis.udp_checks(where, record.udp))
     if not where.local() and app_firewall_blocks():
         checks.append(Check("firewall-app", INFO, "the Application Firewall is on and doesn't allow the "

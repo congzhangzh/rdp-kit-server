@@ -110,7 +110,7 @@ Check "install again (an update): exit 0 and listening" ($code -eq 0 -and (Liste
 # --open-firewall; then back to 127.0.0.1, which takes its firewall rules away again
 function CliLine { (Get-CimInstance Win32_Process -Filter "Name='freerdp-shadow-cli.exe'" | Select-Object -First 1).CommandLine }
 $line = CliLine
-Check "switches: HEVC 4:4:4 offered by default, H.264 kept at 4:2:0" ($line -match '/gfx-hevc:i444' -and $line -match '-gfx-avc444') "$line"
+Check "switches: HEVC offered by default, plain (the server's choice), H.264 kept at 4:2:0" ($line -match '/gfx-hevc:on' -and $line -match '-gfx-avc444') "$line"
 $ip = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
        Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1).IPAddress
 & $tool install --bind $ip --enable-udp --open-firewall 2>&1 | Tee-Object "$Out\install-bind.log"

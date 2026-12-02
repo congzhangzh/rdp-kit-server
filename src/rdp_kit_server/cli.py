@@ -69,6 +69,7 @@ def need_server() -> bundle.Server:
 
 def cmd_install(args) -> int:
     p = plat()
+    video = video_asked(args)  # a value a codec can't take, a gone switch: first, before anything
     server = need_server()
     try:
         asked = lis.from_options(args.bind, args.port, args.socket)
@@ -117,6 +118,8 @@ def cmd_install(args) -> int:
         say(codecs.H264_NONE_HERE)
     elif args.h264 is False:
         say(f"--disable-h264: {codecs.H264_OFF}")
+    elif video.get("h264_chroma") == 444:
+        say(f"--enable-h264={args.h264}: {codecs.H264_444}")
     if args.dry_run:
         return dry_run(p, args, mode, server, asked, who, headless_user)
     if mode == "user-unit" and args.camera is not None:
@@ -221,16 +224,19 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
     for codec in codecs.CODECS:
         pair = parser.add_mutually_exclusive_group()
         name = codecs.NAMES[codec]
-        pair.add_argument(f"--enable-{codec}", dest=codec, action="store_const", const=True, default=None,
-                          help=h(f"offer {name} (on by default)"))
+        # ⚠️ --help words to come from the product owner
+        value = ("[=BITS:COLOUR]", "up to BITS (8 or 10) and COLOUR (420 or 444), e.g. =10:420, =420, =8") \
+            if codec in codecs.DEEP else ("[=COLOUR]", "up to COLOUR (420 or 444; 8-bit only)")
+        pair.add_argument(f"--enable-{codec}", dest=codec, nargs="?", const="", default=None,
+                          metavar=value[0].strip("[=]"),
+                          help=h(f"offer {name} (on by default), {value[1]}; left out: "
+                                 + ("4:2:0 on Windows and macOS (their encoders make 4:4:4 blocky), 4:4:4 "
+                                    "elsewhere" if codec == "h264" else "the most this server can do")))
         pair.add_argument(f"--disable-{codec}", dest=codec, action="store_const", const=False,
                           help=h(f"don't offer {name}"))
-    parser.add_argument("--max-chroma", type=int, choices=codecs.CHROMAS, default=None,
-                        help=h("the most colour the server sends: 444 (default, sharp text) or 420 "
-                               "(smaller); the client chooses up to it"))
-    parser.add_argument("--max-bit-depth", type=int, choices=codecs.BIT_DEPTHS, default=None,
-                        help=h("the most bit depth the server sends: 10 (default) or 8; HEVC only "
-                               "for now"))
+    # gone (20261201 to this version): given, install stops with the per-codec form (codecs.gone_switch)
+    parser.add_argument("--max-chroma", type=int, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--max-bit-depth", type=int, default=None, help=argparse.SUPPRESS)
     pair = parser.add_mutually_exclusive_group()
     pair.add_argument("--enable-bbr", dest="bbr", action="store_const", const=True, default=None,
                       help=h("Linux session manager: BBR as the TCP congestion control of the clients' "
@@ -260,19 +266,16 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
 
 
 def video_asked(args) -> dict:
-    """What install was asked for about the video, None where it keeps what it has."""
-    return {**{c: getattr(args, c) for c in codecs.CODECS},
-            "max_chroma": args.max_chroma, "max_bit_depth": args.max_bit_depth}
+    """What install was asked for about the video (codecs.Video's fields), None where it keeps
+    what it has; Stop for a value a codec can't take, and for the switches that are gone."""
+    gone = codecs.gone_switch(args.max_chroma, args.max_bit_depth)
+    if gone:
+        raise gone
+    return codecs.asked({c: getattr(args, c) for c in codecs.CODECS})
 
 
 def video_inner_args(args) -> list[str]:
-    out = [f"--{'enable' if on else 'disable'}-{c}" for c in codecs.CODECS
-           if (on := getattr(args, c)) is not None]
-    if args.max_chroma is not None:
-        out += ["--max-chroma", str(args.max_chroma)]
-    if args.max_bit_depth is not None:
-        out += ["--max-bit-depth", str(args.max_bit_depth)]
-    return out
+    return codecs.inner_args({c: getattr(args, c) for c in codecs.CODECS})
 
 
 def _user_firewall(p, listen: lis.Listen, udp: bool) -> int:

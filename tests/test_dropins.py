@@ -57,7 +57,7 @@ def test_install_says_it_and_leaves_the_file_alone(box, capsys):
     record = linux.install("sesman", None, box.server, video={"hevc": False})
     out = capsys.readouterr().out
     assert (f"!! {pin} sets ExecStart= itself: it pins the server's arguments, so install's --enable-/--disable- "
-            "switches, --max-chroma, --max-bit-depth, --bind and --port have no effect. To retire it by hand, "
+            "switches, --bind and --port have no effect. To retire it by hand, "
             "when no one is connected: sudo mv") in out
     assert "encoder.conf" not in out and "retired-2026" not in out
     assert pin.read_text(encoding="utf-8") == PINNING  # never moved, never changed

@@ -306,9 +306,9 @@ def item_diff(live: list[dict], kept: list[dict]) -> tuple[list[dict], list[dict
 
 
 def record_lines(old: rec.Record | None, server, listen, udp: bool, chosen, record_path: Path,
-                 bbr: bool | None = None, camera: bool | None = None, h264: bool = True) -> list[str]:
+                 bbr: bool | None = None, camera: bool | None = None, system: str = "linux") -> list[str]:
     """The dry run's "Your saved choices": each that changes, old -> new (bbr, camera: Linux's
-    session manager only, None elsewhere; h264=False: Linux has no H.264 encoder)."""
+    session manager only, None elsewhere; system: linux, windows or macos)."""
     from rdp_kit_server import codecs
     from rdp_kit_server import listen as lis
 
@@ -320,8 +320,8 @@ def record_lines(old: rec.Record | None, server, listen, udp: bool, chosen, reco
              ("rdp-kit-server", old.tool_version, __version__),
              ("listening on", lis.of(old).text(), listen.text()),
              ("UDP", on[old.udp], on[udp]),
-             ("video", codecs.summary(codecs.of(old), h264=h264).removeprefix("Video: "),
-              codecs.summary(chosen, h264=h264).removeprefix("Video: "))]
+             ("video", codecs.summary(codecs.of(old), system).removeprefix("Video: "),
+              codecs.summary(chosen, system).removeprefix("Video: "))]
     if bbr is not None:
         pairs.append(("BBR", on[old.bbr], on[bbr]))
     if camera is not None:

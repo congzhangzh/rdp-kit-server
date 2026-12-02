@@ -284,7 +284,9 @@ def apply(p: Plan) -> rec.Record:
             run([str(target / "freerdp-shadow-service.exe"), "uninstall"], check=False)
         record.items = [i for i in record.items if i["kind"] != "service"]
         if codecs.of(old) != chosen:
-            say(f"== {codecs.summary(chosen)} now")
+            say(f"== {codecs.summary(chosen, 'windows')} now")
+        if codecs.migrated_line(old):  # 20261201's --max-chroma / --max-bit-depth, once
+            say(f"== {codecs.migrated_line(old)}")
         if lis.of(old) != listen:
             say(f"== it listened on {lis.of(old).text()}, now on {listen.text()}")
         if old.udp != udp:
@@ -352,7 +354,7 @@ def describe(p: Plan) -> list[str]:
         out.append(f"   + {' '.join(p.options)}")
     out += ["", "3. Setting files beside the service", "   none", "",
             "4. Your saved choices",
-            *previous.record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder)),
+            *previous.record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder), system="windows"),
             "", "5. Other changes (groups, camera, firewall)"]
     if p.hand:
         out.append(f"   the kit's own {SERVICE}, installed by hand, is removed with its own uninstall")
@@ -564,7 +566,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     checks.append(_camera())
     checks.append(_encoder())
     checks.append(_ssh())
-    checks.append(Check("video", INFO, codecs.summary(codecs.of(record))))
+    checks.append(Check("video", INFO, codecs.summary(codecs.of(record), "windows")))
     where = lis.of(record)
     checks.extend(lis.udp_checks(where, record.udp))
     if not where.local() and not has_firewall_rule():

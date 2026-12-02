@@ -19,7 +19,7 @@ from rdp_kit_server.bundle import Server
 
 def test_windows_server_args():
     assert windows.server_args(3388) == ["/bind-address:127.0.0.1", "/port:3388", "/gfx-av1:profile:high",
-                                         "/gfx-av2:profile:high", "/gfx-hevc:i444", "/gfx-avc420", "-gfx-avc444"]
+                                         "/gfx-av2:profile:high", "/gfx-hevc:on", "/gfx-avc420", "-gfx-avc444"]
     args = windows.server_args(0, codecs.Video(hevc=False), lis.Listen("192.0.2.5", 4000), udp=True)
     assert args[:2] == ["/bind-address:192.0.2.5", "/port:4000"] and args[-1] == "/multitransport"
     assert "/gfx-hevc:off" in args
@@ -37,7 +37,7 @@ def test_windows_firewall_rules_are_private_and_domain_for_the_bound_address():
 
 def test_macos_daemon_args_go_after_the_kits_own_and_win():
     assert macos.daemon_args(lis.Listen("192.0.2.5"), codecs.Video(), udp=True) == [
-        "/bind-address:192.0.2.5", "/gfx-av1:profile:high", "/gfx-av2:profile:high", "/gfx-hevc:i420",
+        "/bind-address:192.0.2.5", "/gfx-av1:profile:high", "/gfx-av2:profile:high", "/gfx-hevc:on",
         "/gfx-avc420", "-gfx-avc444", "/multitransport"]
 
 
