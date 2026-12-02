@@ -193,6 +193,8 @@ def test_rollback_brings_the_kept_version_back_and_again_goes_forward(box, capsy
     assert cli._do(cli._inner_parser().parse_args(["uninstall", "--mode", "user-unit"])) == 0
     assert not linux.user_opt().with_name("freerdp-host.previous").exists()
     assert not (box.tmp / "user").exists()
+    # the folder install made for the server (~/.local/opt) goes too: the kept version goes first
+    assert not linux.user_opt().parent.exists()
 
 
 @linux_only
@@ -440,6 +442,19 @@ def test_windows_keeps_the_previous_version_and_rolls_back_and_forward(win, caps
     w.rollback(w.back_plan("service"))
     assert w.options_of(win.state["command"]) == w.options_of(new_command)
     assert (w.server_dir() / "freerdp-shadow-service.exe").read_text(encoding="utf-8") == "20261202.9"
+
+
+def test_windows_uninstall_after_an_update_leaves_no_program_files_folder(win, monkeypatch):
+    # CI run 46896218014: %ProgramFiles%\rdp-kit-server stayed. It is an emptydir item, undone while
+    # server.previous was still in it; the kept version must go first.
+    w = win.w
+    w.install("service", 3388, win.bundle("20261130.6", "k7"), video={}, listen=None)
+    w.install("service", 3388, win.bundle("20261202.9", "20261202.4"), video={}, listen=None)
+    assert w.server_dir().with_name("server.previous").is_dir()
+    monkeypatch.setattr(cli, "plat", lambda: w)
+    assert cli._do(cli._inner_parser().parse_args(["uninstall", "--mode", "service"])) == 0
+    assert not w.program_dir().exists()
+    assert not (win.tmp / "ProgramData").exists()
 
 
 def test_windows_puts_its_firewall_rule_back_for_the_old_address(win):

@@ -288,7 +288,8 @@ if ($OldWheels -and (Get-ChildItem "$OldWheels\*.whl" -ErrorAction SilentlyConti
     & $tool install 2>&1 | Out-File "$Out\safe-update-again.log"
     & $tool uninstall 2>&1 | Out-File "$Out\safe-uninstall-3.log"
     $code = $LASTEXITCODE
-    Check "safe update: uninstall takes the kept version too" ($code -eq 0 -and -not (Test-Path "$srv.previous") -and -not (Test-Path $rd)) "exit $code"
+    Check "safe update: uninstall takes the kept version too, and the Program Files folder it was in" `
+        ($code -eq 0 -and -not (Test-Path "$srv.previous") -and -not (Test-Path (Split-Path $srv)) -and -not (Test-Path $rd)) "exit $code"
     Remove-Item -Recurse -Force "$env:WINDIR\System32\config\systemprofile\AppData\Roaming\FreeRDP" -ErrorAction SilentlyContinue
 } else {
     "INFO  safe update: no -OldWheels (the released rdp-kit-server), the rollback checks are skipped" | Tee-Object -FilePath "$Out\checks.txt" -Append

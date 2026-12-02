@@ -497,6 +497,10 @@ def _do(args) -> int:
         if not record:
             say("rdp-kit-server installed nothing here: nothing to remove.")
             return 0
+        # the kept version first: it sits beside the server, in a folder install made (Windows'
+        # %ProgramFiles%\rdp-kit-server, an emptydir item) that its item leaves alone while not empty
+        for line in getattr(p, "remove_previous", lambda mode: [])(args.mode):
+            say(line)
         failed = []
         for item in reversed(record.items):
             try:
@@ -510,8 +514,6 @@ def _do(args) -> int:
             say(f"rdp-kit-server: {len(failed)} of its items are still here; its record "
                 f"{record.path} keeps them: run {TOOL} uninstall again")
             return 1
-        for line in getattr(p, "remove_previous", lambda mode: [])(args.mode):
-            say(line)
         rec.remove(record)
         say(f"Removed: everything rdp-kit-server installed ({record.mode}).")
         return 0
