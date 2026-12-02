@@ -46,17 +46,15 @@ DEVICE = re.compile(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{4}")
 def allowed(text: str) -> list[str]:
     """--enable-usb's value as the server's list: each vid:pid (four hex digits each), lower case,
     once, in the order given. Stop with the form that works (there is no "all")."""
-    if not text.strip():
-        # ⚠️ words to come from the product owner
-        raise Stop("--enable-usb needs the devices it may take, as vid:pid (there's no \"all\"): e.g. "
-                   "--enable-usb=0781:5581,046d:c52b. On the client computer, lsusb lists them "
-                   "(ID 0781:5581 …)")
+    if not text.strip():  # the product owner's words (installer-usb-camera-words.v1, C2, C3)
+        raise Stop("--enable-usb needs the devices it may take, as vid:pid (there is no \"all\"), e.g. "
+                   "--enable-usb=0781:5581,046d:c52b. On the client computer, `lsusb` (Linux) or `usbipd list` "
+                   "(Windows) shows them.")
     out = []
     for part in (p.strip() for p in text.split(",")):
         if not DEVICE.fullmatch(part):
-            # ⚠️ words to come from the product owner
-            raise Stop(f"--enable-usb: {part or '(empty)'} is not a device: each is vid:pid, four hex digits "
-                       "each, e.g. 0781:5581 (lsusb shows them as ID 0781:5581)")
+            raise Stop(f"--enable-usb: {part or '(empty)'} is not a device: write each as vid:pid, four hex digits "
+                       "each, e.g. 0781:5581")
         if part.lower() not in out:
             out.append(part.lower())
     return out
@@ -81,15 +79,16 @@ def module_installed() -> bool:
 
 
 def install_command(tool: str) -> str:
-    """Where the distribution keeps vhci-hcd (the kit README: Ubuntu's linux-modules-extra)."""
-    return {"apt": "sudo apt install linux-modules-extra-$(uname -r)"}.get(
-        tool, "it comes with the kernel's own modules on most distributions; install your kernel's extra modules")
+    """Where the distribution keeps vhci-hcd, by package manager (the product owner's D4; the kit
+    README: Ubuntu's linux-modules-extra)."""
+    return {"apt": "sudo apt install linux-modules-extra-$(uname -r)",
+            "dnf": "sudo dnf install kernel-modules-extra"}.get(
+        tool, "install your kernel's extra modules package")
 
 
 def precheck(items: list[dict], tool: str) -> None:
     """What would stop --enable-usb, asked before install stops or changes anything."""
     if not module_installed():
-        # ⚠️ words to come from the product owner
         raise Stop(f"--enable-usb needs the kernel module vhci-hcd, which isn't installed: {install_command(tool)}")
     for path in FILES:
         mine = any(i["kind"] == "usb-file" and i["path"] == str(path) for i in items)
@@ -122,7 +121,7 @@ def in_group(user: str) -> bool:
 def enable(record, user: str | None, tool: str) -> None:
     """--enable-usb's system part, as root (precheck again: nothing is written when it stops)."""
     precheck(record.items, tool)
-    say("== USB: a client's devices through the kernel's virtual USB host (vhci-hcd)")
+    say("== USB: clients can lend their devices through the kernel's virtual USB host (vhci-hcd)")
     if not group_exists():
         run(["groupadd", GROUP])
         _done(record, "group", name=GROUP)
@@ -134,7 +133,7 @@ def enable(record, user: str | None, tool: str) -> None:
     if user and user != "root" and not in_group(user):
         run(["usermod", "-aG", GROUP, user])
         _done(record, "member", user=user, group=GROUP)
-        say(f"== added {user} to the group {GROUP}: sign out completely (or restart) for it to count")
+        say(f"== added {user} to the group {GROUP}: sign out completely (or restart) for it to take effect")
     # the rule first, then the module: loading it is the "add" event the rule acts on; a module that
     # was loaded already gets the event again (the kit README's three commands)
     run(["udevadm", "control", "--reload"], check=False)
@@ -165,7 +164,7 @@ def undo_file(path: Path) -> None:
     if path == RULE_FILE:
         run(["udevadm", "control", "--reload"], check=False)
     if path == LOAD_FILE and loaded():
-        say("   vhci-hcd stays loaded until the next restart (or: sudo modprobe -r vhci-hcd)")
+        say("   vhci-hcd stays loaded until the next restart (to unload it now: sudo modprobe -r vhci-hcd)")
 
 
 def _done(record, kind: str, **what) -> None:
@@ -188,32 +187,46 @@ def _attach_ours() -> bool | None:
 
 
 def check(allow: list[str], me: str, tool: str) -> Check:
-    """doctor's USB line: off (info), or on with its list and what is missing, each with its fix.
-    ⚠️ words to come from the product owner."""
+    """doctor's USB line: off (info), or on with its list and what is missing, each with its fix
+    (the product owner's words, C11)."""
     if not allow:
         return Check("usb", INFO, "USB from clients: off (optional)",
-                     f"{TOOL} install --enable-usb=<vid:pid>,… (lsusb on the client lists them)")
+                     f"{TOOL} install --enable-usb=<vid:pid>,… (`lsusb` or `usbipd list` on the client shows them)")
     devices = ", ".join(allow)
     if not module_installed():
         return Check("usb", INFO, f"USB from clients is on ({devices}), but the kernel module vhci-hcd isn't "
                      "installed: no device can be attached", install_command(tool))
     if not loaded():
         return Check("usb", INFO, f"USB from clients is on ({devices}), but vhci-hcd isn't loaded",
-                     "sudo modprobe vhci-hcd (it loads by itself at the next restart)")
+                     "sudo modprobe vhci-hcd (it loads by itself at the next start)")
     if not RULE_FILE.exists():
         return Check("usb", INFO, f"USB from clients is on ({devices}), but the udev rule {RULE_FILE} is gone",
                      f"{TOOL} install --enable-usb={','.join(allow)}")
     if _attach_ours() is False:
-        return Check("usb", INFO, f"USB from clients is on ({devices}), but the group {GROUP} can't write "
-                     f"{VHCI / 'attach'} yet",
+        return Check("usb", INFO, f"USB from clients is on ({devices}), but the group {GROUP} can't attach "
+                     f"devices yet ({VHCI / 'attach'})",
                      "sudo udevadm trigger --subsystem-match=platform --sysname-match=vhci_hcd.0 --action=add")
     if me and me != "root" and not in_group(me):
         return Check("usb", INFO, f"USB from clients is on ({devices}), but {me} isn't in the group {GROUP}",
-                     f"sudo usermod -aG {GROUP} {me}, then sign in again")
+                     member_fix(me))
     if me and me != "root" and not _session_has_group():
-        return Check("usb", INFO, f"USB from clients is on ({devices}); {me} was added to the group {GROUP} "
-                     "after signing in", "sign out completely (or restart) for it to count")
+        return Check("usb", INFO, f"USB from clients is on ({devices}); {me} joined the group {GROUP} "
+                     "after signing in", "sign out completely (or restart) for it to take effect")
     return Check("usb", OK, f"USB from clients: {devices}")
+
+
+def member_fix(user: str) -> str:
+    return f"sudo usermod -aG {GROUP} {user}, then sign out completely and back in"
+
+
+def others_missing(allow: list[str], users: list[str], me: str) -> list[Check]:
+    """The session manager: each user who connected (their shadow server is there) must be in the
+    group too; install added only the one who installed (the product owner's D5)."""
+    if not allow:
+        return []
+    return [Check("usb-user", INFO, f"USB from clients is on ({', '.join(allow)}), but {user} isn't in the "
+                  f"group {GROUP}", member_fix(user))
+            for user in users if user not in (me, "root") and not in_group(user)]
 
 
 def _session_has_group() -> bool:

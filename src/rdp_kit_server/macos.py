@@ -11,6 +11,7 @@ uninstall-daemon.sh removes both; here the precheck and doctor know both.
 
 from __future__ import annotations
 
+import platform
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -454,7 +455,12 @@ def _encoder() -> Check:
     out = run([str(cli), "/codec-list"], check=False, quiet=True, timeout=20)
     text = (out.stdout + out.stderr).strip()
     if "no hardware video encoder" in text or not text:
-        return Check("encoder", OK, "video: AV1 and AV2 in software (no hardware video encoder found)")
+        # /codec-list names only AV1 hardware encoders (FreeRDP shadow_server.c: freerdp_av1_hardware_list);
+        # HEVC goes through VideoToolbox, in hardware on every Apple Silicon Mac, the only Macs the kit's
+        # server is built for (the product owner's D2, 4b)
+        if platform.machine() == "arm64":
+            return Check("encoder", OK, "video: HEVC in hardware (VideoToolbox); AV1 and AV2 in software")
+        return Check("encoder", OK, "video: HEVC, AV1 and AV2 in software (no hardware video encoder found)")
     return Check("encoder", OK, f"video: AV1 on {text.splitlines()[0]} (hardware)")
 
 

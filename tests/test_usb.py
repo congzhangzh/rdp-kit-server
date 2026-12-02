@@ -2,7 +2,7 @@
 word): the kit README's USB steps done by the tool, as root: the group freerdp-usb and the user in
 it, the udev rule, vhci-hcd now and at every boot, and the server's environment in its unit.
 Recorded, shown by the dry run, taken back by --disable-usb and uninstall, kept by an update and
-put back by rollback. Only listed devices: there's no "all"."""
+put back by rollback. Only listed devices: there is no "all"."""
 
 from __future__ import annotations
 
@@ -67,9 +67,9 @@ def test_the_list_is_vid_pid_lower_case_each_once_in_order():
 
 
 @pytest.mark.parametrize("text, said", [
-    ("", "needs the devices it may take, as vid:pid (there's no \"all\")"),
+    ("", "needs the devices it may take, as vid:pid (there is no \"all\")"),
     ("  ", "needs the devices it may take"),
-    ("all", "all is not a device: each is vid:pid, four hex digits each"),
+    ("all", "all is not a device: write each as vid:pid, four hex digits each, e.g. 0781:5581"),
     ("0781:558", "0781:558 is not a device"),
     ("0781:5581:1", "0781:5581:1 is not a device"),
     ("zzzz:5581", "zzzz:5581 is not a device"),
@@ -77,7 +77,9 @@ def test_the_list_is_vid_pid_lower_case_each_once_in_order():
 def test_a_list_the_server_cant_take_is_refused_with_the_form(text, said):
     with pytest.raises(Stop) as e:
         usbhost.allowed(text)
-    assert said in str(e.value) and "lsusb" in str(e.value)
+    assert said in str(e.value)
+    if not text.strip():  # the PO's D3: both clients' tools
+        assert "`lsusb` (Linux) or `usbipd list` (Windows) shows them." in str(e.value)
 
 
 def test_the_units_environment():
@@ -256,12 +258,14 @@ def test_windows_and_macos_refuse_enable_usb_and_go_on_past_disable_usb(platform
     monkeypatch.setattr(cli.sys, "platform", platform)
     monkeypatch.setattr(cli, "need_server", lambda: pytest.fail("nothing else is looked at"))
     assert cli.main(["install", "--enable-usb=0781:5581"]) == 2
-    assert "--enable-usb is for Linux" in capsys.readouterr().out
+    assert "--enable-usb is for Linux: a Windows or macOS server can't take a client's USB devices yet" in \
+        capsys.readouterr().out
     monkeypatch.setattr(cli, "need_server", lambda: None)
     monkeypatch.setattr(cli, "pick_mode", lambda asked: (_ for _ in ()).throw(Stop("went on")))
     cli.main(["install", "--disable-usb"])
     out = capsys.readouterr().out
-    assert out.count("--disable-usb: nothing to turn off here") == 1 and "went on" in out
+    assert out.count("--disable-usb: nothing to turn off: only the Linux server takes a client's USB devices") == 1
+    assert "went on" in out
 
 
 def test_the_dry_run_says_it_and_changes_nothing(usb_box, host):
@@ -271,9 +275,9 @@ def test_the_dry_run_says_it_and_changes_nothing(usb_box, host):
     before = snapshot(box.tmp)
     text = "\n".join(linux.describe(linux.plan("sesman", None, box.server, None, "alice", usb=["0781:5581"])))
     assert snapshot(box.tmp) == before and not any(cmd[0] in ("groupadd", "modprobe") for cmd in host["ran"])
-    assert "+Environment=FREERDP_SHADOW_USB=on" in text and "USB devices: off -> 0781:5581" in text
-    assert f"USB: {usbhost.LOAD_FILE} and {usbhost.RULE_FILE} written, vhci-hcd loaded, the group freerdp-usb made, " \
-           "alice joins it" in text
+    assert "+Environment=FREERDP_SHADOW_USB=on" in text and "USB devices: off → 0781:5581" in text
+    assert f"USB: writes {usbhost.LOAD_FILE} and {usbhost.RULE_FILE}, loads vhci-hcd, creates the group freerdp-usb " \
+           "and adds alice to it" in text
 
 
 # --- rollback ---------------------------------------------------------------------------------
@@ -313,10 +317,43 @@ def test_doctor_names_each_state(host, monkeypatch):
     usbhost.RULE_FILE.parent.mkdir(parents=True)
     usbhost.RULE_FILE.write_text(usbhost.RULE_TEXT, encoding="utf-8")
     c = check(["0781:5581"], "alice", "apt")
-    assert "alice isn't in the group freerdp-usb" in c.text and c.fix.endswith("then sign in again")
+    assert "alice isn't in the group freerdp-usb" in c.text
+    assert c.fix == "sudo usermod -aG freerdp-usb alice, then sign out completely and back in"
     host["members"].add("alice")
     monkeypatch.setattr(usbhost, "_session_has_group", lambda: False)
-    assert check(["0781:5581"], "alice", "apt").fix == "sign out completely (or restart) for it to count"
+    assert check(["0781:5581"], "alice", "apt").fix == "sign out completely (or restart) for it to take effect"
     monkeypatch.setattr(usbhost, "_session_has_group", lambda: True)
     c = check(["0781:5581", "046d:c52b"], "alice", "apt")
     assert c.status == OK and c.text == "USB from clients: 0781:5581, 046d:c52b"
+
+
+@pytest.mark.parametrize("tool, hint", [
+    ("apt", "sudo apt install linux-modules-extra-$(uname -r)"),
+    ("dnf", "sudo dnf install kernel-modules-extra"),
+    ("pacman", "install your kernel's extra modules package")])
+def test_the_vhci_hint_follows_the_package_manager(tool, hint):
+    """The product owner's D4."""
+    assert usbhost.install_command(tool) == hint
+
+
+def test_doctor_names_each_user_who_connected_without_the_group(host):
+    """The product owner's D5: under the session manager each user who connects needs the group;
+    doctor sees the ones whose shadow server runs and gives each their exact line."""
+    host["members"].add("alice")
+    lines = usbhost.others_missing(["0781:5581"], ["alice", "bob", "root"], "alice")
+    assert [(c.text, c.fix) for c in lines] == [
+        ("USB from clients is on (0781:5581), but bob isn't in the group freerdp-usb",
+         "sudo usermod -aG freerdp-usb bob, then sign out completely and back in")]
+    assert usbhost.others_missing([], ["bob"], "alice") == []
+
+
+def test_shadow_users_are_the_ones_with_a_server_socket(usb_box, monkeypatch, tmp_path):
+    import os
+
+    linux = usb_box.linux
+    me = os.getuid()
+    (tmp_path / "run-user" / str(me)).mkdir(parents=True)
+    (tmp_path / "run-user" / str(me) / linux.SHADOW_SOCKET).write_text("", encoding="utf-8")
+    (tmp_path / "run-user" / "999999").mkdir()  # no socket: never connected, or its server stopped
+    import pwd
+    assert linux.shadow_users() == [pwd.getpwuid(me).pw_name]

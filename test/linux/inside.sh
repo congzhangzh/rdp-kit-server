@@ -256,7 +256,7 @@ check "camera: --enable-camera without the module stops at once: nothing written
 as "$TOOL install --mode headless --enable-usb" > "$OUT/install-usb-bare.log" 2>&1
 code=$?
 check "usb: --enable-usb without a list stops (exit 2), says how to find vid:pid, nothing written" \
-    '[ $code = 2 ] && grep -q "lsusb" "$OUT/install-usb-bare.log" && [ ! -e /etc/udev/rules.d/70-freerdp-usb-host.rules ] &&
+    '[ $code = 2 ] && grep -q "\`lsusb\` (Linux) or \`usbipd list\` (Windows) shows them" "$OUT/install-usb-bare.log" && [ ! -e /etc/udev/rules.d/70-freerdp-usb-host.rules ] &&
      ! grep -q FREERDP_SHADOW_USB $UNIT' "exit $code"
 if [ -d /sys/module/vhci_hcd ]; then
     as "$TOOL install --mode headless --enable-usb=1D6B:0104,0781:5581" > "$OUT/install-usb.log" 2>&1

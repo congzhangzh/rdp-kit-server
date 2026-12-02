@@ -62,19 +62,25 @@ def test_windows_dry_run_says_the_camera_change(env):
     assert f"the server's camera: off ({w.CAMERA_OFF} in the service's environment)" in text
 
 
-@pytest.mark.parametrize("build, said", [
-    (26100, 'appears to apps on this computer as "FreeRDP Camera"'),
-    (20348, "this Windows (build 20348) has no virtual cameras")])
-def test_windows_enable_camera_is_honoured_and_says_what_it_means(build, said, monkeypatch, capsys):
+@pytest.mark.parametrize("build, code, said", [
+    (26100, None, '--enable-camera: the camera is already on here: a client\'s camera shows up in apps on this '
+                  'computer as "FreeRDP Camera"'),
+    (20348, 2, "--enable-camera: this Windows (build 20348) has no virtual cameras, so a client's camera can't show "
+               "up here: that needs Windows 11 or Windows Server 2025 (build 22000 or later). Leave --enable-camera "
+               "out to install without it.")])
+def test_windows_enable_camera_is_honoured_or_refused(build, code, said, monkeypatch, capsys):
+    """The product owner's D1: Windows 11 / Server 2025 says the note and goes on; an older Windows
+    refuses (exit 2), as Linux without v4l2loopback does."""
     from rdp_kit_server import windows
 
     monkeypatch.setattr(cli.sys, "platform", "win32")
     monkeypatch.setattr(windows, "windows_build", lambda: build)
     monkeypatch.setattr(cli, "need_server", lambda: None)
     monkeypatch.setattr(cli, "pick_mode", lambda asked: (_ for _ in ()).throw(cli.Stop("stop here")))
-    cli.main(["install", "--enable-camera"])
+    got = cli.main(["install", "--enable-camera"])
     out = capsys.readouterr().out
     assert "are for Linux" not in out and said in out
+    assert ("stop here" not in out and got == 2) if code else "stop here" in out
 
 
 def test_windows_doctor_names_an_off_camera_and_an_old_windows(monkeypatch):
@@ -91,8 +97,9 @@ def test_windows_doctor_names_an_off_camera_and_an_old_windows(monkeypatch):
 
 @pytest.mark.parametrize("argv, code, said", [
     (["--enable-camera"], 2, "this macOS build has no server camera: it needs the signed build"),
-    (["--disable-camera"], None, "--disable-camera: nothing to turn off here: this macOS build has no server camera"),
-    (["--disable-bbr"], None, "--disable-bbr: nothing to turn off here")])
+    (["--disable-camera"], None, "--disable-camera: nothing to turn off: this macOS build has no server camera"),
+    (["--disable-bbr"], None, "--disable-bbr: nothing to turn off: rdp-kit-server sets BBR only for Linux's "
+                              "session manager")])
 def test_macos_refuses_what_it_cant_and_goes_on_past_what_is_already_true(argv, code, said, monkeypatch, capsys):
     monkeypatch.setattr(cli.sys, "platform", "darwin")
     monkeypatch.setattr(cli, "need_server", lambda: None)

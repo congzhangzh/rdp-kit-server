@@ -39,13 +39,14 @@ def windows_build() -> int:
 
 
 def camera_line(build: int) -> str:
-    """What --enable-camera means here: nothing to install, the server does it (⚠️ words to come
-    from the product owner)."""
+    """What --enable-camera means here (the product owner's words, 13a, 13b): nothing to install,
+    the server does it; before build 22000 install stops with this (D1)."""
     if build >= CAMERA_MIN_BUILD:
-        return ('--enable-camera: the camera is on by default here: a client\'s camera appears to apps on this '
+        return ('--enable-camera: the camera is already on here: a client\'s camera shows up in apps on this '
                 'computer as "FreeRDP Camera"')
     return (f"--enable-camera: this Windows (build {build}) has no virtual cameras, so a client's camera can't "
-            f"appear here: that needs Windows 11 or Windows Server 2025 (build {CAMERA_MIN_BUILD} or later)")
+            f"show up here: that needs Windows 11 or Windows Server 2025 (build {CAMERA_MIN_BUILD} or later). "
+            "Leave --enable-camera out to install without it.")
 
 
 def service_environment() -> list[str]:
@@ -432,9 +433,9 @@ def describe(p: Plan) -> list[str]:
             "", "5. Other changes (groups, camera, firewall)"]
     if p.hand:
         out.append(f"   the kit's own {SERVICE}, installed by hand, is removed with its own uninstall")
-    if p.camera_off != bool(old and old.camera_off):  # ⚠️ words to come from the product owner
+    if p.camera_off != bool(old and old.camera_off):  # the product owner's words (14)
         out.append(f"   the server's camera: off ({CAMERA_OFF} in the service's environment)" if p.camera_off
-                   else "   the server's camera: on again (its default here)")
+                   else "   the server's camera: on again (the default here)")
     if p.firewall or p.had_rule:
         if p.listen.local():
             out.append("   firewall: nothing to open (the server listens on this computer only)")
@@ -658,15 +659,15 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
 
 def _camera(record: rec.Record) -> Check:
     """The server's camera: off by install --disable-camera, or a Windows without virtual cameras, or
-    Windows' camera privacy switch: apps here see a client's camera only when it allows them.
-    ⚠️ the first two lines' words to come from the product owner."""
+    Windows' camera privacy switch: apps here see a client's camera only when it allows them (the
+    product owner's words, 15)."""
     if record.camera_off:
         return Check("camera", INFO, "the server's camera is off (install --disable-camera)",
                      f"{TOOL} install --enable-camera")
     build = windows_build()
     if build and build < CAMERA_MIN_BUILD:
         return Check("camera", INFO, f"this Windows (build {build}) has no virtual cameras: a client's camera "
-                     f"can't appear here (that needs Windows 11 or Windows Server 2025, build {CAMERA_MIN_BUILD} "
+                     f"can't show up here (that needs Windows 11 or Windows Server 2025, build {CAMERA_MIN_BUILD} "
                      "or later)")
     import winreg
     key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam"

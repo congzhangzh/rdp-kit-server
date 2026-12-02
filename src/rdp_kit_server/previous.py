@@ -269,8 +269,8 @@ def _digests(folder: Path) -> dict[str, str] | None:
 # 20261202.1, his "update fear": a no-op install dropped the clients); the product owner's words
 NOTHING_TO_CHANGE = ("Nothing to change: this server is already FreeRDP {version} (kit {kit}) with the same "
                      "settings. Nothing was restarted.")
-# ⚠️ the dry run's section 6 for it: words to come from the product owner
-DRY_NOTHING = "   restarts nothing: nothing changes"
+# the dry run's section 6 for it (the product owner's words, installer-usb-camera-words.v1 B1)
+DRY_NOTHING = "   no restart: nothing changes, so no client is disconnected"
 
 
 def nothing_to_change(old) -> str:

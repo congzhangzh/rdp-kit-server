@@ -746,8 +746,8 @@ def describe(p: Plan) -> list[str]:
             *previous.record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder),
                                    p.bbr_on if p.mode == "sesman" else None,
                                    p.camera_on if p.mode == "sesman" else None, "linux")]
-    if p.old and p.old.usb != p.usb_on:  # ⚠️ the label's words to come from the product owner
-        out.append(f"   USB devices: {', '.join(p.old.usb) or 'off'} -> {', '.join(p.usb_on) or 'off'}")
+    if p.old and p.old.usb != p.usb_on:  # the product owner's words (C9)
+        out.append(f"   USB devices: {', '.join(p.old.usb) or 'off'} → {', '.join(p.usb_on) or 'off'}")
     elif not p.old and p.usb_on:
         out.append(f"   USB devices: {', '.join(p.usb_on)}")
     out += ["", "5. Other changes (groups, camera, firewall)", *other_changes(p)]
@@ -795,13 +795,16 @@ def other_changes(p: Plan) -> list[str]:
             out.append(f"   the camera: {cam.LOAD_FILE} and {cam.OPTIONS_FILE} removed")
         had_usb = bool(old and old.usb)
         who = p.for_user if p.for_user and p.for_user != "root" else None
-        if p.usb_on and not had_usb:  # ⚠️ words to come from the product owner
-            out.append(f"   USB: {usbhost.LOAD_FILE} and {usbhost.RULE_FILE} written, vhci-hcd loaded"
-                       + ("" if usbhost.group_exists() else f", the group {usbhost.GROUP} made")
-                       + (f", {who} joins it" if who and not usbhost.in_group(who) else ""))
+        if p.usb_on and not had_usb:  # the product owner's words (C9)
+            made = not usbhost.group_exists()
+            joins = bool(who) and not usbhost.in_group(who)
+            out.append(f"   USB: writes {usbhost.LOAD_FILE} and {usbhost.RULE_FILE}, loads vhci-hcd"
+                       + (f", creates the group {usbhost.GROUP}" if made else "")
+                       + ((f" and adds {who} to it" if made else f", adds {who} to the group {usbhost.GROUP}")
+                          if joins else ""))
         elif had_usb and not p.usb_on:
-            out.append(f"   USB: {usbhost.LOAD_FILE} and {usbhost.RULE_FILE} removed"
-                       + (f", {who} leaves the group {usbhost.GROUP}" if who else ""))
+            out.append(f"   USB: removes {usbhost.LOAD_FILE} and {usbhost.RULE_FILE}"
+                       + (f"; {who} leaves the group {usbhost.GROUP}" if who else ""))
         had_rule = bool(old) and any(i["kind"] == fw.KIND for i in old.items)
         if p.firewall or had_rule:
             if p.listen.local():
@@ -810,6 +813,19 @@ def other_changes(p: Plan) -> list[str]:
                 out.append(f"   firewall: port {p.listen.port} let in ({'TCP and UDP' if p.udp else 'TCP'})"
                            + (", the earlier rule closed" if had_rule else ""))
     return out or ["   none"]
+
+
+def shadow_users() -> list[str]:
+    """The users who connected through the session manager and whose shadow server runs now (its
+    socket in /run/user/<uid>): the ones doctor can see."""
+    names = []
+    for uid_dir in sorted(RUN_USER.glob("[0-9]*")):
+        try:
+            if (uid_dir / SHADOW_SOCKET).exists():
+                names.append(pwd.getpwuid(int(uid_dir.name)).pw_name)
+        except (OSError, KeyError, ValueError):
+            continue
+    return names
 
 
 def idle_shadow_users(table: str | None = None) -> list[str]:
@@ -911,8 +927,8 @@ def rollback(b: Back) -> rec.Record:
     say(f"== The server is running, listening on {now.text()}.")
     if any(i["kind"] == "camera-file" for i in b.removed):
         say(f"The camera was turned on again; check it with `{TOOL} doctor`.")
-    if any(i["kind"] == "usb-file" for i in b.removed):  # ⚠️ words to come from the product owner
-        say(f"USB from clients was turned on again; check it with `{TOOL} doctor`.")
+    if any(i["kind"] == "usb-file" for i in b.removed):  # the product owner's words (C10)
+        say(f"USB from clients is on again; check it with `{TOOL} doctor`.")
     restored = rec.load(record_dir(b.mode))
     assert restored
     return restored
@@ -1413,6 +1429,8 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
 
     checks.append(cam.check(me, drive.distro()))
     checks.append(usbhost.check(list(record.usb) if record else [], me, drive.distro()))
+    if sesman:  # each user who connected needs the group too (the product owner's D5)
+        checks.extend(usbhost.others_missing(list(record.usb), shadow_users(), me))
     checks.append(_encoder(opt / "bin" / "freerdp-shadow-cli"))
     checks.extend(drive.checks(opt, Path.home()))  # the shadow server runs as this user
     kde = _udmabuf(Path.home(), me)

@@ -206,3 +206,21 @@ def test_doctor_names_hevc_among_the_software_encoders(system, monkeypatch, tmp_
         (tmp_path / "freerdp-shadow-cli.exe").write_text("", encoding="utf-8")
     check = platform._encoder(cli_path) if system == "linux" else platform._encoder()
     assert check.text == "video: HEVC, AV1 and AV2 in software (no hardware video encoder found)"
+
+
+@pytest.mark.parametrize("machine, line", [
+    ("arm64", "video: HEVC in hardware (VideoToolbox); AV1 and AV2 in software"),
+    ("x86_64", "video: HEVC, AV1 and AV2 in software (no hardware video encoder found)")])
+def test_macos_names_hevc_in_hardware_on_apple_silicon(machine, line, monkeypatch, tmp_path):
+    """The product owner's D2: /codec-list names only AV1 hardware encoders; HEVC is VideoToolbox's,
+    in hardware on every Apple Silicon Mac (the kit's Mac server is arm64 only)."""
+    from rdp_kit_server import macos
+
+    app = tmp_path / "FreeRDP-Shadow.app"
+    (app / "Contents" / "MacOS").mkdir(parents=True)
+    (app / "Contents" / "MacOS" / "freerdp-shadow-cli").write_text("", encoding="utf-8")
+    monkeypatch.setattr(macos, "APP", app)
+    monkeypatch.setattr(macos.platform, "machine", lambda: machine)
+    monkeypatch.setattr(macos, "run", lambda cmd, **k: subprocess.CompletedProcess(
+        cmd, 0, "no hardware video encoder\n", ""))
+    assert macos._encoder().text == line

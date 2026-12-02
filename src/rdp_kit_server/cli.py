@@ -97,7 +97,10 @@ def cmd_install(args) -> int:
     if args.camera and sys.platform == "win32":
         from rdp_kit_server import windows
 
-        say(windows.camera_line(windows.windows_build()))
+        build = windows.windows_build()
+        if build < windows.CAMERA_MIN_BUILD:  # the product owner's D1: honoured or refused, never ignored
+            raise Stop(windows.camera_line(build))
+        say(windows.camera_line(build))
     mode, headless, why = pick_mode(args.mode)
     if asked and asked.socket and mode != "sesman":
         raise Stop("--socket is for the session manager (it listens for every user); this desktop "
@@ -302,18 +305,16 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
                       help=h("back to the system's TCP congestion control"))
     pair = parser.add_mutually_exclusive_group()
     pair.add_argument("--enable-camera", dest="camera", action="store_const", const=True, default=None,
-                      help=h("Linux: load v4l2loopback as \"FreeRDP Camera\" now and at every boot, and add "
+                      help=h("Linux: load v4l2loopback as \"FreeRDP Camera\" now and at every start, and add "
                              "you to the group video, so a client's camera shows up here (off by default). "
-                             "Windows: on by default, nothing to install (Windows 11 or Server 2025)"))
-    # ⚠️ --help words to come from the product owner
+                             "Windows: on by default, nothing to install (Windows 11 or Server 2025)."))
     pair.add_argument("--disable-camera", dest="camera", action="store_const", const=False,
                       help=h("take that back; on Windows, turn the server's camera off"))
     pair = parser.add_mutually_exclusive_group()
-    # ⚠️ --help words to come from the product owner
     pair.add_argument("--enable-usb", dest="usb", nargs="?", const="", default=None, metavar="VID:PID,…",
-                      help=h("Linux: let connected clients lend these USB devices to this computer (vid:pid, four "
-                             "hex digits each, e.g. =0781:5581,046d:c52b; lsusb lists them; there's no \"all\"): "
-                             "loads vhci-hcd now and at every start, with the group freerdp-usb (off by default)"))
+                      help=h("Linux: let connecting clients lend these USB devices to this computer (vid:pid, four "
+                             "hex digits each, e.g. =0781:5581,046d:c52b; there is no \"all\"). Loads vhci-hcd now "
+                             "and at every start and adds you to the group freerdp-usb. Off by default."))
     pair.add_argument("--disable-usb", dest="usb", action="store_const", const=False,
                       help=h("take that back"))
     parser.add_argument("--open-firewall", action="store_true",
@@ -331,11 +332,11 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
                              "what it has"))
 
 
-# ⚠️ words to come from the product owner: a --disable- switch that is already true on this system
+# a --disable- switch that is already true on this system (the product owner's words, 17)
 NOTHING_TO_DISABLE = {
-    "bbr": "--disable-bbr: nothing to turn off here: rdp-kit-server sets BBR only for Linux's session manager",
-    "camera-macos": "--disable-camera: nothing to turn off here: this macOS build has no server camera",
-    "usb": "--disable-usb: nothing to turn off here: only the Linux server takes a client's USB devices",
+    "bbr": "--disable-bbr: nothing to turn off: rdp-kit-server sets BBR only for Linux's session manager",
+    "camera-macos": "--disable-camera: nothing to turn off: this macOS build has no server camera",
+    "usb": "--disable-usb: nothing to turn off: only the Linux server takes a client's USB devices",
 }
 # the kit README's macOS camera words (rdp-release-kit README, Camera)
 MAC_NO_CAMERA = ("--enable-camera: this macOS build has no server camera: it needs the signed build, which is not "
@@ -382,9 +383,7 @@ def usb_asked(args) -> list[str] | None:
                 say(NOTHING_TO_DISABLE["usb"])
                 args.usb_said = True
             return None
-        # ⚠️ words to come from the product owner
-        raise Stop("--enable-usb is for Linux: the Windows and macOS servers can't take a client's USB devices "
-                   "yet")
+        raise Stop("--enable-usb is for Linux: a Windows or macOS server can't take a client's USB devices yet")
     from rdp_kit_server import usb
 
     return [] if args.usb is False else usb.allowed(args.usb)
@@ -397,13 +396,13 @@ def usb_inner_args(usb: list[str] | None) -> list[str]:
 
 
 def usb_why(usb: list[str], who: str) -> list[str]:
-    """⚠️ words to come from the product owner."""
+    """The product owner's words (C8)."""
     if usb:
-        return ["load vhci-hcd (the kernel's virtual USB host), now and at every start, with a udev rule that "
-                "lets the group freerdp-usb attach a device (two files in /etc)",
-                f"make the group freerdp-usb if it isn't there, and add {who} to it",
-                "keep a record of it (so uninstall removes exactly that)"]
-    return ["take back what --enable-usb put here (its two files in /etc, the group freerdp-usb)"]
+        return ["load vhci-hcd (the kernel's virtual USB host) now and at every start, with a udev rule that "
+                "lets the group freerdp-usb attach devices (two files in /etc)",
+                f"create the group freerdp-usb if needed and add {who} to it",
+                "keep a record, so uninstall removes exactly this"]
+    return ["take back what --enable-usb added (its two files in /etc and the group freerdp-usb)"]
 
 
 def camera_why(enable: bool, who: str) -> list[str]:
