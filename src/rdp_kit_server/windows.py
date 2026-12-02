@@ -135,7 +135,7 @@ def take_over_service(qc: str | None = None) -> None:
         raise Stop(f"the kit's own {SERVICE}, installed here by hand ({exe}), has a client connected on port "
                    f"{number}: disconnect, then run install again (it replaces that server then)")
     if Path(exe).exists():
-        run([exe, "uninstall"], check=False)
+        remove_service(exe)
     if service_exists():
         run(["sc.exe", "stop", SERVICE], check=False, quiet=True)
         run(["sc.exe", "delete", SERVICE], check=False, quiet=True)
@@ -227,6 +227,45 @@ def service_state() -> str:
         if "STATE" in line:
             return line.split()[-1].lower()  # RUNNING, STOPPED...
     return "unknown"
+
+
+def service_pid() -> int:
+    """The service's process (sc queryex: PID), 0 when it isn't running."""
+    out = run(["sc.exe", "queryex", SERVICE], check=False, quiet=True)
+    for line in out.stdout.splitlines():
+        name, _, value = line.partition(":")
+        if name.strip() == "PID":
+            try:
+                return int(value.strip())
+            except ValueError:
+                return 0
+    return 0
+
+
+def wait_gone(pid: int, seconds: float = 15) -> bool:
+    """True once the process has exited. The service reports STOPPED from its own service_main
+    (shadow_service.c), a moment before its process ends and lets go of its .exe, and
+    `freerdp-shadow-service uninstall` waits only for STOPPED."""
+    if not pid or sys.platform != "win32":
+        return True
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+    if not handle:  # gone already (or never ours to see)
+        return True
+    try:
+        return kernel32.WaitForSingleObject(ctypes.c_void_p(handle), int(seconds * 1000)) == 0  # WAIT_OBJECT_0
+    finally:
+        kernel32.CloseHandle(ctypes.c_void_p(handle))
+
+
+def remove_service(exe: Path | str) -> None:
+    """The service stopped and removed, and its process gone, so its folder can move."""
+    pid = service_pid()
+    run([str(exe), "uninstall"], check=False)
+    wait_gone(pid)
 
 
 def system_roaming() -> Path:
@@ -351,7 +390,7 @@ def apply(p: Plan) -> rec.Record:
         say(f"== updating {old.server_version} (kit {old.kit_release}) to {server.version} "
             f"(kit {server.kit_release})")
         if service_exists():
-            run([str(target / "freerdp-shadow-service.exe"), "uninstall"], check=False)
+            remove_service(target / "freerdp-shadow-service.exe")
         record.items = [i for i in record.items if i["kind"] != "service"]
         if codecs.of(old) != chosen:
             say(f"== {codecs.summary(chosen, 'windows')} now")
@@ -362,8 +401,14 @@ def apply(p: Plan) -> rec.Record:
         if old.udp != udp:
             say("== UDP: offered now" if udp else "== UDP: off now")
         # the way back: the server as it is, the service's command line and the record, kept first
-        previous.keep(p.folder, target, p.old_bytes, p.command_now.encode("utf-8"), SERVICE_FILE, old,
-                      server.version, server.kit_release)
+        try:
+            previous.keep(p.folder, target, p.old_bytes, p.command_now.encode("utf-8"), SERVICE_FILE, old,
+                          server.version, server.kit_release)
+        except OSError as e:  # nothing of the new version is here yet: the server as it was, running again
+            _service_back(target, p.command_now, old)
+            raise Stop(f"The update stopped before changing anything: {target} is still in use ({e}). The server "
+                       f"runs as before, FreeRDP {old.server_version}. Run the same install again in a moment."
+                       ) from e  # ⚠️ words to come from the product owner
         record.updating_to(server.version, server.kit_release)
         lis.store(record, listen)
         record.udp = udp
@@ -509,7 +554,7 @@ def rollback(b: Back) -> rec.Record:
         previous.going_back_ok(b.clients)
     say(f"== Stopping the server and bringing back FreeRDP {kept.server_version} (kit {kept.kit_release})…")
     if service_exists():
-        run([str(target / "freerdp-shadow-service.exe"), "uninstall"], check=False)
+        remove_service(target / "freerdp-shadow-service.exe")
     if b.rule_moves and any(i["kind"] == "firewall" for i in b.live.items):
         say(f"== Undoing what the update added: the firewall rule {FIREWALL_RULE}")
         run(firewall_delete(), check=False)
@@ -616,6 +661,17 @@ def _open_firewall(record: rec.Record, listen: lis.Listen, udp: bool) -> None:
         run(cmd)
 
 
+def _service_back(target: Path, command: str, old: rec.Record) -> None:
+    """The service as it was before an update that could not go on (its command line, its camera)."""
+    options = options_of(command)
+    if options is None:
+        return
+    run([str(target / "freerdp-shadow-service.exe"), "install", "--log", str(logs_dir()), "--allow-sas", "--",
+         *options], check=False)
+    if old.camera_off:
+        set_camera_off(True)
+
+
 def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
     kind = item["kind"]
     if kind == "service":
@@ -623,7 +679,7 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
         if service_exists():
             say(f"== removing the service {SERVICE}")
             if exe.exists():
-                run([str(exe), "uninstall"], check=False)
+                remove_service(exe)
             else:  # its folder went first, by hand
                 run(["sc.exe", "stop", SERVICE], check=False)
                 run(["sc.exe", "delete", SERVICE], check=False)

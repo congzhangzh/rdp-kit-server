@@ -118,6 +118,30 @@ def copy_plain(source: Path, target: Path) -> None:
         shutil.copymode(here, there)
 
 
+# Windows refuses to rename or delete a folder while a file in it is open (ERROR_ACCESS_DENIED):
+# a server process still exiting, or a virus scanner reading the files install copied a moment
+# ago. Those handles close by themselves, so such a step is tried again for a while; any other
+# error, or one that outlasts this, is raised as it is.
+FREE_SECONDS = 30.0
+
+
+def when_free(step, seconds: float = FREE_SECONDS):
+    """step(), tried again while Windows says a file in it is in use (PermissionError)."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            return step()
+        except PermissionError:
+            if sys.platform != "win32" or time.monotonic() >= end:
+                raise
+            time.sleep(0.5)
+
+
+def replace(source: Path, target: Path) -> None:
+    """os.replace, once nothing holds a file in it open (when_free)."""
+    when_free(lambda: os.replace(source, target))
+
+
 def remove_tree(path: Path) -> bool:
     """A folder install made (it holds the marker); anything else is left alone."""
     if not path.exists():
@@ -125,7 +149,7 @@ def remove_tree(path: Path) -> bool:
     if not (path / MARKER).exists():
         say(f"   kept {path}: it has no {MARKER}, so rdp-kit-server did not make it")
         return False
-    shutil.rmtree(path)
+    when_free(lambda: shutil.rmtree(path) if path.exists() else None)
     return True
 
 

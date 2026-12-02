@@ -192,7 +192,9 @@ def test_going_back_asks_one_client_in_the_singular(monkeypatch):
 # --- doctor's encoder line names HEVC (Kvazaar, in software on Linux and Windows) -----------------
 
 
-@pytest.mark.parametrize("system", ["linux", "windows"])
+@pytest.mark.parametrize("system", [
+    pytest.param("linux", marks=linux_only),  # rdp_kit_server.linux needs grp and pwd (CI run 46919521780)
+    "windows"])
 def test_doctor_names_hevc_among_the_software_encoders(system, monkeypatch, tmp_path):
     import importlib
 

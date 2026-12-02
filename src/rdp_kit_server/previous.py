@@ -28,7 +28,7 @@ from pathlib import Path
 from rdp_kit_server import TOOL, __version__
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import manifest_version
-from rdp_kit_server.util import Stop, remove_tree
+from rdp_kit_server.util import Stop, remove_tree, replace
 
 # the first rdp-kit-server that keeps the previous version at an update (the product owner's
 # "from version <V> on"); set to that release's tag in its notes commit
@@ -135,10 +135,16 @@ def keep(record_folder: Path, server_folder: Path, old_bytes: bytes, service: by
              "live_server": new_server, "live_kit": new_kit, "since": time.strftime("%Y-%m-%d %H:%M:%S %z"),
              "by": __version__, "service": service_name}
     _write(fresh / KEPT, (json.dumps(facts, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    # the server first: notes that name a kept version are written only once it is there (an update
+    # that stops here leaves the earlier notes, and the live version, as they were)
+    try:
+        replace(server_folder, kept_server)
+    except OSError:
+        shutil.rmtree(fresh, ignore_errors=True)
+        raise
     if folder.exists():
         shutil.rmtree(folder)
     os.replace(fresh, folder)
-    os.replace(server_folder, kept_server)
     return True
 
 
@@ -200,10 +206,10 @@ def swap(live: Path, kept: Path) -> None:
     if middle.exists():
         remove_tree(middle)
     if live.exists():
-        os.replace(live, middle)
-    os.replace(kept, live)
+        replace(live, middle)
+    replace(kept, live)
     if middle.exists():
-        os.replace(middle, kept)
+        replace(middle, kept)
 
 
 def write_back(kept: Kept, live_bytes: bytes, live_service: bytes, live: rec.Record, record_path: Path) -> None:
