@@ -6,6 +6,26 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261202.2
+
+### USB, the camera on every system, and no needless restart
+
+- New (Linux, preview): `install --enable-usb=<vid:pid>,…` lets connecting clients lend those USB devices to this
+  server. It does the kit README's steps for you: vhci-hcd now and at every start, a udev rule, the group freerdp-usb
+  with you in it. Only the devices you list (there is no "all"). Sign out and back in once afterwards. Under the session
+  manager, each other user who connects needs `sudo usermod -aG freerdp-usb <user>` too. `--disable-usb` or uninstall
+  takes it all back; doctor checks each part. <!-- on update linux: New: install --enable-usb=<vid:pid> lets clients lend USB devices to this server (preview). -->
+- Windows: `--enable-camera` no longer stops the install: the camera is on by default on Windows 11 and Server 2025;
+  `--disable-camera` turns it off, and updates and rollback keep that. On older Windows it says why there is no camera. <!-- on update windows: --enable-camera no longer stops the install; --disable-camera turns the server's camera off. -->
+- An install of the same version with the same settings now changes nothing and restarts nothing: no administrator
+  rights asked, no client disconnected.
+- New: `status` shows the server at a glance with no administrator rights (exit 0 running, 3 stopped, 4 nothing
+  installed, for scripts); `restart` makes the server read its own settings again, asking first if clients are
+  connected. Under the session manager, an idle user's server restarts with it; one in use keeps its old settings until
+  its user signs out.
+- Fixed: a check as a normal user (`install --dry-run`, doctor) called an installed kernel module "not installed" on
+  Debian and Ubuntu; "1 client" now reads in the singular; doctor names HEVC among the software encoders.
+
 ## 20261202.1
 
 - **The server of rdp-release-kit 20261202.4** (FreeRDP 20261202.9): HEVC's colour is decided in order: a client that
