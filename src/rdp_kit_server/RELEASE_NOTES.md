@@ -6,6 +6,13 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261202.4
+
+- New: `--bind` takes a list (up to 5 addresses, e.g. `127.0.0.1,192.0.2.20`), TCP and UDP on each. On the Linux session
+  manager, an address that isn't there yet at start is retried every 5 seconds while the others already serve
+  (`--missing-address error` refuses to start instead). doctor and status name every address and say which one is still
+  waiting. <!-- on update linux, windows, macos: New: --bind takes several addresses, e.g. --bind 127.0.0.1,192.0.2.20. -->
+
 ## 20261202.3
 
 - doctor and status now say, in words, the line the server starts with: where it listens, TCP and UDP, each video codec
