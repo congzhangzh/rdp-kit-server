@@ -12,6 +12,7 @@ uninstall-daemon.sh removes both; here the precheck and doctor know both.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from rdp_kit_server import TOOL, codecs
@@ -160,27 +161,57 @@ def why_admin(mode: str, port: int, headless_user: str | None) -> list[str]:
     return [f"copy the server to {APP}", f"add the daemon {DAEMON} and its agent {AGENT}",
             "keep a record of what it added (so uninstall removes exactly that)"]
 
-def install(mode: str, port: int, server: Server, headless_user: str | None = None,
-            for_user: str | None = None, video: dict | None = None, listen: lis.Listen | None = None,
-            udp: bool | None = None, firewall: bool | None = None) -> rec.Record:
+@dataclass
+class Plan:
+    """What install would do here, decided before anything changes (see linux.Plan)."""
+    mode: str
+    folder: Path
+    server: Server
+    old: rec.Record | None
+    found: list[Path]
+    listen: lis.Listen
+    udp: bool
+    chosen: codecs.Video
+    firewall: bool | None
+    clients: int
+
+
+def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
+         for_user: str | None = None, video: dict | None = None, listen: lis.Listen | None = None,
+         udp: bool | None = None, firewall: bool | None = None) -> Plan:
     """listen: --bind/--port (None: an update keeps its own); udp: --enable-udp/--disable-udp,
-    None keeps; firewall: --open-firewall (True) lets the server through the Application Firewall."""
+    None keeps; firewall: --open-firewall (True) lets the server through the Application Firewall.
+    Read-only: every refusal comes from here."""
     folder = record_dir(mode)
     old = rec.load(folder)
-    replaced: list[Path] = []
     chosen = codecs.merged(codecs.of(old) if old else None, video or {})
     listen = listen or (lis.of(old) if old else lis.Listen(port=port))
-    port = listen.port
     udp = (old.udp if old else False) if udp is None else udp
+    found: list[Path] = []
     if not old:
         found = [p for p in (APP, DAEMON_PLIST, AGENT_PLIST, LEGACY_DAEMON_PLIST, LEGACY_AGENT_PLIST)
                  if p.exists()]
-        if found:
-            replaced = take_over(found)  # its daemon still listens: the kit's install-daemon.sh stops it
-        elif listens(port, host=listen.probe_host()):
+        if not found and listens(listen.port, host=listen.probe_host()):
             raise Stop(f"something already listens on {listen.text()}. Stop it, or choose another "
                        f"port: {TOOL} install --port <port> (never 3389)")
-        record = rec.new(folder, mode=mode, port=port, server_version=server.version,
+    return Plan(mode, folder, server, old, found, listen, udp, chosen, firewall,
+                connected_count(lis.of(old).port) if old else 0)
+
+
+def install(mode: str, port: int, server: Server, headless_user: str | None = None,
+            for_user: str | None = None, video: dict | None = None, listen: lis.Listen | None = None,
+            udp: bool | None = None, firewall: bool | None = None) -> rec.Record:
+    return apply(plan(mode, port, server, headless_user, for_user, video, listen, udp, firewall))
+
+
+def apply(p: Plan) -> rec.Record:
+    old, server, listen, udp, chosen, firewall = p.old, p.server, p.listen, p.udp, p.chosen, p.firewall
+    port = listen.port
+    replaced: list[Path] = []
+    if not old:
+        if p.found:
+            replaced = take_over(p.found)  # its daemon still listens: the kit's install-daemon.sh stops it
+        record = rec.new(p.folder, mode=p.mode, port=port, server_version=server.version,
                          kit_release=server.kit_release, udp=udp)
         lis.store(record, listen)
         codecs.store(record, chosen)
@@ -226,6 +257,72 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
             run([SOCKETFILTERFW, "--add", str(SERVER_BINARY)], check=False)
             run([SOCKETFILTERFW, "--unblockapp", str(SERVER_BINARY)], check=False)
     return record
+
+
+def connected_count(port: int, netstat: str | None = None) -> int:
+    """Established TCP connections on this local port (macOS netstat: address.port)."""
+    if netstat is None:
+        netstat = run(["netstat", "-an", "-p", "tcp"], check=False, quiet=True).stdout
+    return sum(1 for line in netstat.splitlines()
+               if (f := line.split()) and len(f) >= 6 and f[0].startswith("tcp") and f[-1] == "ESTABLISHED"
+               and f[3].rsplit(".", 1)[-1] == str(port))
+
+
+def plist_arguments(plist: Path = DAEMON_PLIST) -> list[str] | None:
+    import plistlib
+
+    try:
+        with plist.open("rb") as f:
+            return list(plistlib.load(f).get("ProgramArguments", []))
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return None
+
+
+# the product owner's macOS refusal (drafts/safe-update-words.v1, B)
+NO_ROLLBACK = ("Going back isn't available on macOS yet. To install the earlier version: "
+               "uvx rdp-kit-server==<version> install")
+
+
+def describe(p: Plan) -> list[str]:
+    """install --dry-run on macOS (the product owner's headings, A1-A7)."""
+    from rdp_kit_server.previous import DRY_FIRST, DRY_LAST, DRY_NOW, UNTOUCHED, record_lines, tree_lines
+
+    old = p.old
+    out = [DRY_FIRST, ""]
+    if old:
+        out.append(f"1. Server: FreeRDP {old.server_version} (kit {old.kit_release}) → {p.server.version} "
+                   f"(kit {p.server.kit_release})")
+    else:
+        out.append(f"1. Server: FreeRDP {p.server.version} (kit {p.server.kit_release}), new here")
+    out += tree_lines(APP, p.server.path / APP.name)
+    out += ["", "2. The service's settings (its command line)", f"   {DAEMON_PLIST}"]
+    now = plist_arguments()
+    ours = daemon_args(p.listen, p.chosen, p.udp)
+    if now is not None:
+        out.append(f"   now: {' '.join(now)}")
+    out.append(f"   after: the kit's own options, then {' '.join(['/port:' + str(p.listen.port), *ours])}")
+    out += ["", "3. Setting files beside the service", "   none", "", "4. Your saved choices",
+            *record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder)), "",
+            "5. Other changes (groups, camera, firewall)"]
+    if p.found:
+        out.append(f"   the kit's own install by hand is replaced: {', '.join(map(str, p.found))}")
+    if p.firewall and not (old and any(i["kind"] == "appfirewall" for i in old.items)) and not p.listen.local():
+        out.append(f"   the Application Firewall: allows {SERVER_BINARY}")
+    if out[-1].startswith("5."):
+        out.append("   none")
+    out += ["", "6. Connected clients and sessions"]
+    if old:
+        out.append(f"   restarts {DAEMON} and {AGENT}")
+        if p.clients:
+            out.append(f"   {p.clients} clients are connected now: they would be disconnected for a moment; "
+                       "their sessions stay.")
+        out += [f"   {UNTOUCHED}", f"   {DRY_NOW}"]
+    else:
+        out.append(f"   starts {DAEMON} and {AGENT}")
+    back = (NO_ROLLBACK.replace("<version>", old.tool_version) if old
+            else f"a first install: `{TOOL} uninstall` removes it again.")
+    out += ["", "7. The way back", f"   {back}", "", DRY_LAST]
+    return out
 
 
 def daemon_args(listen: lis.Listen, video: codecs.Video, udp: bool) -> list[str]:

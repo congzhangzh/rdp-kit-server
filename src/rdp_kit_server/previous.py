@@ -1,0 +1,319 @@
+"""The way back: every update keeps the version before it, and `rollback` swaps the two (both ways).
+
+The release manager and the product owner, 2026-12-02 (Boss Cong's worry: "I can't install the
+latest server, I worry you will break it"). One generation is kept:
+- the server's folder, renamed beside itself to <folder>.previous by the update (a rename, no copy;
+  Linux /opt/freerdp-host.previous or ~/.local/opt/freerdp-host.previous, Windows
+  %ProgramFiles%\\rdp-kit-server\\server.previous);
+- in the record's folder, previous/: the record as it was, byte for byte (install.json), the
+  service's own definition as it was (Linux: the unit file, byte for byte; Windows: the service's
+  command line), and kept.json: which version is kept, which one it was replaced by, since when.
+`rollback` puts the kept one back and keeps the newer one in its place, so `rollback` again goes
+forward again. Uninstall removes both. macOS: not yet (the kit's install-daemon.sh replaces the
+app itself; the A1 question about the Mac's permissions is still open).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from rdp_kit_server import TOOL, __version__
+from rdp_kit_server import record as rec
+from rdp_kit_server.bundle import manifest_version
+from rdp_kit_server.util import Stop, remove_tree
+
+# the first rdp-kit-server that keeps the previous version at an update (the product owner's
+# "from version <V> on"); set to that release's tag in its notes commit
+FIRST = "20261202.1"
+KEPT = "kept.json"
+RECORD = "install.json"
+SUFFIX = ".previous"
+SWAP = ".rdp-kit-server-swap"
+
+# the product owner's words (drafts/safe-update-words.v1)
+NOTHING = "Nothing was changed."
+SAID_NO = "Not going back."
+DRY_FIRST = "Dry run: nothing has been changed. This is what `install` would do:"
+DRY_LAST = "To do it, run the same command without --dry-run."
+DRY_NOW = "(Clients and idle servers are counted now; they may change before you run it.)"
+DRY_REFUSED = "This update would be refused: "
+UNTOUCHED = "Your desktop choice and your sessions are not touched."
+# A0 with rollback in place of install (asked of the product owner, 2026-12-02)
+BACK_FIRST = "Dry run: nothing has been changed. This is what `rollback` would do:"
+
+
+def folder_of(record_folder: Path) -> Path:
+    return record_folder / "previous"
+
+
+def server_of(server_folder: Path) -> Path:
+    return server_folder.with_name(server_folder.name + SUFFIX)
+
+
+def older_install(version: str | None) -> str:
+    return f"uvx rdp-kit-server=={version or '<version>'} install"
+
+
+@dataclass
+class Kept:
+    """What previous/ holds, read back: the kept record (and its bytes), the service definition
+    (bytes), and kept.json's facts."""
+    record: rec.Record
+    record_bytes: bytes
+    service: bytes
+    live_server: str
+    live_kit: str
+    since: str
+    folder: Path
+    server: Path
+
+
+def kept_record(data: bytes) -> rec.Record:
+    fields = json.loads(data.decode("utf-8"))
+    return rec.Record(**{k: fields[k] for k in rec.Record.__dataclass_fields__ if k in fields and k != "path"})
+
+
+def keep(record_folder: Path, server_folder: Path, old_bytes: bytes, service: bytes, service_name: str,
+         old: rec.Record, new_server: str, new_kit: str, owner_only: bool = False) -> bool:
+    """An update, before it changes anything: the old server folder renamed to <folder>.previous
+    (an older one there removed first), and previous/ written. False, and nothing kept, when the
+    old folder isn't install's own (no marker: then there is nothing whole to go back to)."""
+    if not (server_folder / rec.MARKER).exists():
+        return False
+    kept_server = server_of(server_folder)
+    if kept_server.exists() and not remove_tree(kept_server):
+        raise Stop(f"{kept_server} is there, and rdp-kit-server did not put it there: move it away, then "
+                   f"run {TOOL} install again")
+    folder = folder_of(record_folder)
+    fresh = folder.with_name(folder.name + ".new")
+    shutil.rmtree(fresh, ignore_errors=True)
+    fresh.mkdir(parents=True)
+    _write(fresh / RECORD, old_bytes)
+    _write(fresh / service_name, service)
+    facts = {"kept_server": old.server_version, "kept_kit": old.kit_release, "kept_tool": old.tool_version,
+             "live_server": new_server, "live_kit": new_kit, "since": time.strftime("%Y-%m-%d %H:%M:%S %z"),
+             "by": __version__, "service": service_name}
+    _write(fresh / KEPT, (json.dumps(facts, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    if folder.exists():
+        shutil.rmtree(folder)
+    os.replace(fresh, folder)
+    os.replace(server_folder, kept_server)
+    return True
+
+
+def _write(path: Path, data: bytes) -> None:
+    path.write_bytes(data)
+    if sys.platform != "win32":
+        os.chmod(path, 0o644)
+
+
+def load(record_folder: Path, server_folder: Path) -> tuple[Kept | None, str]:
+    """(what is kept, ""), or (None, why not): "none" when nothing is kept at all."""
+    folder = folder_of(record_folder)
+    try:
+        facts = json.loads((folder / KEPT).read_text(encoding="utf-8"))
+        record_bytes = (folder / RECORD).read_bytes()
+        service = (folder / facts["service"]).read_bytes()
+        record = kept_record(record_bytes)
+    except FileNotFoundError:
+        return None, "none"
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return None, f"its notes in {folder} can't be read: {e}"
+    return Kept(record, record_bytes, service, facts["live_server"], facts["live_kit"], facts.get("since", ""),
+                folder, server_of(server_folder)), ""
+
+
+def check(kept: Kept | None, why: str, live: rec.Record) -> Kept:
+    """The refusals of `rollback` (the product owner's words), each before anything changes."""
+    if kept is None and why == "none":
+        raise Stop(f"There's no previous version to go back to: rdp-kit-server keeps one at each update from "
+                   f"version {FIRST} on. To install an older version: {older_install(None)}\n{NOTHING}")
+    if kept is None:
+        raise Stop(f"The kept version is incomplete ({why}), so going back could break the server. To install "
+                   f"it fresh: {older_install(None)}\n{NOTHING}")
+    if (kept.live_server, kept.live_kit) != (live.server_version, live.kit_release) or kept.record.mode != live.mode:
+        raise Stop(f"The kept version no longer matches this server (it was installed again since). To install "
+                   f"an older version: {older_install(kept.record.tool_version)}\n{NOTHING}")
+    what = whole(kept)
+    if what:
+        raise Stop(f"The kept version is incomplete ({what}), so going back could break the server. To install "
+                   f"it fresh: {older_install(kept.record.tool_version)}\n{NOTHING}")
+    return kept
+
+
+def whole(kept: Kept) -> str:
+    """"" when the kept server folder is the one the kept record names; else what is wrong."""
+    if not kept.server.is_dir():
+        return f"{kept.server} is not there"
+    if not (kept.server / rec.MARKER).exists():
+        return f"{kept.server} has no {rec.MARKER}"
+    have = manifest_version(kept.server)
+    if have != kept.record.server_version:
+        return f"{kept.server}'s MANIFEST says {have or 'nothing'}, its record {kept.record.server_version}"
+    return ""
+
+
+def swap(live: Path, kept: Path) -> None:
+    """The live server folder and the kept one change places (renames only)."""
+    middle = live.with_name(live.name + SWAP)
+    if middle.exists():
+        remove_tree(middle)
+    if live.exists():
+        os.replace(live, middle)
+    os.replace(kept, live)
+    if middle.exists():
+        os.replace(middle, kept)
+
+
+def write_back(kept: Kept, live_bytes: bytes, live_service: bytes, live: rec.Record, record_path: Path) -> None:
+    """After the swap: previous/ holds the newer version (so `rollback` again goes forward), and the
+    kept record comes back byte for byte."""
+    facts = json.loads((kept.folder / KEPT).read_text(encoding="utf-8"))
+    name = facts["service"]
+    facts.update({"kept_server": live.server_version, "kept_kit": live.kit_release, "kept_tool": live.tool_version,
+                  "live_server": kept.record.server_version, "live_kit": kept.record.kit_release,
+                  "since": time.strftime("%Y-%m-%d %H:%M:%S %z"), "by": __version__})
+    fresh = kept.folder.with_name(kept.folder.name + ".new")
+    shutil.rmtree(fresh, ignore_errors=True)
+    fresh.mkdir(parents=True)
+    _write(fresh / RECORD, live_bytes)
+    _write(fresh / name, live_service)
+    _write(fresh / KEPT, (json.dumps(facts, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    shutil.rmtree(kept.folder)
+    os.replace(fresh, kept.folder)
+    _write(record_path, kept.record_bytes)
+
+
+def remove(record_folder: Path, server_folder: Path) -> list[str]:
+    """Uninstall: the kept server folder (only with install's marker) and previous/. The lines to say."""
+    said = []
+    kept_server = server_of(server_folder)
+    if remove_tree(kept_server):
+        said.append(f"== removed {kept_server} (the kept previous version)")
+    folder = folder_of(record_folder)
+    if folder.exists():
+        shutil.rmtree(folder)
+    return said
+
+
+def doctor_text(kept: Kept) -> str:
+    """The product owner's doctor line."""
+    since = kept.since.split(" ")[0] if kept.since else "?"
+    return (f"The way back: FreeRDP {kept.record.server_version} (kit {kept.record.kit_release}), kept since "
+            f"{since} ({TOOL} rollback).")
+
+
+# --- what changes between two server folders (the dry run) ----------------------------------
+
+
+def _digests(folder: Path) -> dict[str, str] | None:
+    if not folder.is_dir():
+        return None
+    out = {}
+    for root, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        for name in files:
+            path = Path(root) / name
+            rel = path.relative_to(folder).as_posix()
+            if rel == rec.MARKER:
+                continue
+            try:
+                out[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+            except OSError:
+                out[rel] = "?"
+    return out
+
+
+def tree_changes(now: Path, new: Path) -> tuple[list[str], list[str], list[str]] | None:
+    """(changed, new, gone) file names between the installed folder and the bundled one; None when
+    nothing is installed there."""
+    have, will = _digests(now), _digests(new) or {}
+    if have is None:
+        return None
+    changed = sorted(k for k in have.keys() & will.keys() if have[k] != will[k])
+    return changed, sorted(will.keys() - have.keys()), sorted(have.keys() - will.keys())
+
+
+def tree_lines(now: Path, new: Path, shown: int = 8) -> list[str]:
+    found = tree_changes(now, new)
+    if found is None:
+        return [f"   {now}: nothing there now; the whole server is copied there"]
+    changed, added, gone = found
+    lines = [f"   {now}: {len(changed)} files change, {len(added)} new, {len(gone)} gone"]
+    if "?" in (_digests(now) or {}).values():  # a file this user can't read: counted as changed
+        lines.append(f"   Can't read {now} without administrator rights: run `sudo {TOOL} install --dry-run` to "
+                     "see this part too.")
+    for word, names in (("changes", changed), ("new", added), ("gone", gone)):
+        main = [n for n in names if n.startswith(("bin/", "lib/")) or "/" not in n]
+        for name in main[:shown]:
+            lines.append(f"     {word}: {name}")
+        if len(main) > shown:
+            lines.append(f"     … and {len(main) - shown} more")
+    return lines
+
+
+def item_key(item: dict) -> str:
+    return json.dumps(item, sort_keys=True, ensure_ascii=False)
+
+
+def item_diff(live: list[dict], kept: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(what the live record has and the kept one doesn't: the update added it; what the kept record
+    has and the live one doesn't: the update took it away)."""
+    live_keys = {item_key(i) for i in live}
+    kept_keys = {item_key(i) for i in kept}
+    return ([i for i in live if item_key(i) not in kept_keys], [i for i in kept if item_key(i) not in live_keys])
+
+
+def record_lines(old: rec.Record | None, server, listen, udp: bool, chosen, record_path: Path,
+                 bbr: bool | None = None, camera: bool | None = None, h264: bool = True) -> list[str]:
+    """The dry run's "Your saved choices": each that changes, old -> new (bbr, camera: Linux's
+    session manager only, None elsewhere; h264=False: Linux has no H.264 encoder)."""
+    from rdp_kit_server import codecs
+    from rdp_kit_server import listen as lis
+
+    if not old:
+        return [f"   a new record: {record_path}"]
+    on = {True: "on", False: "off"}
+    pairs = [("server", f"{old.server_version} (kit {old.kit_release})",
+              f"{server.version} (kit {server.kit_release})"),
+             ("rdp-kit-server", old.tool_version, __version__),
+             ("listening on", lis.of(old).text(), listen.text()),
+             ("UDP", on[old.udp], on[udp]),
+             ("video", codecs.summary(codecs.of(old), h264=h264).removeprefix("Video: "),
+              codecs.summary(chosen, h264=h264).removeprefix("Video: "))]
+    if bbr is not None:
+        pairs.append(("BBR", on[old.bbr], on[bbr]))
+    if camera is not None:
+        pairs.append(("camera", on[old.camera], on[camera]))
+    lines = [f"   {name}: {a} -> {b}" for name, a, b in pairs if a != b]
+    return lines or ["   no change"]
+
+
+def going_back_ok(count: int) -> None:
+    """rollback with clients connected: asked in a terminal (no: nothing changes), said once
+    without one (the product owner's words, B1)."""
+    from rdp_kit_server.util import say
+
+    if not count:
+        return
+    try:
+        terminal = sys.stdin.isatty()
+    except (AttributeError, ValueError):
+        terminal = False
+    if terminal:
+        try:
+            answer = input(f"{count} clients are connected: going back disconnects them for a moment; their "
+                           "sessions stay. Go back? [Y/n] ").strip().lower()
+        except EOFError:
+            answer = "n"
+        if answer not in ("", "y", "yes"):
+            raise Stop(f"{SAID_NO}\n{NOTHING}")
+        return
+    say(f"== {count} clients are connected: they will be disconnected for a moment; their sessions stay.")

@@ -117,6 +117,8 @@ def cmd_install(args) -> int:
         say(codecs.H264_NONE_HERE)
     elif args.h264 is False:
         say(f"--disable-h264: {codecs.H264_OFF}")
+    if args.dry_run:
+        return dry_run(p, args, mode, server, asked, who, headless_user)
     if mode == "user-unit" and args.camera is not None:
         # the user unit runs without root; the camera's system part takes one sudo of its own, first,
         # so a refusal there changes nothing else
@@ -157,11 +159,50 @@ def cmd_install(args) -> int:
             say(f"Note: {hint.text}")
             say(f"   -> {hint.fix}")
         getattr(p, "after_install", lambda r: None)(record)  # macOS: the permissions (C11)
+    if before and record and getattr(p, "kept_check", lambda r: None)(record):
+        # the product owner's end-of-update line (safe-update words)
+        say(f"The previous version (FreeRDP {before.server_version}) is kept: `{TOOL} rollback` brings it back.")
     if before:
         from rdp_kit_server import notes
 
         notes.say_update(before.tool_version, __version__, system_name(), say)
     say(f"Check it any time: {TOOL} doctor")
+    return 0
+
+
+def dry_run(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None, who: str,
+            headless_user: str | None) -> int:
+    """install --dry-run: the platform's plan, printed; nothing changes, no administrator rights
+    (the release manager's design, 2026-12-02: the same checks as install, then print)."""
+    from rdp_kit_server import previous
+
+    video = video_asked(args)
+    try:
+        if sys.platform.startswith("linux"):
+            plan = p.plan(mode, asked.port if asked else None, server, headless_user, who, listen=asked,
+                          udp=args.udp, video=video, camera=args.camera, firewall=args.open_firewall, bbr=args.bbr)
+        else:
+            had = rec.load(p.record_dir(mode))
+            port = asked.port if asked else (had.port if had else DEFAULT_PORT)
+            plan = p.plan(mode, port, server, headless_user, who, video=video, listen=asked, udp=args.udp,
+                          firewall=args.open_firewall)
+    except (Stop, lis.ListenError) as e:
+        say(f"{previous.DRY_REFUSED}{e}")
+        return 2
+    lines = p.describe(plan)
+    extra = []
+    if mode == "user-unit" and args.camera is not None:
+        extra.append("   the camera, with one sudo of its own: " + "; ".join(camera_why(args.camera, who)))
+    if mode == "user-unit" and args.open_firewall:
+        extra.append("   the firewall, with one sudo of its own: let the port in (firewalld or ufw)")
+    if extra:
+        at = lines.index("6. Connected clients and sessions") - 1
+        if lines[at - 1] == "   none":
+            at -= 1
+            lines.pop(at)
+        lines[at:at] = extra
+    for line in lines:
+        say(line)
     return 0
 
 
@@ -270,6 +311,34 @@ def installing_user() -> str:
 
 def _desktop() -> str:
     return os.environ.get("XDG_CURRENT_DESKTOP", "")
+
+
+# --- rollback ----------------------------------------------------------------------------
+
+
+def cmd_rollback(args) -> int:
+    """The version the last update replaced, back (and the newer one kept, so rollback again goes
+    forward): Linux and Windows; macOS later (the release manager, 2026-12-02)."""
+    p = plat()
+    if sys.platform == "darwin":
+        say(f"{p.NO_ROLLBACK}\nNothing was changed.")
+        return 2
+    record = next((r for r in rec.find() if r.mode in ("sesman", "user-unit", "service")), None)
+    if not record:
+        say("rdp-kit-server installed nothing here: there's nothing to go back from.\nNothing was changed.")
+        return 2
+    back = p.back_plan(record.mode)  # every refusal, before any password is asked
+    if args.dry_run:
+        for line in p.describe_back(back):
+            say(line)
+        return 0
+    inner = ["_do", "rollback", "--mode", record.mode]
+    system = bool(record.path) and rec.system_dir() in (record.path.parent, *record.path.parent.parents)
+    if p.needs_admin(record.mode) and system and not is_admin():
+        kept = back.kept.record
+        return run_as_admin(inner, [f"bring back FreeRDP {kept.server_version} (kit {kept.kit_release}) and keep "
+                                    f"{record.server_version} beside it"])
+    return _do(_inner_parser().parse_args(inner[1:]))
 
 
 # --- allow / deny ------------------------------------------------------------------------
@@ -388,6 +457,9 @@ def _do(args) -> int:
         if args.action == "camera":  # Linux, a user-unit install's --enable-/--disable-camera
             p.camera_step(bool(args.camera), args.for_user)
             return 0
+        if args.action == "rollback":  # Linux and Windows
+            p.rollback(p.back_plan(args.mode))
+            return 0
         if args.action in ("allow", "deny"):  # Linux, the session manager's socket
             record = rec.load(p.record_dir(args.mode))
             (p.allow if args.action == "allow" else p.deny)(record, args.who)
@@ -426,6 +498,8 @@ def _do(args) -> int:
             say(f"rdp-kit-server: {len(failed)} of its items are still here; its record "
                 f"{record.path} keeps them: run {TOOL} uninstall again")
             return 1
+        for line in getattr(p, "remove_previous", lambda mode: [])(args.mode):
+            say(line)
         rec.remove(record)
         say(f"Removed: everything rdp-kit-server installed ({record.mode}).")
         return 0
@@ -445,7 +519,8 @@ def _do(args) -> int:
 
 def _inner_parser() -> argparse.ArgumentParser:
     inner = argparse.ArgumentParser(prog="rdp-kit-server _do", allow_abbrev=False)
-    inner.add_argument("action", choices=["install", "uninstall", "camera", "firewall", "allow", "deny"])
+    inner.add_argument("action", choices=["install", "uninstall", "camera", "firewall", "allow", "deny",
+                                          "rollback"])
     inner.add_argument("--who")  # allow / deny
     inner.add_argument("--mode", required=True)
     inner.add_argument("--port", type=int)  # these three only when install was given them
@@ -584,8 +659,14 @@ def parser() -> argparse.ArgumentParser:
                         "every user), user-unit (your own desktop session, no root: any X11 desktop or "
                         "GNOME), headless (the session manager, and you get a headless GNOME)")
     add_switches(i, with_help=True)
+    i.add_argument("--dry-run", action="store_true",
+                   help="show what install would change here, and change nothing (no administrator rights)")
     i.epilog = "--socket and --bind/--port can't be used together."
     i.set_defaults(run=cmd_install)
+    r = sub.add_parser("rollback", help="go back to the version the last update replaced (Linux, Windows); "
+                       "rollback again goes forward", allow_abbrev=False)
+    r.add_argument("--dry-run", action="store_true", help="show what rollback would do, and change nothing")
+    r.set_defaults(run=cmd_rollback)
     u = sub.add_parser("uninstall", help="remove exactly what install put here")
     u.add_argument("--end-sessions", action="store_true",
                    help="Linux session manager: also end the headless GNOME sessions it started")

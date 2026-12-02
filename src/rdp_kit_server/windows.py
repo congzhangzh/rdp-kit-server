@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
-from rdp_kit_server import TOOL, codecs
+from rdp_kit_server import TOOL, codecs, previous
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server, manifest_version
@@ -175,28 +176,102 @@ def system_roaming() -> Path:
     return Path(windir) / "System32" / "config" / "systemprofile" / "AppData" / "Roaming"
 
 
-def install(mode: str, port: int, server: Server, headless_user: str | None = None,
-            for_user: str | None = None, video: dict | None = None, listen: lis.Listen | None = None,
-            udp: bool | None = None, firewall: bool | None = None) -> rec.Record:
+SERVICE_FILE = "service.txt"  # previous/: the service's command line as it was
+
+
+def options_of(command: str) -> list[str] | None:
+    """The shadow server's options in the service's command line (freerdp-shadow-service's
+    `"<exe>" run [--log <dir>] -- <options>`, each part quoted only when it has a space: its
+    append_quoted); None when the line isn't that."""
+    words = _split(command)
+    if "--" not in words or len(words) < 3 or words[1] != "run":
+        return None
+    return words[words.index("--") + 1:]
+
+
+def _split(command: str) -> list[str]:
+    """Windows' command-line words as the service wrote them: a part with a space is in double quotes."""
+    return [m[1] if m[1] is not None else m[2] for m in re.finditer(r'"([^"]*)"|(\S+)', command)]
+
+
+def connected_count(port: int, netstat: str | None = None) -> int:
+    if netstat is None:
+        netstat = run(["netstat", "-an", "-p", "TCP"], check=False, quiet=True).stdout
+    return sum(1 for line in netstat.splitlines()
+               if (f := line.split()) and len(f) >= 4 and f[0] == "TCP" and f[-1] == "ESTABLISHED"
+               and f[1].rsplit(":", 1)[-1] == str(port))
+
+
+@dataclass
+class Plan:
+    """What install would do here, decided before anything changes (see linux.Plan)."""
+    mode: str
+    folder: Path
+    server: Server
+    old: rec.Record | None
+    old_bytes: bytes
+    hand: bool
+    listen: lis.Listen
+    udp: bool
+    chosen: codecs.Video
+    firewall: bool | None
+    had_rule: bool
+    command_now: str
+    options: list[str]
+    clients: int
+    keeps_previous: bool
+
+
+def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
+         for_user: str | None = None, video: dict | None = None, listen: lis.Listen | None = None,
+         udp: bool | None = None, firewall: bool | None = None) -> Plan:
     """listen: --bind/--port (None: an update keeps its own; port is the old signature's);
-    udp: --enable-udp/--disable-udp, None keeps; firewall: --open-firewall (True) adds the rule."""
+    udp: --enable-udp/--disable-udp, None keeps; firewall: --open-firewall (True) adds the rule.
+    Read-only: every refusal comes from here."""
     folder = record_dir(mode)
     old = rec.load(folder)
     chosen = codecs.merged(codecs.of(old) if old else None, video or {})
     listen = listen or (lis.of(old) if old else lis.Listen(port=port))
-    port = listen.port
     udp = (old.udp if old else False) if udp is None else udp
     had_rule = bool(old) and any(i["kind"] == "firewall" for i in old.items)
     target = server_dir()
+    hand = False
+    command = service_command() if service_exists() else ""
     if not old:
-        if service_exists():
-            take_over_service()
+        if command:
+            exe = service_binary()
+            if not exe or re.split(r"[\\/]", exe)[-1].lower() != KIT_SERVICE_EXE:
+                raise Stop(foreign_service(exe))
+            hand = True
         if target.exists():
             raise Stop(f"{target} is there, but rdp-kit-server did not put it there: remove it first")
-        if listens(port, host=listen.probe_host()):
+        if not hand and listens(listen.port, host=listen.probe_host()):
             raise Stop(f"something already listens on {listen.text()}. Stop it, or choose another "
                        f"port: {TOOL} install --port <port> (never 3389)")
-        record = rec.new(folder, mode=mode, port=port, server_version=server.version,
+    kept = previous.server_of(target)
+    if old and kept.exists() and not (kept / rec.MARKER).exists():
+        raise Stop(f"{kept} is there, and rdp-kit-server did not put it there: move it away, then "
+                   f"run {TOOL} install again")
+    return Plan(mode, folder, server, old, old.path.read_bytes() if old and old.path else b"", hand, listen, udp,
+                chosen, firewall, had_rule, command, server_args(listen.port, chosen, listen, udp),
+                connected_count(lis.of(old).port) if old else 0,
+                bool(old) and (target / rec.MARKER).exists())
+
+
+def install(mode: str, port: int, server: Server, headless_user: str | None = None,
+            for_user: str | None = None, video: dict | None = None, listen: lis.Listen | None = None,
+            udp: bool | None = None, firewall: bool | None = None) -> rec.Record:
+    return apply(plan(mode, port, server, headless_user, for_user, video, listen, udp, firewall))
+
+
+def apply(p: Plan) -> rec.Record:
+    old, server, listen, udp, chosen = p.old, p.server, p.listen, p.udp, p.chosen
+    port = listen.port
+    target = server_dir()
+    if not old:
+        if p.hand:
+            take_over_service()
+        record = rec.new(p.folder, mode=p.mode, port=port, server_version=server.version,
                          kit_release=server.kit_release, udp=udp)
         lis.store(record, listen)
         codecs.store(record, chosen)
@@ -214,6 +289,9 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
             say(f"== it listened on {lis.of(old).text()}, now on {listen.text()}")
         if old.udp != udp:
             say("== UDP: offered now" if udp else "== UDP: off now")
+        # the way back: the server as it is, the service's command line and the record, kept first
+        previous.keep(p.folder, target, p.old_bytes, p.command_now.encode("utf-8"), SERVICE_FILE, old,
+                      server.version, server.kit_release)
         record.updating_to(server.version, server.kit_release)
         lis.store(record, listen)
         record.udp = udp
@@ -241,13 +319,182 @@ def install(mode: str, port: int, server: Server, headless_user: str | None = No
     say(f"== the service {SERVICE}")
     record.add("service", name=SERVICE, exe=str(target / "freerdp-shadow-service.exe"))
     run([str(target / "freerdp-shadow-service.exe"), "install", "--log", str(logs_dir()),
-         "--allow-sas", "--", *server_args(port, chosen, listen, udp)])
-    if firewall or had_rule:  # an update keeps a rule it made, for the listener it has now
+         "--allow-sas", "--", *p.options])
+    if p.firewall or p.had_rule:  # an update keeps a rule it made, for the listener it has now
         _open_firewall(record, listen, udp)
     if not wait_listens(port, 20, host=listen.probe_host()):
         raise Stop(f"the service {SERVICE} started but does not listen on {listen.text()}: "
                    f"see {logs_dir()}")
     return record
+
+
+def describe(p: Plan) -> list[str]:
+    """install --dry-run on Windows (the product owner's headings, A1-A7)."""
+    from rdp_kit_server.previous import DRY_FIRST, DRY_LAST, DRY_NOW, UNTOUCHED
+
+    old, target = p.old, server_dir()
+    out = [DRY_FIRST, ""]
+    if old:
+        out.append(f"1. Server: FreeRDP {old.server_version} (kit {old.kit_release}) → {p.server.version} "
+                   f"(kit {p.server.kit_release})")
+    else:
+        out.append(f"1. Server: FreeRDP {p.server.version} (kit {p.server.kit_release}), new here")
+    out += previous.tree_lines(target, p.server.path)
+    if p.keeps_previous:
+        out.append(f"   The version you have now is kept: `{TOOL} rollback` brings it back.")
+    out += ["", "2. The service's settings (its command line)", f"   the service {SERVICE}"]
+    now = options_of(p.command_now) if p.command_now else None
+    if now == p.options:
+        out.append("   no change")
+    else:
+        if now is not None:
+            out.append(f"   - {' '.join(now)}")
+        out.append(f"   + {' '.join(p.options)}")
+    out += ["", "3. Setting files beside the service", "   none", "",
+            "4. Your saved choices",
+            *previous.record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder)),
+            "", "5. Other changes (groups, camera, firewall)"]
+    if p.hand:
+        out.append(f"   the kit's own {SERVICE}, installed by hand, is removed with its own uninstall")
+    if p.firewall or p.had_rule:
+        if p.listen.local():
+            out.append("   firewall: nothing to open (the server listens on this computer only)")
+        elif not p.had_rule or (old and (lis.of(old) != p.listen or old.udp != p.udp)):
+            out.append(f"   firewall: {FIREWALL_RULE}, port {p.listen.port} let in "
+                       f"({'TCP and UDP' if p.udp else 'TCP'}), Private and Domain networks only")
+    if out[-1].startswith("5."):
+        out.append("   none")
+    out += ["", "6. Connected clients and sessions"]
+    if old:
+        out.append(f"   restarts the service {SERVICE}")
+        if p.clients:
+            out.append(f"   {p.clients} clients are connected now: they would be disconnected for a moment; "
+                       "their sessions stay.")
+        out += [f"   {UNTOUCHED}", f"   {DRY_NOW}"]
+    else:
+        out.append(f"   starts the service {SERVICE}")
+    out += ["", "7. The way back"]
+    if p.keeps_previous and old:
+        out.append(f"   `{TOOL} rollback` would bring back FreeRDP {old.server_version} (kit {old.kit_release}), "
+                   "as it is now.")
+    elif old:
+        out.append(f"   {target} has no {rec.MARKER}: nothing whole to keep, so no way back after this update.")
+    else:
+        out.append(f"   a first install: `{TOOL} uninstall` removes it again.")
+    return [*out, "", DRY_LAST]
+
+
+# --- rollback ------------------------------------------------------------------------------
+
+
+@dataclass
+class Back:
+    mode: str
+    live: rec.Record
+    live_bytes: bytes
+    live_command: str
+    kept: previous.Kept
+    kept_options: list[str]
+    rule_moves: bool  # the firewall rule: closed, or opened again for the kept listener
+    clients: int
+
+
+def back_plan(mode: str) -> Back:
+    folder = record_dir(mode)
+    live = rec.load(folder)
+    if not live or not live.path:
+        raise Stop(f"rdp-kit-server installed nothing here: there's nothing to go back from.\n{previous.NOTHING}")
+    kept, why = previous.load(folder, server_dir())
+    kept = previous.check(kept, why, live)
+    options = options_of(kept.service.decode("utf-8", "replace"))
+    if options is None:
+        raise Stop(f"The kept version is incomplete (its service's command line can't be read), so going back "
+                   f"could break the server. To install it fresh: {previous.older_install(kept.record.tool_version)}"
+                   f"\n{previous.NOTHING}")
+    live_rule = any(i["kind"] == "firewall" for i in live.items)
+    kept_rule = any(i["kind"] == "firewall" for i in kept.record.items)
+    moves = live_rule != kept_rule or (kept_rule and (lis.of(live) != lis.of(kept.record)
+                                                       or live.udp != kept.record.udp))
+    return Back(mode, live, live.path.read_bytes(), service_command(), kept, options, moves,
+                connected_count(lis.of(live).port))
+
+
+def rollback(b: Back) -> rec.Record:
+    """As an administrator: the kept version back, the newer one kept in its place."""
+    kept = b.kept.record
+    target = server_dir()
+    if b.clients:
+        previous.going_back_ok(b.clients)
+    say(f"== Stopping the server and bringing back FreeRDP {kept.server_version} (kit {kept.kit_release})…")
+    if service_exists():
+        run([str(target / "freerdp-shadow-service.exe"), "uninstall"], check=False)
+    if b.rule_moves and any(i["kind"] == "firewall" for i in b.live.items):
+        say(f"== Undoing what the update added: the firewall rule {FIREWALL_RULE}")
+        run(firewall_delete(), check=False)
+    previous.swap(target, b.kept.server)
+    run([str(target / "freerdp-shadow-service.exe"), "install", "--log", str(logs_dir()), "--allow-sas", "--",
+         *b.kept_options])
+    if b.rule_moves and any(i["kind"] == "firewall" for i in kept.items):
+        say(f"== Putting back what the update had turned off: the firewall rule {FIREWALL_RULE}")
+        scratch = previous.kept_record(b.kept.record_bytes)
+        scratch.path = b.kept.folder / "reapply.json"
+        _open_firewall(scratch, lis.of(kept), kept.udp)
+        scratch.path.unlink(missing_ok=True)
+    since = b.kept.since.split(" ")[0] or "?"
+    previous.write_back(b.kept, b.live_bytes, b.live_command.encode("utf-8"), b.live, b.live.path)
+    say(f"== Your saved choices from {since} are back. FreeRDP {b.live.server_version} is kept: `{TOOL} rollback` "
+        "again brings it back.")
+    where = lis.of(kept)
+    if not wait_listens(where.port, 20, host=where.probe_host()):
+        raise Stop(f"the service {SERVICE} started but does not listen on {where.text()}: see {logs_dir()}")
+    say(f"== The server is running, listening on {where.text()}.")
+    restored = rec.load(record_dir(b.mode))
+    assert restored
+    return restored
+
+
+def describe_back(b: Back) -> list[str]:
+    from rdp_kit_server.previous import BACK_FIRST, DRY_LAST, DRY_NOW, UNTOUCHED
+
+    kept = b.kept.record
+    now = options_of(b.live_command)
+    since = b.kept.since.split(" ")[0] or "?"
+    out = [BACK_FIRST, "",
+           f"1. Server: FreeRDP {b.live.server_version} (kit {b.live.kit_release}) → {kept.server_version} "
+           f"(kit {kept.kit_release})", *previous.tree_lines(server_dir(), b.kept.server),
+           "", "2. The service's settings (its command line)", f"   the service {SERVICE}"]
+    if now == b.kept_options:
+        out.append("   no change")
+    else:
+        out += ([f"   - {' '.join(now)}"] if now is not None else []) + [f"   + {' '.join(b.kept_options)}"]
+    out += ["", "3. Setting files beside the service", "   none", "",
+            "4. Your saved choices", f"   the ones saved on {since} come back", "",
+            "5. Other changes (groups, camera, firewall)"]
+    if b.rule_moves and any(i["kind"] == "firewall" for i in b.live.items):
+        out.append(f"   Undoing what the update added: the firewall rule {FIREWALL_RULE}")
+    if b.rule_moves and any(i["kind"] == "firewall" for i in kept.items):
+        out.append(f"   Putting back what the update had turned off: the firewall rule {FIREWALL_RULE}")
+    if out[-1].startswith("5."):
+        out.append("   none")
+    out += ["", "6. Connected clients and sessions", f"   restarts the service {SERVICE}"]
+    if b.clients:
+        out.append(f"   {b.clients} clients are connected now: they would be disconnected for a moment; their "
+                   "sessions stay.")
+    out += [f"   {UNTOUCHED}", f"   {DRY_NOW}", "", "7. The way back",
+            f"   FreeRDP {b.live.server_version} is kept: `{TOOL} rollback` again brings it back.", "", DRY_LAST]
+    return out
+
+
+def remove_previous(mode: str) -> list[str]:
+    return previous.remove(record_dir(mode), server_dir())
+
+
+def kept_check(record: rec.Record) -> Check | None:
+    kept, _ = previous.load(record_dir(record.mode), server_dir())
+    if not kept or (kept.live_server, kept.live_kit) != (record.server_version, record.kit_release) \
+            or previous.whole(kept):
+        return None
+    return Check("previous", INFO, previous.doctor_text(kept))
 
 
 def _open_firewall(record: rec.Record, listen: lis.Listen, udp: bool) -> None:
@@ -311,6 +558,8 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
                      f"{TOOL} install (it updates in place)"))
     else:
         checks.append(Check("version", OK, f"the server is {have} (kit {record.kit_release})"))
+    if kept := kept_check(record):
+        checks.append(kept)
     checks.append(_camera())
     checks.append(_encoder())
     checks.append(_ssh())

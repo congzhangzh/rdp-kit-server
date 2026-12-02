@@ -19,9 +19,10 @@ import re
 import shutil
 import stat
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
-from rdp_kit_server import TOOL, codecs, drive
+from rdp_kit_server import TOOL, codecs, drive, previous
 from rdp_kit_server import camera as cam
 from rdp_kit_server import congestion as cc
 from rdp_kit_server import firewall as fw
@@ -29,6 +30,7 @@ from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server, manifest_version
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, WARN, Check
+from rdp_kit_server.previous import BACK_FIRST, DRY_FIRST, DRY_LAST, DRY_NOW, UNTOUCHED
 from rdp_kit_server.util import Stop, copy_server, listens, remove_tree, run, say, wait_listens
 
 SESMAN = "freerdp-shadow-sesman.service"
@@ -413,11 +415,41 @@ def _has_systemd() -> bool:
 # --- install -----------------------------------------------------------------------------
 
 
-def install(mode: str, port: int | None, server: Server, headless_user: str | None = None,
-            for_user: str | None = None, listen: lis.Listen | None = None,
-            udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
-            firewall: bool | None = None, bbr: bool | None = None) -> rec.Record:
-    """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user).
+@dataclass
+class Plan:
+    """What install would do here, decided before anything changes (plan): every check and refusal
+    has run, and every result is computed. apply carries it out; install --dry-run prints it."""
+    mode: str
+    scope: str
+    folder: Path
+    opt: Path
+    units: Path
+    unit: str
+    server: Server
+    old: rec.Record | None
+    old_bytes: bytes
+    hand: list[Path] | None
+    listen: lis.Listen
+    udp: bool
+    chosen: codecs.Video
+    camera_on: bool
+    bbr_on: bool
+    bbr_asked: bool | None
+    firewall: bool | None
+    headless_user: str | None
+    for_user: str | None
+    unit_now: bytes | None
+    unit_text: str
+    dropins: list[Path]
+    clients: int
+    keeps_previous: bool
+
+
+def plan(mode: str, port: int | None, server: Server, headless_user: str | None = None,
+         for_user: str | None = None, listen: lis.Listen | None = None,
+         udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
+         firewall: bool | None = None, bbr: bool | None = None) -> Plan:
+    """Every check install makes before it changes anything, and what it would write. Read-only.
     listen: what install was asked for; None keeps an update's listener (a first install:
     127.0.0.1:3388); port is the platforms' shared signature, listen says it here.
     udp: --enable-udp (True) or --disable-udp (False); None keeps what an update has (a first
@@ -448,25 +480,66 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
     camera_on = (old.camera if old else False) if camera is None else camera
     bbr_on = (old.bbr if old else False) if bbr is None else bbr
     if bbr_on and mode == "sesman" and not sesman_has_tcp_congestion(server.path):
-        raise Stop(cc.MISSING)  # asked before anything is stopped or changed
-    if camera_on and mode == "sesman":  # asked before anything is stopped or changed
+        raise Stop(cc.MISSING)
+    if camera_on and mode == "sesman":
         cam.precheck(old.items if old else [], drive.distro())
     if udp and listen.socket:
         raise Stop(UDP_SOCKET)
-    # asked before anything is stopped or changed; the session manager starts each user's
-    # shadow server with /multitransport, so that one must know it too
+    # the session manager starts each user's shadow server with /multitransport, so that one must
+    # know it too
     if udp and mode == "sesman" and not sesman_has_udp(server.path):
         raise Stop(UDP_MISSING_SESMAN)
     if udp and not shadow_has_udp(server.path):
         raise Stop(UDP_MISSING)
-    if hand:  # the kit's own install by hand: replaced now, after every other check
-        take_over(hand, unit, scope)
-    if not old:
+    if not old and not hand:
         why = busy(listen)
         if why:
             raise Stop(f"{why}. Stop it, or choose another: {TOOL} install --port <port> "
                        "(never 3389)" + (" or --socket <path>" if mode == "sesman" else ""))
-        record = rec.new(folder, mode=mode, port=listen.port, server_version=server.version,
+    kept = previous.server_of(opt)
+    if old and kept.exists() and not (kept / rec.MARKER).exists():
+        raise Stop(f"{kept} is there, and rdp-kit-server did not put it there: move it away, then "
+                   f"run {TOOL} install again")
+    text = with_video(with_udp(with_listen((server.path / unit).read_text(encoding="utf-8"), listen), udp),
+                      chosen)
+    if mode == "sesman":
+        text = cc.with_bbr(text, bbr_on)
+    try:
+        unit_now = (units / unit).read_bytes()
+    except OSError:
+        unit_now = None
+    old_bytes = old.path.read_bytes() if old and old.path else b""
+    # the user unit's server is the one the clients talk to: an update always drops them; the
+    # session manager's relays survive only with KillMode=process in its unit
+    drops = bool(old) and (mode != "sesman" or not keeps_clients((unit_now or b"").decode("utf-8", "replace")))
+    return Plan(mode, scope, folder, opt, units, unit, server, old, old_bytes, hand, listen, udp, chosen,
+                camera_on, bbr_on, bbr, firewall, headless_user, for_user, unit_now, text,
+                pinning_dropins(units, unit), connected_count(lis.of(old)) if drops else 0,
+                bool(old) and (opt / rec.MARKER).exists())
+
+
+def install(mode: str, port: int | None, server: Server, headless_user: str | None = None,
+            for_user: str | None = None, listen: lis.Listen | None = None,
+            udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
+            firewall: bool | None = None, bbr: bool | None = None) -> rec.Record:
+    """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user)."""
+    return apply(plan(mode, port, server, headless_user, for_user, listen, udp, video, camera, firewall, bbr))
+
+
+def apply(p: Plan) -> rec.Record:
+    """Carry out what plan decided."""
+    mode, scope, opt, units, unit, server, old = p.mode, p.scope, p.opt, p.units, p.unit, p.server, p.old
+    listen, udp, chosen = p.listen, p.udp, p.chosen
+    if p.hand:  # the kit's own install by hand: replaced now, after every other check
+        hand_install(opt, units / unit, mode)  # no client since the plan
+        take_over(p.hand, unit, scope)
+    if not old:
+        if p.hand:
+            why = busy(listen)
+            if why:
+                raise Stop(f"{why}. Stop it, or choose another: {TOOL} install --port <port> "
+                           "(never 3389)" + (" or --socket <path>" if mode == "sesman" else ""))
+        record = rec.new(p.folder, mode=mode, port=listen.port, server_version=server.version,
                          kit_release=server.kit_release, udp=udp)
         lis.store(record, listen)
         codecs.store(record, chosen)
@@ -475,13 +548,7 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
         record = old
         say(f"== updating {old.server_version} (kit {old.kit_release}) to {server.version} "
             f"(kit {server.kit_release})")
-        try:
-            installed = (units / unit).read_text(encoding="utf-8")
-        except OSError:
-            installed = ""
-        # the user unit's server is the one the clients talk to: an update always drops them;
-        # the session manager's relays survive only with KillMode=process in its unit
-        if mode != "sesman" or not keeps_clients(installed):
+        if mode != "sesman" or not keeps_clients((p.unit_now or b"").decode("utf-8", "replace")):
             disconnect_ok(lis.of(old))
         run([*_systemd(scope), "stop", unit], check=False)
         was = lis.of(old)
@@ -496,6 +563,8 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
             say("== UDP: offered now" if udp else "== UDP: off now")
         if codecs.of(old) != chosen:
             say(f"== {codecs.summary(chosen)} now")
+        # the way back: the server as it is, its unit and its record, kept before they change
+        previous.keep(p.folder, opt, p.old_bytes, p.unit_now or b"", unit, old, server.version, server.kit_release)
         record.updating_to(server.version, server.kit_release)
         lis.store(record, listen)
         record.udp = udp
@@ -511,13 +580,13 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
     # session manager's runs as each user who connects: only the one who installs is known).
     # Recorded first, so uninstall removes it last, once the server is stopped; with the
     # folders above it that were not there either (~/.config/freerdp), when they are empty.
-    home = Path.home() if mode == "user-unit" else _home(for_user)
+    home = Path.home() if mode == "user-unit" else _home(p.for_user)
     if home:
         for kind, path in rec.state_items(home, home / ".config" / "freerdp" / "shadow"):
             done(kind, path=path)
 
     say(f"== {opt}")
-    created_parents = [p for p in reversed(opt.parents) if not p.exists()]
+    created_parents = [x for x in reversed(opt.parents) if not x.exists()]
     opt.parent.mkdir(parents=True, exist_ok=True)
     for parent in created_parents:  # ~/.local/opt when it was not there
         done("emptydir", path=str(parent))
@@ -532,47 +601,51 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
 
     say(f"== {units / unit}")
     if not units.exists():
-        created = [p for p in reversed([units, *units.parents]) if not p.exists()]
+        created = [x for x in reversed([units, *units.parents]) if not x.exists()]
         units.mkdir(parents=True)
         for parent in created:
             done("emptydir", path=str(parent))
-    text = with_video(with_udp(with_listen((server.path / unit).read_text(encoding="utf-8"), listen), udp),
-                      chosen)
     if mode == "sesman":
-        text = cc.with_bbr(text, bbr_on)
-        if old and old.bbr != bbr_on:
-            say("== TCP congestion control: bbr for the clients' connections now" if bbr_on
+        if old and old.bbr != p.bbr_on:
+            say("== TCP congestion control: bbr for the clients' connections now" if p.bbr_on
                 else "== TCP congestion control: the system's now")
-    elif bbr:
+    elif p.bbr_asked:
         say(cc.USER_UNIT)
-    if record.bbr != bbr_on and mode == "sesman":
-        record.bbr = bbr_on
+    if record.bbr != p.bbr_on and mode == "sesman":
+        record.bbr = p.bbr_on
         record.save()
-    (units / unit).write_text(text, encoding="utf-8")
+    (units / unit).write_text(p.unit_text, encoding="utf-8")
     os.chmod(units / unit, 0o644)
     done("file", path=str(units / unit))
     done("unit", name=unit, scope=scope)
 
-    if headless_user:
-        _add_headless(record, headless_user)
+    if p.headless_user:
+        _add_headless(record, p.headless_user)
     if listen.socket:
-        _add_socket_group(record, for_user)
+        _add_socket_group(record, p.for_user)
 
     for path in pinning_dropins(units, unit):
         _pinning_dropin(record, path, unit, scope == "system")
     # before the server starts: it opens "FreeRDP Camera" at its start
     # the user unit's camera is set up by its own step with root rights (camera_step), before this
-    if camera_on and mode == "sesman":
-        cam.enable(record, for_user, drive.distro())
+    if p.camera_on and mode == "sesman":
+        cam.enable(record, p.for_user, drive.distro())
     elif record.camera and mode == "sesman":
         cam.disable(record, undo)
-    if record.camera != camera_on:
-        record.camera = camera_on
+    if record.camera != p.camera_on:
+        record.camera = p.camera_on
         record.save()
     # --open-firewall (opt-in), or the rule an earlier install opened, for the listener it has now
-    if mode == "sesman" and (firewall or any(i["kind"] == fw.KIND for i in record.items)):
+    if mode == "sesman" and (p.firewall or any(i["kind"] == fw.KIND for i in record.items)):
         fw.open_port(record, listen, udp)
     # a user-unit install's --open-firewall is its own step with root rights (firewall_step), after this
+    _start(scope, unit, mode, listen)
+    if mode == "sesman" and old:
+        stop_idle_shadows()
+    return record
+
+
+def _start(scope: str, unit: str, mode: str, listen: lis.Listen) -> None:
     say(f"== starting {unit}")
     run([*_systemd(scope), "daemon-reload"])
     # several installs in a row restart it often: systemd's start limit (5 in 10 s) would refuse
@@ -581,9 +654,301 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
     if mode == "sesman" and not _wait_listen(listen, 15):
         raise Stop(f"{unit} started but does not listen on {listen.text()}: "
                    f"sudo journalctl -u {unit.removesuffix('.service')}")
-    if mode == "sesman" and old:
+
+
+# --- install --dry-run ---------------------------------------------------------------------
+
+def unit_diff(now: bytes | None, new: str, name: str) -> list[str]:
+    import difflib
+
+    before = (now or b"").decode("utf-8", "replace").splitlines()
+    lines = list(difflib.unified_diff(before, new.splitlines(), f"{name} (now)", f"{name} (after)", lineterm="", n=0))
+    if not lines:
+        return ["   no change"]
+    return [f"   {line}" for line in lines]
+
+
+def describe(p: Plan) -> list[str]:
+    """install --dry-run: what apply would do (the product owner's headings, A1-A7)."""
+    old = p.old
+    out = [DRY_FIRST, ""]
+    have = manifest_version(p.opt) if p.opt.exists() else None
+    if old:
+        out.append(f"1. Server: FreeRDP {old.server_version} (kit {old.kit_release}) → {p.server.version} "
+                   f"(kit {p.server.kit_release})")
+    else:
+        out.append(f"1. Server: FreeRDP {p.server.version} (kit {p.server.kit_release}), new here"
+                   + (f" (replacing the kit's own install by hand, FreeRDP {have})" if p.hand and have else ""))
+    out += previous.tree_lines(p.opt, p.server.path)
+    if p.keeps_previous:
+        out.append(f"   The version you have now is kept: `{TOOL} rollback` brings it back.")
+    out += ["", "2. The service's settings (its command line)", f"   {p.units / p.unit}"]
+    out += unit_diff(p.unit_now, p.unit_text, p.unit)
+    out += ["", "3. Setting files beside the service"]
+    dropin_dir = p.units / f"{p.unit}.d"
+    others = sorted(dropin_dir.glob("*.conf")) if dropin_dir.is_dir() else []
+    for path in others:
+        if path in p.dropins:
+            out.append(f"   {path} sets the command line: install would ask before moving it aside."
+                       if asks() else f"   !! {pinning_text(path)}")
+        else:
+            out.append(f"   {path}: stays as it is.")
+    if not others:
+        out.append("   none")
+    out += ["", "4. Your saved choices",
+            *previous.record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder),
+                                   p.bbr_on if p.mode == "sesman" else None,
+                                   p.camera_on if p.mode == "sesman" else None, h264=False)]
+    out += ["", "5. Other changes (groups, camera, firewall)", *other_changes(p)]
+    out += ["", "6. Connected clients and sessions"]
+    if old:
+        out.append(f"   restarts {p.unit}")
+        if p.clients:
+            out.append(f"   {p.clients} clients are connected now: they would be disconnected for a moment; "
+                       "their sessions stay.")
+        if p.mode == "sesman":
+            idle = idle_shadow_users()
+            if idle:
+                out.append(f"   stops the idle shadow servers of: {', '.join(idle)} (they start again at the next "
+                           "connection)")
+        out.append(f"   {UNTOUCHED}")
+        out.append(f"   {DRY_NOW}")
+    else:
+        out.append(f"   starts {p.unit}")
+    out += ["", "7. The way back"]
+    if p.keeps_previous:
+        out.append(f"   `{TOOL} rollback` would bring back FreeRDP {old.server_version} "
+                   f"(kit {old.kit_release}), as it is now.")
+    elif old:
+        out.append(f"   {p.opt} has no {rec.MARKER}: nothing whole to keep, so no way back after this update.")
+    else:
+        out.append(f"   a first install: `{TOOL} uninstall` removes it again.")
+    return [*out, "", DRY_LAST]
+
+
+def other_changes(p: Plan) -> list[str]:
+    out = []
+    old = p.old
+    if p.hand:
+        out.append(f"   the kit's own install by hand is stopped and renamed aside: {', '.join(map(str, p.hand))}")
+    if p.headless_user and p.headless_user not in _group_members(HEADLESS):
+        out.append(f"   {p.headless_user} joins the group {HEADLESS}")
+    if p.listen.socket and p.for_user and p.for_user != "root" and p.for_user not in _group_members(lis.SOCKET_GROUP):
+        out.append(f"   {p.for_user} joins the group {lis.SOCKET_GROUP} (who may open the socket)")
+    if p.mode == "sesman":
+        had_camera = bool(old and old.camera)
+        if p.camera_on and not had_camera:
+            out.append(f"   the camera: {cam.LOAD_FILE} and {cam.OPTIONS_FILE} written, v4l2loopback loaded")
+        elif had_camera and not p.camera_on:
+            out.append(f"   the camera: {cam.LOAD_FILE} and {cam.OPTIONS_FILE} removed")
+        had_rule = bool(old) and any(i["kind"] == fw.KIND for i in old.items)
+        if p.firewall or had_rule:
+            if p.listen.local():
+                out.append("   firewall: nothing to open (the server listens on this computer only)")
+            elif not had_rule or (old and (lis.of(old) != p.listen or old.udp != p.udp)):
+                out.append(f"   firewall: port {p.listen.port} let in ({'TCP and UDP' if p.udp else 'TCP'})"
+                           + (", the earlier rule closed" if had_rule else ""))
+    return out or ["   none"]
+
+
+def idle_shadow_users(table: str | None = None) -> list[str]:
+    """The users whose shadow server has no client now (what stop_idle_shadows would stop)."""
+    names = []
+    for uid_dir in sorted(RUN_USER.glob("[0-9]*")):
+        sock = uid_dir / SHADOW_SOCKET
+        try:
+            if not sock.exists():
+                continue
+            name = pwd.getpwuid(int(uid_dir.name)).pw_name
+        except (OSError, KeyError, ValueError):
+            continue
+        if not unix_connected(str(sock), table):
+            names.append(name)
+    return names
+
+
+# --- rollback ------------------------------------------------------------------------------
+
+# kinds whose paths are the same in both versions: the swap and the unit file take care of them
+SAME = ("dir", "file", "unit", "emptydir", "state")
+
+
+@dataclass
+class Back:
+    """What rollback would do, decided before anything changes."""
+    mode: str
+    scope: str
+    opt: Path
+    units: Path
+    unit: str
+    live: rec.Record
+    live_bytes: bytes
+    live_unit: bytes
+    kept: previous.Kept
+    added: list[dict]  # the update added them: undone
+    removed: list[dict]  # the update took them away: put back, with install's own functions
+    clients: int
+
+
+def back_plan(mode: str) -> Back:
+    """Every check rollback makes before it changes anything (the product owner's refusals)."""
+    folder = record_dir(mode)
+    live = rec.load(folder)
+    if not live or not live.path:
+        raise Stop(f"rdp-kit-server installed nothing here as {mode}: there's nothing to go back from.\n"
+                   f"{previous.NOTHING}")
+    opt, units, unit, scope = ((OPT, SYSTEM_UNITS, SESMAN, "system") if mode == "sesman"
+                               else (user_opt(), user_units(), USER_UNIT, "user"))
+    kept, why = previous.load(folder, opt)
+    kept = previous.check(kept, why, live)
+    try:
+        live_unit = (units / unit).read_bytes()
+    except OSError:
+        live_unit = b""
+    added, removed = previous.item_diff(live.items, kept.record.items)
+    added = [i for i in added if i["kind"] not in SAME]
+    removed = [i for i in removed if i["kind"] not in SAME]
+    if any(i["kind"] == "camera-file" for i in removed):
+        cam.precheck([i for i in kept.record.items if i["kind"] == "camera-file"], drive.distro())
+    drops = mode != "sesman" or not keeps_clients(live_unit.decode("utf-8", "replace"))
+    return Back(mode, scope, opt, units, unit, live, live.path.read_bytes(), live_unit, kept, added, removed,
+                connected_count(lis.of(live)) if drops else 0)
+
+
+def rollback(b: Back) -> rec.Record:
+    """Root for sesman, the user for user-unit: the kept version back, the newer one kept in its place.
+    What can fail comes before the swap: the listener, then the undo and the re-apply."""
+    kept = b.kept.record
+    if b.clients:
+        previous.going_back_ok(b.clients)
+    say(f"== Stopping the server and bringing back FreeRDP {kept.server_version} (kit {kept.kit_release})…")
+    run([*_systemd(b.scope), "stop", b.unit], check=False)
+    was, now = lis.of(b.live), lis.of(kept)
+    if was != now:
+        _remove_socket(was.socket)
+        why = busy(now)
+        if why:
+            run([*_systemd(b.scope), "start", b.unit], check=False)
+            raise Stop(f"{why}: the kept version listens there. Stop that one, then {TOOL} rollback again.\n"
+                       f"{previous.NOTHING}")
+    for item in reversed(b.added):
+        say(f"== Undoing what the update added: {item_text(item)}")
+        undo(item, b.live, False)
+    reapply(b)  # before the server starts: it opens "FreeRDP Camera" at its start
+    previous.swap(b.opt, b.kept.server)
+    (b.units / b.unit).write_bytes(b.kept.service)
+    os.chmod(b.units / b.unit, 0o644)
+    since = b.kept.since.split(" ")[0] or "?"
+    previous.write_back(b.kept, b.live_bytes, b.live_unit, b.live, b.live.path)
+    say(f"== Your saved choices from {since} are back. FreeRDP {b.live.server_version} is kept: `{TOOL} rollback` "
+        "again brings it back.")
+    _start(b.scope, b.unit, b.mode, now)
+    if b.mode == "sesman":
         stop_idle_shadows()
-    return record
+    say(f"== The server is running, listening on {now.text()}.")
+    if any(i["kind"] == "camera-file" for i in b.removed):
+        say(f"The camera was turned on again; check it with `{TOOL} doctor`.")
+    restored = rec.load(record_dir(b.mode))
+    assert restored
+    return restored
+
+
+def reapply(b: Back) -> None:
+    """What the update took away, put back with install's own functions (the release manager,
+    2026-12-02), on a copy of the kept record: the record itself comes back byte for byte after."""
+    if not b.removed:
+        return
+    scratch = previous.kept_record(b.kept.record_bytes)
+    scratch.path = b.kept.folder / "reapply.json"
+    kinds = {i["kind"] for i in b.removed}
+    for item in b.removed:
+        if item["kind"] == "dropin-moved":
+            path, aside = Path(item["path"]), Path(item["aside"])
+            if path.exists() and not aside.exists():
+                say(f"== Putting back what the update had turned off: {path} moved aside again")
+                path.rename(aside)
+    if "camera-file" in kinds or any(i["kind"] == "member" and i.get("group") == cam.GROUP for i in b.removed):
+        user = next((i["user"] for i in scratch.items if i["kind"] == "member" and i.get("group") == cam.GROUP),
+                    None)
+        say("== Putting back what the update had turned off: the camera")
+        cam.enable(scratch, user, drive.distro())
+    for item in b.removed:
+        if item["kind"] == "group" and item["name"] in (HEADLESS, lis.SOCKET_GROUP):
+            try:
+                grp.getgrnam(item["name"])
+            except KeyError:
+                say(f"== Putting back what the update had turned off: {item_text(item)}")
+                run(["groupadd", item["name"]])
+    for item in b.removed:
+        if item["kind"] == "member" and item.get("group") in (HEADLESS, lis.SOCKET_GROUP) \
+                and item["user"] not in _group_members(item["group"]):
+            say(f"== Putting back what the update had turned off: {item_text(item)}")
+            run(["usermod", "-aG", item["group"], item["user"]])
+    if fw.KIND in kinds:
+        say("== Putting back what the update had turned off: the firewall rule")
+        fw.open_port(scratch, lis.of(scratch), scratch.udp)
+    scratch.path.unlink(missing_ok=True)
+
+
+def item_text(item: dict) -> str:
+    kind = item["kind"]
+    if kind == "member":
+        return f"{item['user']} in the group {item['group']}"
+    if kind == "group":
+        return f"the group {item['name']}"
+    if kind == "camera-file":
+        return f"the camera ({item['path']})"
+    if kind == fw.KIND:
+        return f"the firewall rule ({item['tool']})"
+    if kind == "dropin-moved":
+        return f"{item['path']} moved aside"
+    return item.get("path") or item.get("name") or kind
+
+
+def describe_back(b: Back) -> list[str]:
+    """rollback --dry-run, in the dry run's headings."""
+    kept = b.kept.record
+    out = [BACK_FIRST, "",
+           f"1. Server: FreeRDP {b.live.server_version} (kit {b.live.kit_release}) → {kept.server_version} "
+           f"(kit {kept.kit_release})", *previous.tree_lines(b.opt, b.kept.server),
+           "", "2. The service's settings (its command line)", f"   {b.units / b.unit}",
+           *unit_diff(b.live_unit, b.kept.service.decode("utf-8", "replace"), b.unit),
+           "", "3. Setting files beside the service"]
+    moved = [i for i in (*b.added, *b.removed) if i["kind"] == "dropin-moved"]
+    out += [f"   {Path(i['path'])}: " + ("put back in place" if i in b.added else "moved aside again")
+            for i in moved] or ["   no change"]
+    since = b.kept.since.split(" ")[0] or "?"
+    out += ["", "4. Your saved choices", f"   the ones saved on {since} come back"]
+    out += ["", "5. Other changes (groups, camera, firewall)"]
+    others = [i for i in (*b.added, *b.removed) if i["kind"] != "dropin-moved"]
+    out += [f"   Undoing what the update added: {item_text(i)}" for i in others if i in b.added]
+    out += [f"   Putting back what the update had turned off: {item_text(i)}" for i in others if i in b.removed]
+    if not others:
+        out.append("   none")
+    out += ["", "6. Connected clients and sessions", f"   restarts {b.unit}"]
+    if b.clients:
+        out.append(f"   {b.clients} clients are connected now: they would be disconnected for a moment; their "
+                   "sessions stay.")
+    out += [f"   {UNTOUCHED}", f"   {DRY_NOW}", "", "7. The way back",
+            f"   FreeRDP {b.live.server_version} is kept: `{TOOL} rollback` again brings it back.", "", DRY_LAST]
+    return out
+
+
+def remove_previous(mode: str) -> list[str]:
+    """Uninstall's last step: the kept version and its notes."""
+    if mode not in ("sesman", "user-unit"):
+        return []
+    return previous.remove(record_dir(mode), OPT if mode == "sesman" else user_opt())
+
+
+def kept_check(record: rec.Record) -> Check | None:
+    """doctor: the version kept for the way back."""
+    opt = OPT if record.mode == "sesman" else user_opt()
+    kept, _ = previous.load(record_dir(record.mode), opt)
+    if not kept or (kept.live_server, kept.live_kit) != (record.server_version, record.kit_release) \
+            or previous.whole(kept):
+        return None
+    return Check("previous", INFO, previous.doctor_text(kept))
 
 
 def selinux_enabled() -> bool:
@@ -928,6 +1293,8 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
         checks.append(Check("running", FIX, f"{unit} is {active or 'unknown'} ({enabled})",
                             f"{start}; its log: {log}"))
     checks.append(_version(opt, record, bundled))
+    if kept := kept_check(record):
+        checks.append(kept)
     try:
         unit_text = ((SYSTEM_UNITS if sesman else user_units()) / unit).read_text(encoding="utf-8")
     except OSError:

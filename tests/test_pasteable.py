@@ -10,7 +10,7 @@ from pathlib import Path
 import rdp_kit_server
 
 SRC = Path(rdp_kit_server.__file__).parent
-COMMAND = re.compile(r'(?<![\w/{-])(?:uvx )?rdp-kit-server (install|uninstall|doctor|desktop|allow|deny)\b')
+COMMAND = re.compile(r'(?<![\w/{-])(?:uvx )?rdp-kit-server (install|uninstall|doctor|desktop|allow|deny|rollback)\b')
 
 
 def test_no_printed_command_is_written_out_by_hand():
