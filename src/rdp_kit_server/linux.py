@@ -1447,13 +1447,12 @@ def running_check(record: rec.Record, active: str, enabled: str) -> Check:
     """R2 (the product owner's words, item 9): the server in status's words, the unit only in the fix."""
     sesman = record.mode == "sesman"
     unit = SESMAN if sesman else USER_UNIT
-    # ⚠️ "your desktop session" for the user unit: words to come from the product owner
-    boots = "the computer" if sesman else "your desktop session"
+    starts = "starts with the computer" if sesman else "starts when you sign in"  # the product owner's words
     if active == "active" and enabled in ("enabled", "enabled-runtime", "static", "alias", "indirect"):
-        return Check("running", OK, f"the server is running {previous.MODE_NAMES[record.mode]}, and starts with "
-                     f"{boots}")
+        return Check("running", OK, f"the server is running {previous.MODE_NAMES[record.mode]}, and {starts}")
     if active == "active":
-        return Check("running", WARN, f"the server is running, but won't start with {boots}", f"{TOOL} install")
+        return Check("running", WARN, f"the server is running, but won't {starts.replace('starts', 'start')}",
+                     f"{TOOL} install")
     log = (f"sudo journalctl -u {unit.removesuffix('.service')} -n 50" if sesman
            else f"journalctl --user -u {unit.removesuffix('.service')} -n 50")
     return Check("running", FIX, "the server is stopped", f"{TOOL} restart   (why it stopped: {log})")

@@ -477,7 +477,7 @@ def cmd_status(args) -> int:
         from rdp_kit_server import settings
 
         at = next((i + 1 for i, line in enumerate(lines) if line.startswith("Video:")), len(lines))
-        lines.insert(at, settings.line(start[1]))
+        lines.insert(at, settings.line(start[1], settings.system_name(sys.platform)))
     for line in lines:
         say(line)
     return 0 if running else 3
@@ -732,7 +732,11 @@ def doctor_checks() -> tuple[list[Check], bundle.Server | None]:
                             f"{how}, by rdp-kit-server {record.tool_version}{on}"))
         start = p.start_line(record) if hasattr(p, "start_line") else None
         if start:  # the line the server starts with, in words (item 9)
-            checks.append(Check("settings", INFO, settings.line(start[1]),
+            parsed = settings.parse(start[1])
+            risky = settings.open_without_login(parsed)  # -auth where other computers reach it: warn
+            checks.append(Check("settings", WARN if risky else INFO,
+                                settings.words(parsed, settings.system_name(sys.platform)),
+                                f"{TOOL} install --bind 127.0.0.1" if risky else "",
                                 note=settings.RAW_HINT.format(tool=TOOL)))
         where = lis.of(record)
         checks.extend(listen_checks(where))

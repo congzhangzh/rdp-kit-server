@@ -151,7 +151,7 @@ def test_macos_the_daemons_arguments_are_ours_when_the_port_and_the_tail_are(mon
 
     listen, video = lis.Listen(port=3388), codecs.Video()
     ours = macos.daemon_args(listen, video, False)
-    kit = ["/Applications/FreeRDP Shadow.app/Contents/MacOS/freerdp-shadow-cli", "/port:3388", "-auth"]
+    kit = ["/Applications/FreeRDP-Shadow.app/Contents/MacOS/freerdp-shadow-cli", "/port:3388", "/sec:tls"]
     monkeypatch.setattr(macos, "plist_arguments", lambda: [*kit, *ours])
     assert macos._same_arguments(listen, video, False)
     assert not macos._same_arguments(lis.Listen(port=3390), video, False)

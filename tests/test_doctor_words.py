@@ -34,16 +34,20 @@ def test_his_windows_line_in_the_product_owners_words():
      "AV2: off; H.264 4:4:4: off"),
     ("/opt/freerdp-host/bin/freerdp-shadow-sesman --udp --tcp-congestion bbr --bind 192.0.2.5 --port 4000 -- "
      "/gfx-hevc:i420 /codec:hevc:bit-depth:8 -gfx-avc420 -gfx-avc444",
-     "settings: listens on 192.0.2.5, port 4000 (TCP and UDP); video: HEVC 4:2:0 only (8-bit); H.264: off"),
+     "settings: listens on 192.0.2.5, port 4000 (TCP and UDP); video: HEVC 4:2:0 only (8-bit only); H.264: off"),
     ("/opt/freerdp-host/bin/freerdp-shadow-sesman --socket /run/freerdp-sesman/sesman.sock --socket-group g -- "
      "/gfx-av1",
-     "settings: listens on /run/freerdp-sesman/sesman.sock; video: AV1"),
+     "settings: listens on the socket /run/freerdp-sesman/sesman.sock (this computer only); video: AV1"),
     ("%h/.local/opt/freerdp-host/bin/freerdp-shadow-cli /bind-address:::1 /port:3388 /multitransport /sec:tls "
      "-multitransport /gfx-av1 /gfx-hevc:off",
-     "settings: listens on this computer only (::1), port 3388; video: AV1; HEVC: off; other options: /sec:tls"),
-    ("/Applications/FreeRDP-Shadow.app/Contents/MacOS/freerdp-shadow-cli /port:3388 -auth /gfx-av2:profile:high "
-     "/foo:bar",
-     "settings: listens on every network address, port 3388; video: AV2 (high profile); other options: -auth /foo:bar"),
+     "settings: listens on this computer only (::1), port 3388; video: AV1; HEVC: off; " + settings.TLS_ONLY),
+    ("/Applications/FreeRDP-Shadow.app/Contents/MacOS/freerdp-shadow-cli /bind-address:127.0.0.1 /port:3388 /sec:tls "
+     "/gfx-av1 /gfx-av2 -gfx-avc444 /gfx-hevc:i420",  # the kit's daemon plist (rdp-release-kit build/macos)
+     "settings: listens on this computer only (127.0.0.1), port 3388; video: AV1, AV2, HEVC 4:2:0 only; "
+     "H.264 4:4:4: off; " + settings.TLS_ONLY),
+    ("x/freerdp-shadow-cli /port:3388 /sec:tls -auth /gfx-av2:profile:high /foo:bar",  # a hand edit
+     "settings: listens on every network address, port 3388; video: AV2 (high profile); " + settings.NO_LOGIN +
+     "; other options: /foo:bar"),
 ])
 def test_each_form_the_kit_and_install_write(argv, said):
     """The session manager's own options before "--"; the last /multitransport counts; no
@@ -103,6 +107,10 @@ def test_windows_start_type_from_sc_qc():
                                         "computer", ""),
     ("sesman", "active", "disabled", WARN, "the server is running, but won't start with the computer",
      "uvx rdp-kit-server install"),
+    ("user-unit", "active", "enabled", OK, "the server is running for your own desktop, and starts when you sign in",
+     ""),
+    ("user-unit", "active", "disabled", WARN, "the server is running, but won't start when you sign in",
+     "uvx rdp-kit-server install"),
     ("sesman", "inactive", "enabled", FIX, "the server is stopped",
      "uvx rdp-kit-server restart   (why it stopped: sudo journalctl -u freerdp-shadow-sesman -n 50)"),
     ("user-unit", "failed", "enabled", FIX, "the server is stopped",
@@ -158,3 +166,27 @@ def test_doctor_raw_with_nothing_installed(monkeypatch, capsys):
     monkeypatch.setattr(cli.rec, "find", lambda: [])
     assert cli.main(["doctor", "--raw"]) == 2
     assert "hasn't installed a server here" in capsys.readouterr().out
+
+
+def test_the_words_the_product_owner_gave_for_safety():
+    assert settings.TLS_ONLY == ("security: TLS; the password is checked against this computer's own accounts once "
+                                 "the encrypted connection is set up, before the screen is shown")
+    assert settings.NO_LOGIN == ("login: off (anyone who reaches the port sees the screen; keep it on 127.0.0.1 and "
+                                 "come in over SSH)")
+
+
+@pytest.mark.parametrize("argv, risky", [
+    ("x/freerdp-shadow-cli /port:3388 -auth", True),  # no /bind-address: every address
+    ("x/freerdp-shadow-cli /bind-address:192.0.2.5 /port:3388 -auth", True),
+    ("x/freerdp-shadow-cli /bind-address:127.0.0.1 /port:3388 -auth", False),
+    ("x/freerdp-shadow-cli /bind-address:192.0.2.5 /port:3388 /sec:tls", False)])
+def test_no_login_where_other_computers_reach_it_is_warned(argv, risky):
+    assert settings.open_without_login(settings.parse(argv.split())) is risky
+
+
+def test_linux_says_its_missing_h264_encoder():
+    argv = "x/freerdp-shadow-cli /bind-address:127.0.0.1 /port:3388 /gfx-av1 /gfx-avc420 -gfx-avc444".split()
+    assert settings.line(argv, "linux") == (
+        "settings: listens on this computer only (127.0.0.1), port 3388; video: AV1, H.264 4:2:0 (but this server "
+        "has no H.264 encoder: a client that offers only H.264 is refused); H.264 4:4:4: off")
+    assert "no H.264 encoder" not in settings.line(argv, "windows")

@@ -44,6 +44,8 @@ class Start:
     udp: bool = False
     codecs: dict[str, str] = field(default_factory=dict)  # key -> form; insertion order = the line's
     hevc_bits: str | None = None
+    tls_only: bool = False  # /sec:tls
+    no_login: bool = False  # -auth
     other: list[str] = field(default_factory=list)
 
 
@@ -108,13 +110,17 @@ def _shadow(s: Start, options: list[str], listen: bool) -> None:
             s.codecs[name[4:]] = "off" if off else "on"
         elif name == "codec" and value and value.startswith("hevc:bit-depth:"):
             s.hevc_bits = value.rsplit(":", 1)[1]
+        elif name == "sec" and value == "tls" and sign == "/":
+            s.tls_only = True
+        elif name == "auth" and value is None:  # -auth off, /auth or +auth on (shadow_server.c:770)
+            s.no_login = sign == "-"
         else:
             s.other.append(word)
 
 
 def _where(s: Start) -> str:
     if s.socket:
-        return f"listens on {s.socket}"  # ⚠️ words to come from the product owner (a socket)
+        return f"listens on the socket {s.socket} (this computer only)"
     if s.bind is None or s.bind in EVERY:
         where = "every network address"
     elif s.bind in HERE:
@@ -127,7 +133,7 @@ def _where(s: Start) -> str:
 def _codec(key: str, form: str, bits: str | None) -> str:
     if key == "hevc":
         text = "HEVC 4:2:0 only" if form == "420" else "HEVC up to 4:4:4"
-        return text + (f" ({bits}-bit)" if bits else "")  # ⚠️ the bit depth: words to come from the product owner
+        return text + (f" ({bits}-bit only)" if bits else "")
     if key in ("av1", "av2"):
         return key.upper() + (" (high profile)" if form == "high" else "")
     return "H.264 4:2:0" if key == "avc420" else "H.264 4:4:4"
@@ -136,9 +142,29 @@ def _codec(key: str, form: str, bits: str | None) -> str:
 OFF_NAMES = {"hevc": "HEVC", "av1": "AV1", "av2": "AV2", "avc420": "H.264 4:2:0", "avc444": "H.264 4:4:4"}
 
 
-def words(s: Start) -> str:
-    """`settings: listens on …, port …[ (TCP and UDP)]; video: <on>[; <codec>: off …][; other options: …]`"""
+# the product owner's words (item 9): the two options that matter for safety, in words. With TLS and
+# authentication on (the default), shadow_client_post_connect checks the logon info's user and
+# password (PAM: the system's accounts) once TLS is up, before ClientConnect shares the screen; a
+# wrong one gets ERRINFO_SERVER_INSUFFICIENT_PRIVILEGES and the connection closes. The kit uses
+# TLS because with NLA the server would check a SAM file instead. -auth turns that check off.
+TLS_ONLY = ("security: TLS; the password is checked against this computer's own accounts once the encrypted "
+            "connection is set up, before the screen is shown")
+NO_LOGIN = "login: off (anyone who reaches the port sees the screen; keep it on 127.0.0.1 and come in over SSH)"
+NO_H264 = " (but this server has no H.264 encoder: a client that offers only H.264 is refused)"
+
+
+def open_without_login(s: Start) -> bool:
+    """-auth on a listener other computers reach: doctor warns (the product owner, item 9)."""
+    return s.no_login and not s.socket and (s.bind is None or s.bind not in HERE)
+
+
+def words(s: Start, system: str = "") -> str:
+    """`settings: listens on …, port …[ (TCP and UDP)]; video: <on>[; <codec>: off …][; security: …]
+    [; login: …][; other options: …]`. system linux: H.264 is said with its missing encoder."""
     on = [_codec(k, f, s.hevc_bits) for k, f in s.codecs.items() if f != "off"]
+    h264 = [i for i, (k, f) in enumerate((k, f) for k, f in s.codecs.items() if f != "off") if k.startswith("avc")]
+    if system == "linux" and h264:  # the Linux server has no H.264 encoder (the product owner: say the truth)
+        on[h264[-1]] += NO_H264
     off = [k for k, f in s.codecs.items() if f == "off"]
     if "avc420" in off and "avc444" in off:  # both halves of H.264 off: H.264 is off
         off = [k for k in off if k != "avc444"]
@@ -149,14 +175,22 @@ def words(s: Start) -> str:
     if on or off:
         text += "; video: " + (", ".join(on) if on else "none")
         text += "".join(f"; {names[k]}: off" for k in off)
+    if s.tls_only and not s.no_login:  # its sentence holds only while the password is checked
+        text += f"; {TLS_ONLY}"
+    if s.no_login:
+        text += f"; {NO_LOGIN}"
     if s.other:
         text += f"; other options: {' '.join(s.other)}"
     return text
 
 
-def line(argv: list[str] | None) -> str | None:
+def line(argv: list[str] | None, system: str = "") -> str | None:
     """The settings line for this start line, or None when there is none to read."""
-    return words(parse(argv)) if argv else None
+    return words(parse(argv), system) if argv else None
+
+
+def system_name(platform: str) -> str:
+    return "windows" if platform == "win32" else "macos" if platform == "darwin" else "linux"
 
 
 RAW_HINT = "the exact start line: {tool} doctor --raw"
