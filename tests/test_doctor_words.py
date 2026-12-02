@@ -1,0 +1,160 @@
+"""Item 9: doctor says the server's start line in words (the product owner's words,
+rdp-product-plan drafts/item9-doctor-words.v1.md). Boss Cong pasted the line Windows' Services showed
+and couldn't read it (`-gfx-avc444` with a minus): doctor and status now say it, `doctor --raw` gives
+it as it is, an option doctor doesn't know is listed as is; the installed and running lines use
+status's words; the encoder line names every codec."""
+
+from __future__ import annotations
+
+import subprocess
+
+import pytest
+from test_no_op import up  # noqa: F401 - the fixture
+from test_status_restart import linux_cli  # noqa: F401 - the fixture
+from test_udp import box, linux_only  # noqa: F401 - the fixture
+
+from rdp_kit_server import cli, settings, windows
+from rdp_kit_server.checks import FIX, OK, WARN
+
+TX = [r"C:\Program Files\rdp-kit-server\server\freerdp-shadow-service.exe", "run", "--log", r"C:\ProgramData\l", "--",
+      "/bind-address:0.0.0.0", "/port:3388", "/gfx-av1:profile:high", "/gfx-av2:profile:high", "/gfx-hevc:i444",
+      "/gfx-avc420", "-gfx-avc444", "/multitransport"]
+
+
+def test_his_windows_line_in_the_product_owners_words():
+    assert settings.line(TX) == ("settings: listens on every network address, port 3388 (TCP and UDP); video: AV1 "
+                                 "(high profile), AV2 (high profile), HEVC up to 4:4:4, H.264 4:2:0; H.264 4:4:4: off")
+
+
+@pytest.mark.parametrize("argv, said", [
+    ("/opt/freerdp-host/bin/freerdp-shadow-sesman --bind 127.0.0.1 --port 3388 --headless-group freerdp-headless "
+     "--shadow /opt/freerdp-host/bin/freerdp-shadow-cli -- /gfx-av1:profile:low /gfx-av2:off /gfx-hevc:on "
+     "/gfx-avc420 -gfx-avc444",
+     "settings: listens on this computer only (127.0.0.1), port 3388; video: AV1, HEVC up to 4:4:4, H.264 4:2:0; "
+     "AV2: off; H.264 4:4:4: off"),
+    ("/opt/freerdp-host/bin/freerdp-shadow-sesman --udp --tcp-congestion bbr --bind 192.0.2.5 --port 4000 -- "
+     "/gfx-hevc:i420 /codec:hevc:bit-depth:8 -gfx-avc420 -gfx-avc444",
+     "settings: listens on 192.0.2.5, port 4000 (TCP and UDP); video: HEVC 4:2:0 only (8-bit); H.264: off"),
+    ("/opt/freerdp-host/bin/freerdp-shadow-sesman --socket /run/freerdp-sesman/sesman.sock --socket-group g -- "
+     "/gfx-av1",
+     "settings: listens on /run/freerdp-sesman/sesman.sock; video: AV1"),
+    ("%h/.local/opt/freerdp-host/bin/freerdp-shadow-cli /bind-address:::1 /port:3388 /multitransport /sec:tls "
+     "-multitransport /gfx-av1 /gfx-hevc:off",
+     "settings: listens on this computer only (::1), port 3388; video: AV1; HEVC: off; other options: /sec:tls"),
+    ("/Applications/FreeRDP-Shadow.app/Contents/MacOS/freerdp-shadow-cli /port:3388 -auth /gfx-av2:profile:high "
+     "/foo:bar",
+     "settings: listens on every network address, port 3388; video: AV2 (high profile); other options: -auth /foo:bar"),
+])
+def test_each_form_the_kit_and_install_write(argv, said):
+    """The session manager's own options before "--"; the last /multitransport counts; no
+    /bind-address is every address (shadow_server.c); an option doctor doesn't know is listed."""
+    assert settings.line(argv.split()) == said
+
+
+@pytest.mark.parametrize("line, said", [
+    ("[INFO] AV1 encoder: Media Foundation 0 NVIDIA AV1 Encoder MFT (hardware, 6000 kbit/s), libaom as fallback",
+     "video encoders: HEVC in software, AV1 on NVIDIA AV1 Encoder MFT (hardware), AV2 in software"),
+    ("AV1 encoder: VA-API 1 Intel iHD (hardware, qindex 128 for cq-level 32), libaom as fallback",
+     "video encoders: HEVC in software, AV1 on Intel iHD (hardware), AV2 in software"),
+    ("AV1 encoder: libaom (software; no hardware encoder)",
+     "video encoders: HEVC in software, AV1 in software, AV2 in software"),
+    ("AV1 encoder: something new", None)])
+def test_the_servers_log_line_in_the_same_words(line, said):
+    """av1.c's three log forms; anything else isn't guessed at."""
+    assert settings.from_log(line) == said
+
+
+def test_windows_encoder_line_from_the_log_or_where_to_read_it(monkeypatch, tmp_path):
+    monkeypatch.setattr(windows, "logs_dir", lambda: tmp_path)
+    log = tmp_path / "shadow-1.log"
+    log.write_text("x\n[INFO] AV1 encoder: libaom (software; no device)\n", encoding="utf-8")
+    assert windows._encoder().text == "video encoders: HEVC in software, AV1 in software, AV2 in software"
+    log.write_text("AV1 encoder: a form not seen before\n", encoding="utf-8")
+    assert windows._encoder().text == f"video encoders: see the server's log, {log}"  # never the raw text alone
+
+
+def test_codec_list_names_the_av1_hardware():
+    assert settings.codec_list_name("0 Media Foundation NVIDIA AV1 Encoder MFT (AV1 4:2:0 encode)\n") == \
+        "Media Foundation NVIDIA AV1 Encoder MFT (AV1 4:2:0 encode)"
+    assert settings.codec_list_name("no hardware video encoder\n") is None
+    assert settings.codec_list_name("") is None
+
+
+@pytest.mark.parametrize("state, start, status, text, fix", [
+    ("running", "AUTO_START", OK, "the server is running as a Windows service, and starts with Windows", ""),
+    ("running", "DEMAND_START", WARN, "the server is running, but won't start with Windows",
+     "uvx rdp-kit-server install"),
+    ("stopped", "AUTO_START", FIX, "the server is stopped", "uvx rdp-kit-server restart   (why it stopped: ")])
+def test_windows_running_line_in_words(state, start, status, text, fix, monkeypatch, tmp_path):
+    monkeypatch.setattr(windows, "logs_dir", lambda: tmp_path)
+    c = windows.running_check(state, start)
+    assert (c.status, c.text) == (status, text) and c.fix.startswith(fix) and "FreeRDPShadow" not in c.text
+
+
+def test_windows_start_type_from_sc_qc():
+    qc = ("SERVICE_NAME: FreeRDPShadow\n        TYPE               : 10  WIN32_OWN_PROCESS\n"
+          "        START_TYPE         : 2   AUTO_START\n")
+    assert windows.start_type(qc) == "AUTO_START" and windows.start_type("") == ""
+
+
+@linux_only
+@pytest.mark.parametrize("mode, active, enabled, status, text, fix", [
+    ("sesman", "active", "enabled", OK, "the server is running under the session manager, and starts with the "
+                                        "computer", ""),
+    ("sesman", "active", "disabled", WARN, "the server is running, but won't start with the computer",
+     "uvx rdp-kit-server install"),
+    ("sesman", "inactive", "enabled", FIX, "the server is stopped",
+     "uvx rdp-kit-server restart   (why it stopped: sudo journalctl -u freerdp-shadow-sesman -n 50)"),
+    ("user-unit", "failed", "enabled", FIX, "the server is stopped",
+     "uvx rdp-kit-server restart   (why it stopped: journalctl --user -u freerdp-shadow -n 50)")])
+def test_linux_running_line_in_words(mode, active, enabled, status, text, fix):
+    from rdp_kit_server import linux
+    from rdp_kit_server import record as rec
+
+    c = linux.running_check(rec.Record(mode=mode, port=3388, server_version="1", kit_release="k"), active, enabled)
+    assert (c.status, c.text, c.fix) == (status, text, fix)
+
+
+@linux_only
+def test_linux_reads_the_line_systemd_starts(linux_cli, monkeypatch):  # noqa: F811
+    """systemd's own ExecStart= (a drop-in's included) first; the unit file's when it can't say."""
+    u = linux_cli
+    u.linux.install("sesman", None, u.server, for_user="alice")
+    from rdp_kit_server import record as rec
+
+    record = rec.load(u.tmp / "system")
+    raw, argv = u.linux.start_line(record)  # the fake systemctl says nothing: the unit file
+    assert raw.startswith("/opt/freerdp-host/bin/freerdp-shadow-sesman ") and argv[0].endswith("freerdp-shadow-sesman")
+    shown = ("{ path=/x/freerdp-shadow-sesman ; argv[]=/x/freerdp-shadow-sesman --bind 127.0.0.1 --port 3390 -- "
+             "/gfx-av1 ; ignore_errors=no ; start_time=[n/a] }\n")
+    monkeypatch.setattr(u.linux, "run", lambda cmd, **k: subprocess.CompletedProcess(
+        cmd, 0, shown if "show" in cmd else "", ""))
+    raw, argv = u.linux.start_line(record)
+    assert raw == "/x/freerdp-shadow-sesman --bind 127.0.0.1 --port 3390 -- /gfx-av1" and "3390" in argv
+
+
+@linux_only
+def test_doctor_says_the_line_in_words_and_raw_gives_it_as_it_is(linux_cli, monkeypatch, capsys):  # noqa: F811
+    u = linux_cli
+    u.linux.install("sesman", None, u.server, for_user="alice")
+    monkeypatch.setattr(cli.bundle, "bundled", lambda: u.server)
+    checks = {c.id: c for c in cli.doctor_checks()[0]}
+    assert checks["installed"].text.startswith("installed: FreeRDP 20261130.6 (kit k7), under the session manager, "
+                                               "by rdp-kit-server ")
+    assert checks["settings"].text.startswith("settings: listens on this computer only (127.0.0.1), port 3388; video: ")
+    assert checks["settings"].note == "the exact start line: uvx rdp-kit-server doctor --raw"
+    capsys.readouterr()
+    assert cli.main(["doctor", "--raw"]) == 0
+    raw = capsys.readouterr().out.strip()
+    assert raw.startswith("/opt/freerdp-host/bin/freerdp-shadow-sesman ") and " -- " in raw
+    cli.main(["doctor"])
+    out = capsys.readouterr().out
+    assert "\n        the exact start line: uvx rdp-kit-server doctor --raw\n" in out
+    cli.main(["status"])
+    assert "\nsettings: listens on this computer only (127.0.0.1), port 3388; video: " in capsys.readouterr().out
+
+
+def test_doctor_raw_with_nothing_installed(monkeypatch, capsys):
+    monkeypatch.setattr(cli.rec, "find", lambda: [])
+    assert cli.main(["doctor", "--raw"]) == 2
+    assert "hasn't installed a server here" in capsys.readouterr().out

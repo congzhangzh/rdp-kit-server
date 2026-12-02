@@ -472,6 +472,12 @@ def cmd_status(args) -> int:
         say(previous.STATUS_NONE)
         return 4
     running, lines = p.status(records[0])
+    start = p.start_line(records[0]) if hasattr(p, "start_line") else None
+    if start:  # the product owner: the settings line in status too (item 9)
+        from rdp_kit_server import settings
+
+        at = next((i + 1 for i, line in enumerate(lines) if line.startswith("Video:")), len(lines))
+        lines.insert(at, settings.line(start[1]))
     for line in lines:
         say(line)
     return 0 if running else 3
@@ -716,10 +722,18 @@ def doctor_checks() -> tuple[list[Check], bundle.Server | None]:
     if not records:
         checks.append(Check("installed", OFF, "not installed", f"{TOOL} install"))
         return checks, server
+    from rdp_kit_server import previous, settings
+
     for record in records:
-        checks.append(Check("installed", OK, f"installed ({record.mode}): server {record.server_version} "
-                            f"from kit {record.kit_release}, by rdp-kit-server {record.tool_version}, "
-                            f"{record.installed}"))
+        # R1 (the product owner's words, item 9): how it runs in status's words
+        how = previous.MODE_NAMES.get(record.mode, record.mode)
+        on = f" on {record.installed.split(' ')[0]}" if record.installed else ""
+        checks.append(Check("installed", OK, f"installed: FreeRDP {record.server_version} (kit {record.kit_release}), "
+                            f"{how}, by rdp-kit-server {record.tool_version}{on}"))
+        start = p.start_line(record) if hasattr(p, "start_line") else None
+        if start:  # the line the server starts with, in words (item 9)
+            checks.append(Check("settings", INFO, settings.line(start[1]),
+                                note=settings.RAW_HINT.format(tool=TOOL)))
         where = lis.of(record)
         checks.extend(listen_checks(where))
         checks.extend(p.doctor(record, server))
@@ -786,6 +800,16 @@ MARK = {OK: "ok  ", FIX: "FIX ", WARN: "WARN", INFO: "info", OFF: "--  "}
 
 
 def cmd_doctor(args) -> int:
+    if getattr(args, "raw", False):  # the server's start line as it is (item 9: doctor says it in words)
+        p, records = plat(), rec.find()
+        lines = [s[0] for r in records if hasattr(p, "start_line") and (s := p.start_line(r))]
+        for line in lines:
+            say(line)
+        if not records:
+            from rdp_kit_server import previous
+
+            say(previous.STATUS_NONE)
+        return 0 if lines else 2
     checks, server = doctor_checks()
     installed = not any(c.id == "installed" and c.status == OFF for c in checks)
     code = 2 if not installed else (1 if any(c.status == FIX for c in checks) else 0)
@@ -800,6 +824,8 @@ def cmd_doctor(args) -> int:
     say(f"rdp-kit-server {__version__} doctor ({carries}); read-only, no administrator rights")
     for c in checks:
         say(f"  {MARK[c.status]}  {c.text}")
+        if c.note:
+            say(f"        {c.note}")
         if c.fix and c.status != OK:
             say(f"        -> {c.fix}")
     return code
@@ -859,6 +885,7 @@ def parser() -> argparse.ArgumentParser:
     rs.set_defaults(run=cmd_restart)
     d = sub.add_parser("doctor", help="check it, read-only, with a fix for each problem")
     d.add_argument("--json", action="store_true")
+    d.add_argument("--raw", action="store_true", help="print the line the server starts with, as it is")
     d.set_defaults(run=cmd_doctor)
     return top
 

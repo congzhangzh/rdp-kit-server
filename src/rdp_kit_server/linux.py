@@ -22,7 +22,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from rdp_kit_server import TOOL, codecs, drive, previous
+from rdp_kit_server import TOOL, codecs, drive, previous, settings
 from rdp_kit_server import camera as cam
 from rdp_kit_server import congestion as cc
 from rdp_kit_server import firewall as fw
@@ -839,6 +839,28 @@ def status(record: rec.Record) -> tuple[bool, list[str]]:
                                           connected_count(where), "linux", extra)
 
 
+def start_line(record: rec.Record) -> tuple[str, list[str]] | None:
+    """The line the server really starts with: systemd's own ExecStart= for the unit (a drop-in's
+    included), else the unit file's; (as written, its words)."""
+    import shlex
+
+    scope, unit, path = _scope_unit(record)
+    out = run([*_systemd(scope), "show", "-p", "ExecStart", "--value", unit], check=False, quiet=True)
+    found = re.search(r"argv\[\]=(.*?) ;", out.stdout or "")
+    raw = found[1].strip() if found else ""
+    if not raw:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            return None
+        starts = [line.partition("=")[2].strip() for line in text.split("\n") if line.startswith("ExecStart=")]
+        raw = next((s for s in reversed(starts) if s), "").lstrip("-@+!:")
+    try:
+        return (raw, shlex.split(raw)) if raw else None
+    except ValueError:
+        return raw, raw.split()
+
+
 def restart_clients(record: rec.Record) -> int:
     """The clients a restart would disconnect: the session manager's relays survive one only with
     KillMode=process in its unit (keeps_clients)."""
@@ -1421,6 +1443,22 @@ def _stop_sesman_children(end_sessions: bool) -> None:
 # --- doctor ------------------------------------------------------------------------------
 
 
+def running_check(record: rec.Record, active: str, enabled: str) -> Check:
+    """R2 (the product owner's words, item 9): the server in status's words, the unit only in the fix."""
+    sesman = record.mode == "sesman"
+    unit = SESMAN if sesman else USER_UNIT
+    # ⚠️ "your desktop session" for the user unit: words to come from the product owner
+    boots = "the computer" if sesman else "your desktop session"
+    if active == "active" and enabled in ("enabled", "enabled-runtime", "static", "alias", "indirect"):
+        return Check("running", OK, f"the server is running {previous.MODE_NAMES[record.mode]}, and starts with "
+                     f"{boots}")
+    if active == "active":
+        return Check("running", WARN, f"the server is running, but won't start with {boots}", f"{TOOL} install")
+    log = (f"sudo journalctl -u {unit.removesuffix('.service')} -n 50" if sesman
+           else f"journalctl --user -u {unit.removesuffix('.service')} -n 50")
+    return Check("running", FIX, "the server is stopped", f"{TOOL} restart   (why it stopped: {log})")
+
+
 def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     checks = []
     if not record:
@@ -1431,14 +1469,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     cmd = ["systemctl"] if sesman else ["systemctl", "--user"]
     active = run([*cmd, "is-active", unit], check=False, quiet=True).stdout.strip()
     enabled = run([*cmd, "is-enabled", unit], check=False, quiet=True).stdout.strip()
-    if active == "active":
-        checks.append(Check("running", OK, f"{unit} runs ({enabled})"))
-    else:
-        start = (f"sudo systemctl start {unit}" if sesman else f"systemctl --user start {unit}")
-        log = (f"sudo journalctl -u {unit.removesuffix('.service')}" if sesman
-               else f"journalctl --user -u {unit.removesuffix('.service')}")
-        checks.append(Check("running", FIX, f"{unit} is {active or 'unknown'} ({enabled})",
-                            f"{start}; its log: {log}"))
+    checks.append(running_check(record, active, enabled))
     checks.append(_version(opt, record, bundled))
     if kept := kept_check(record):
         checks.append(kept)
@@ -1524,10 +1555,7 @@ def _encoder(cli: Path) -> Check:
         return Check("encoder", OFF, "no server to ask")
     out = run([str(cli), "/codec-list"], check=False, quiet=True, timeout=20)
     text = (out.stdout + out.stderr).strip()
-    if "no hardware video encoder" in text or not text:
-        return Check("encoder", OK, "video: HEVC, AV1 and AV2 in software (no hardware video encoder found)")
-    first = text.splitlines()[0]
-    return Check("encoder", OK, f"video: AV1 on {first} (hardware)")
+    return Check("encoder", OK, settings.encoders(av1=settings.codec_list_name(text)))
 
 
 def _ssh() -> Check:

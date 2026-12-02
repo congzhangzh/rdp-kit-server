@@ -208,12 +208,12 @@ def test_doctor_names_hevc_among_the_software_encoders(system, monkeypatch, tmp_
         monkeypatch.setattr(platform, "server_dir", lambda: tmp_path)
         (tmp_path / "freerdp-shadow-cli.exe").write_text("", encoding="utf-8")
     check = platform._encoder(cli_path) if system == "linux" else platform._encoder()
-    assert check.text == "video: HEVC, AV1 and AV2 in software (no hardware video encoder found)"
+    assert check.text == "video encoders: HEVC in software, AV1 in software, AV2 in software"
 
 
 @pytest.mark.parametrize("machine, line", [
-    ("arm64", "video: HEVC in hardware (VideoToolbox); AV1 and AV2 in software"),
-    ("x86_64", "video: HEVC, AV1 and AV2 in software (no hardware video encoder found)")])
+    ("arm64", "video encoders: HEVC in hardware (VideoToolbox), AV1 in software, AV2 in software"),
+    ("x86_64", "video encoders: HEVC in software, AV1 in software, AV2 in software")])
 def test_macos_names_hevc_in_hardware_on_apple_silicon(machine, line, monkeypatch, tmp_path):
     """The product owner's D2: /codec-list names only AV1 hardware encoders; HEVC is VideoToolbox's,
     in hardware on every Apple Silicon Mac (the kit's Mac server is arm64 only)."""

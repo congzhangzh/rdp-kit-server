@@ -43,6 +43,7 @@ def _doctor(monkeypatch, tmp_path: Path, *, loaded: set[str], root_server: bool,
 def test_doctor_new_install_runs(monkeypatch, tmp_path):
     checks = _doctor(monkeypatch, tmp_path, loaded={f"system/{macos.DAEMON}"}, root_server=True, legacy_plist=False)
     assert checks["running"].status == "ok"
+    assert checks["running"].text == "the server is running as a LaunchDaemon, and starts with the Mac"
 
 
 def test_doctor_new_install_seen_without_root(monkeypatch, tmp_path):
@@ -62,7 +63,8 @@ def test_doctor_names_an_older_install(monkeypatch, tmp_path):
 def test_doctor_nothing_running(monkeypatch, tmp_path):
     checks = _doctor(monkeypatch, tmp_path, loaded=set(), root_server=False, legacy_plist=False)
     assert checks["running"].status == "fix"
-    assert "is not loaded" in checks["running"].text
+    assert checks["running"].text == "the server isn't loaded, so nothing listens"
+    assert checks["running"].fix.startswith("uvx rdp-kit-server restart   (why it stopped: ")
 
 
 def test_install_takes_over_a_hand_install_of_the_kits_ids_unless_a_client_is_on(monkeypatch, tmp_path, capsys):

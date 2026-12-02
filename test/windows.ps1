@@ -134,6 +134,16 @@ Check "camera: --enable-camera takes it out again; the service runs" `
     ($code -eq 0 -and -not ((ServiceEnv) -contains "FREERDP_SHADOW_CAMERA_SINK=off") -and (Get-Service FreeRDPShadow).Status -eq "Running" -and
      (Listening 3388)) "exit $code; env: $(ServiceEnv)"
 
+# item 9: doctor says the service's command line in words; --raw gives it as Services shows it
+& $tool doctor --raw 2>&1 | Out-File "$Out\doctor-raw.log"
+& $tool doctor 2>&1 | Out-File "$Out\doctor-words.log"
+$raw = (Get-Content "$Out\doctor-raw.log" -Raw)
+Check "doctor: the start line in words, --raw the service's own command line" `
+    ($raw -match "freerdp-shadow-service\.exe.* run .* -- /bind-address:127\.0\.0\.1 /port:3388" -and
+     (Select-String -Quiet -Path "$Out\doctor-words.log" -SimpleMatch -Pattern "settings: listens on this computer only (127.0.0.1), port 3388; video: ") -and
+     (Select-String -Quiet -Path "$Out\doctor-words.log" -SimpleMatch -Pattern "the server is running as a Windows service, and starts with Windows")) `
+    "$($raw.Trim())"
+
 # status and restart (Boss Cong, 2026-12-02): status exit 0 while it runs; restart gives the service a new
 # process, listening again
 & $tool status 2>&1 | Tee-Object "$Out\status.log"

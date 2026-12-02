@@ -14,3 +14,4 @@ class Check:
     status: str  # OK | FIX | WARN | INFO | OFF (not installed, not applicable)
     text: str
     fix: str = ""
+    note: str = ""  # a second line said with it whatever its status (no arrow: not a fix)

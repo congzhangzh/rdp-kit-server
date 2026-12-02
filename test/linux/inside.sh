@@ -296,6 +296,14 @@ code=$?
 check "status: exit 0, running, where it listens" \
     '[ $code = 0 ] && grep -q "session manager: running" "$OUT/status.log" && grep -q "listening on 127.0.0.1:3388" "$OUT/status.log"' \
     "exit $code; $(head -1 "$OUT/status.log")"
+# item 9: doctor says the start line in words, --raw gives systemd's own ExecStart (the session manager)
+as "$TOOL doctor --raw" > "$OUT/doctor-raw.log" 2>&1
+as "$TOOL doctor" > "$OUT/doctor-words.log" 2>&1
+check "doctor: the start line in words, --raw the session manager's own line" \
+    'grep -q "freerdp-shadow-sesman .*--bind 127.0.0.1 --port 3388" "$OUT/doctor-raw.log" &&
+     grep -q "settings: listens on this computer only (127.0.0.1), port 3388; video: " "$OUT/doctor-words.log" &&
+     grep -q "the server is running under the session manager, and starts with the computer" "$OUT/doctor-words.log"' \
+    "$(head -1 "$OUT/doctor-raw.log")"
 pid_before=$(systemctl show -p MainPID --value freerdp-shadow-sesman)
 as "$TOOL restart" > "$OUT/restart.log" 2>&1
 code=$?

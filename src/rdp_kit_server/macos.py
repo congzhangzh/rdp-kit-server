@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from rdp_kit_server import TOOL, codecs, previous
+from rdp_kit_server import TOOL, codecs, previous, settings
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server
@@ -219,6 +219,8 @@ def restart(record: rec.Record) -> None:
     """restart: the LaunchDaemon's server again (launchctl kickstart -k: stopped, then started)."""
     where = lis.of(record)
     say(f"== restarting {DAEMON}")
+    if not _loaded(f"system/{DAEMON}") and DAEMON_PLIST.exists():  # doctor's fix for a daemon not loaded
+        run(["launchctl", "bootstrap", "system", str(DAEMON_PLIST)], check=False)
     run(["launchctl", "kickstart", "-k", f"system/{DAEMON}"])
     if not wait_listens(where.port, 20, host=where.probe_host()):
         raise Stop(f"{DAEMON} started but does not listen on {where.text()}: {TOOL} doctor")
@@ -230,6 +232,17 @@ def _same_arguments(listen: lis.Listen, video: codecs.Video, udp: bool) -> bool:
     puts our options last (the kit's build/macos/install-daemon.sh, step 6)."""
     now, ours = plist_arguments(), daemon_args(listen, video, udp)
     return now is not None and f"/port:{listen.port}" in now and now[len(now) - len(ours):] == ours
+
+
+DAEMON_LOG = "/var/log/freerdp-shadow/daemon.log"
+
+
+def start_line(record: rec.Record) -> tuple[str, list[str]] | None:
+    """The LaunchDaemon's ProgramArguments: (as a shell would write them, its words)."""
+    import shlex
+
+    argv = plist_arguments()
+    return (shlex.join(argv), argv) if argv else None
 
 
 def running() -> bool:
@@ -415,13 +428,15 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     root_server = run(["pgrep", "-U", "0", "-f", f"^{APP}/Contents/MacOS/freerdp-shadow-cli"],
                       check=False, quiet=True).returncode == 0
     if _loaded(f"system/{DAEMON}") or (root_server and not LEGACY_DAEMON_PLIST.exists()):
-        checks.append(Check("running", OK, f"the LaunchDaemon {DAEMON} is loaded"))
+        # R4 (the product owner's words, item 9): loaded at boot, its server running
+        checks.append(Check("running", OK, f"the server is running {previous.MODE_NAMES['daemon']}, and starts "
+                            "with the Mac"))
     elif _loaded(f"system/{LEGACY_DAEMON}") or LEGACY_DAEMON_PLIST.exists():
         checks.append(Check("running", FIX, f"an older install ({LEGACY}): run `{TOOL} "
                             "install` to move it to the signed server"))
     else:
-        checks.append(Check("running", FIX, f"the LaunchDaemon {DAEMON} is not loaded",
-                            f"{TOOL} install (it loads it again); its log: /var/log/freerdp-shadow/daemon.log"))
+        checks.append(Check("running", FIX, "the server isn't loaded, so nothing listens",
+                            f"{TOOL} restart   (why it stopped: {DAEMON_LOG})"))
     have = _app_version()  # CFBundleShortVersionString: the server's version (20261128.2)
     if bundled and have and have != bundled.version:
         checks.append(Check("version", INFO, f"a newer server comes with this rdp-kit-server: {bundled.version} "
@@ -475,14 +490,11 @@ def _encoder() -> Check:
         return Check("encoder", OFF, "no server to ask")
     out = run([str(cli), "/codec-list"], check=False, quiet=True, timeout=20)
     text = (out.stdout + out.stderr).strip()
-    if "no hardware video encoder" in text or not text:
-        # /codec-list names only AV1 hardware encoders (FreeRDP shadow_server.c: freerdp_av1_hardware_list);
-        # HEVC goes through VideoToolbox, in hardware on every Apple Silicon Mac, the only Macs the kit's
-        # server is built for (the product owner's D2, 4b)
-        if platform.machine() == "arm64":
-            return Check("encoder", OK, "video: HEVC in hardware (VideoToolbox); AV1 and AV2 in software")
-        return Check("encoder", OK, "video: HEVC, AV1 and AV2 in software (no hardware video encoder found)")
-    return Check("encoder", OK, f"video: AV1 on {text.splitlines()[0]} (hardware)")
+    # /codec-list names only AV1 hardware encoders (FreeRDP shadow_server.c: freerdp_av1_hardware_list);
+    # HEVC goes through VideoToolbox, in hardware on every Apple Silicon Mac, the only Macs the kit's
+    # server is built for (the product owner's D2, 4b)
+    hevc = "in hardware (VideoToolbox)" if platform.machine() == "arm64" else "in software"
+    return Check("encoder", OK, settings.encoders(av1=settings.codec_list_name(text), hevc=hevc))
 
 
 def _ssh() -> Check:

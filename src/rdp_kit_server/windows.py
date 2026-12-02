@@ -12,11 +12,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from rdp_kit_server import TOOL, codecs, previous
+from rdp_kit_server import TOOL, codecs, previous, settings
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server, manifest_version
-from rdp_kit_server.checks import FIX, INFO, OFF, OK, Check
+from rdp_kit_server.checks import FIX, INFO, OFF, OK, WARN, Check
 from rdp_kit_server.util import Stop, copy_server, listens, remove_tree, run, say, wait_listens
 
 SERVICE = "FreeRDPShadow"
@@ -758,16 +758,38 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
         say(f"   (unknown item {kind}: left alone)")
 
 
+def start_type(qc: str | None = None) -> str:
+    """The service's START_TYPE from `sc.exe qc` (AUTO_START, DEMAND_START, DISABLED…), "" unknown."""
+    if qc is None:
+        out = run(["sc.exe", "qc", SERVICE], check=False, quiet=True)
+        qc = out.stdout if out.returncode == 0 else ""
+    for line in qc.splitlines():
+        key, _, value = line.partition(":")
+        if key.strip() == "START_TYPE":
+            return value.split()[-1] if value.split() else ""
+    return ""
+
+
+def running_check(state: str, start: str) -> Check:
+    """R3 (the product owner's words, item 9): the server in status's words, the service only in the fix."""
+    if state == "running" and start in ("AUTO_START", "(DELAYED)", ""):
+        return Check("running", OK, f"the server is running {previous.MODE_NAMES['service']}, and starts with Windows")
+    if state == "running":
+        return Check("running", WARN, "the server is running, but won't start with Windows", f"{TOOL} install")
+    return Check("running", FIX, "the server is stopped", f"{TOOL} restart   (why it stopped: {logs_dir()})")
+
+
+def start_line(record: rec.Record) -> tuple[str, list[str]] | None:
+    """The service's command line (sc qc): (as written, its words)."""
+    command = service_command()
+    return (command, _split(command)) if command else None
+
+
 def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     if not record:
         return []
     checks = []
-    state = service_state()
-    if state == "running":
-        checks.append(Check("running", OK, f"the service {SERVICE} runs"))
-    else:
-        checks.append(Check("running", FIX, f"the service {SERVICE} is {state}",
-                            f"in an administrator's PowerShell: Start-Service {SERVICE}; logs in {logs_dir()}"))
+    checks.append(running_check(service_state(), start_type()))
     have = manifest_version(server_dir())
     if not have:
         checks.append(Check("version", FIX, f"{server_dir()} has no server", f"{TOOL} install"))
@@ -826,8 +848,9 @@ def _encoder() -> Check:
     for log in reversed(logs):
         try:
             for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
-                if "AV1 encoder:" in line:
-                    return Check("encoder", OK, "video: " + line[line.index("AV1 encoder:"):].strip())
+                if "AV1 encoder:" in line:  # R5: the log's line in the same words, or where to read it
+                    said = settings.from_log(line)
+                    return Check("encoder", OK, said or f"video encoders: see the server's log, {log}")
         except OSError:
             continue
     cli = server_dir() / "freerdp-shadow-cli.exe"
@@ -835,9 +858,7 @@ def _encoder() -> Check:
         return Check("encoder", OFF, "no server to ask")
     out = run([str(cli), "/codec-list"], check=False, quiet=True, timeout=20)
     text = (out.stdout + out.stderr).strip()
-    if "no hardware video encoder" in text or not text:
-        return Check("encoder", OK, "video: HEVC, AV1 and AV2 in software (no hardware video encoder found)")
-    return Check("encoder", OK, f"video: AV1 on {text.splitlines()[0]} (hardware)")
+    return Check("encoder", OK, settings.encoders(av1=settings.codec_list_name(text)))
 
 
 def _ssh() -> Check:

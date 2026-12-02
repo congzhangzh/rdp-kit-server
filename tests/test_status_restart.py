@@ -137,9 +137,31 @@ def test_macos_restarts_its_daemon_with_kickstart(monkeypatch):
     monkeypatch.setattr(macos, "run", lambda cmd, **k: ran.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""))
     monkeypatch.setattr(macos, "wait_listens", lambda port, seconds, host="127.0.0.1": True)
     macos.restart(record)
-    assert ran == [["launchctl", "kickstart", "-k", f"system/{macos.DAEMON}"]]
+    assert ran == [["launchctl", "print", f"system/{macos.DAEMON}"],
+                   ["launchctl", "kickstart", "-k", f"system/{macos.DAEMON}"]]
     monkeypatch.setattr(macos, "running", lambda: True)
     monkeypatch.setattr(macos, "listens", lambda port, host="127.0.0.1": True)
     monkeypatch.setattr(macos, "connected_count", lambda port: 1)
     running, lines = macos.status(record)
     assert running and lines[0].endswith("as a LaunchDaemon: running") and lines[2] == "1 client connected"
+
+
+def test_macos_restart_loads_a_daemon_that_isnt_loaded(monkeypatch, tmp_path):
+    """doctor's fix for "the server isn't loaded" is restart (item 9): it bootstraps the plist first."""
+    from rdp_kit_server import macos
+
+    plist = tmp_path / "daemon.plist"
+    plist.write_text("<plist/>", encoding="utf-8")
+    monkeypatch.setattr(macos, "DAEMON_PLIST", plist)
+    record = rec.Record(mode="daemon", port=3388, server_version="1", kit_release="k")
+    ran = []
+
+    def run(cmd, **k):
+        ran.append(cmd)
+        return subprocess.CompletedProcess(cmd, 113 if cmd[1] == "print" else 0, "", "")
+
+    monkeypatch.setattr(macos, "run", run)
+    monkeypatch.setattr(macos, "wait_listens", lambda port, seconds, host="127.0.0.1": True)
+    macos.restart(record)
+    assert ran[1:] == [["launchctl", "bootstrap", "system", str(plist)],
+                       ["launchctl", "kickstart", "-k", f"system/{macos.DAEMON}"]]

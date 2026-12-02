@@ -136,6 +136,14 @@ check "install again, nothing to change: exit 0, said so, the same server proces
           ! grep -q updating "$OUT/install-again.log" && [ -n "$before_pid" ] && [ "$before_pid" = "$after_pid" ]')" \
     "exit $code; server process $before_pid -> $after_pid"
 
+# item 9: doctor says the daemon's arguments in words; --raw gives its ProgramArguments
+"$TOOL" doctor --raw > "$OUT/doctor-raw.log" 2>&1
+"$TOOL" doctor > "$OUT/doctor-words.log" 2>&1
+check "doctor: the start line in words, --raw the daemon's own arguments" \
+    "$(ok 'grep -q "freerdp-shadow-cli.*/port:3388" "$OUT/doctor-raw.log" &&
+           grep -q "settings: listens on this computer only (127.0.0.1), port 3388" "$OUT/doctor-words.log"')" \
+    "$(head -1 "$OUT/doctor-raw.log")"
+
 # status and restart (Boss Cong, 2026-12-02): status exit 0 while it runs; restart (launchctl kickstart -k)
 # gives the daemon's server a new process, listening again
 "$TOOL" status > "$OUT/status.log" 2>&1
