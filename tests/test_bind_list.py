@@ -124,8 +124,10 @@ def test_an_update_keeps_the_switch_as_it_keeps_udp():
     assert cli.with_missing(lis.Listen("192.0.2.30", 3388), None, before).missing == "error"
     assert cli.with_missing(None, None, before) is None  # nothing asked: the update keeps everything
     on_socket = SimpleNamespace(socket=lis.DEFAULT_SOCKET, bind="", port=3388, missing_address="")
-    with pytest.raises(Stop, match="a socket"):
+    with pytest.raises(Stop) as e:
         cli.with_missing(None, "error", on_socket)
+    assert str(e.value) == ("--missing-address works with --bind addresses; a socket (--socket) is a file that is "
+                            "always there: leave --missing-address out")
 
 
 @pytest.mark.skipif(not sys.platform.startswith(("linux", "win32", "darwin")), reason="no platform module")
@@ -217,7 +219,7 @@ def test_the_settings_line_names_every_address():
     cli_line = ["x/freerdp-shadow-cli", "/bind-address:127.0.0.1,192.0.2.20,[2001:db8::20]", "/port:3388"]
     assert settings.line(cli_line) == "settings: listens on 127.0.0.1, 192.0.2.20 and [2001:db8::20], port 3388"
     error = [*sesman[:5], "--missing-address", "error", *sesman[5:]]
-    assert settings.line(error).endswith("; other options: --missing-address error")
+    assert settings.line(error) == settings.line(sesman).replace("; video: AV1", "; video: AV1; a missing address at start: refuse to start")
     retry = [*sesman[:5], "--missing-address", "retry", *sesman[5:]]
     assert settings.line(retry) == settings.line(sesman)  # its default: not said
     assert settings.open_without_login(settings.parse(["x/freerdp-shadow-cli", "/bind-address:127.0.0.1,192.0.2.20", "-auth"]))
@@ -270,8 +272,10 @@ def test_the_journal_is_read_for_this_start_only(monkeypatch):
 
 @pytest.mark.parametrize("bind, lines", [
     ("127.0.0.1,192.0.2.20,2001:db8::20", [
-        "192.0.2.20 is reachable by other computers: logins come in over that network",
-        "[2001:db8::20] is reachable by other computers: logins come in over that network"]),
+        "192.0.2.20 is reachable by other computers on that network, without SSH",
+        "[2001:db8::20] is reachable by other computers on that network, without SSH"]),
+    ("192.0.2.20", ["listening on 192.0.2.20:3388: other computers can reach this server directly, without SSH; "
+                    "the password is the only lock"]),
     ("127.0.0.1,::1", ["firewall: nothing to open (the server listens on 127.0.0.1 and [::1] only; clients come in over SSH)"])])
 def test_doctor_warns_per_address_other_computers_reach(bind, lines, monkeypatch, tmp_path):
     record = rec.new(tmp_path, mode="sesman", server_version="1", kit_release="k", port=3388, bind=bind)

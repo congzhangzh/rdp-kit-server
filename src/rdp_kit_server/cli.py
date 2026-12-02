@@ -767,13 +767,14 @@ def doctor_checks() -> tuple[list[Check], bundle.Server | None]:
             checks.append(Check("firewall", OK, f"firewall: nothing to open (the server listens on "
                                 f"{where.addresses()} only; clients come in over SSH)"))
         elif len(where.binds) == 1:
+            # the product owner's words: TLS checks the password before any screen is shown
             checks.append(Check("firewall", WARN, f"listening on {where.text()}: other computers can "
-                                "reach the login screen directly, without SSH",
+                                "reach this server directly, without SSH; the password is the only lock",
                                 f"{TOOL} install --bind 127.0.0.1 (or --socket), "
                                 "then connect over SSH"))
         else:  # a list: one line per address other computers reach (the product owner's words)
-            checks.extend(Check("firewall", WARN, f"{lis.bracketed(a)} is reachable by other computers: logins "
-                                "come in over that network") for a in where.reachable())
+            checks.extend(Check("firewall", WARN, f"{lis.bracketed(a)} is reachable by other computers on that "
+                                "network, without SSH") for a in where.reachable())
     return checks, server
 
 

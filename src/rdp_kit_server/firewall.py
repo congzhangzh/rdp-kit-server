@@ -2,10 +2,11 @@
 (firewalld or ufw), opt-in only, as on Windows and macOS (C9; Boss Cong: "do not auto enable it").
 
 firewalld: the port in its default zone, permanent and now. ufw: an allow rule for each bound
-address other computers reach (any for 0.0.0.0 or ::; a loopback one in a list needs none). TCP, and UDP with --enable-udp. Each command that opens has its
-closing command recorded, so uninstall removes exactly what install added. A loopback address
-or a socket has nothing to open. Root is needed: the session manager's install has it; a
-user-unit install (no root) prints the commands instead.
+address other computers reach (any for 0.0.0.0 or ::; a loopback one in a list needs none). TCP, and
+UDP with --enable-udp. Each command that opens has its closing command recorded, so uninstall
+removes exactly what install added. A loopback address or a socket has nothing to open. Root is
+needed: the session manager's install has it; a user-unit install (no root) prints the commands
+instead.
 """
 
 from __future__ import annotations

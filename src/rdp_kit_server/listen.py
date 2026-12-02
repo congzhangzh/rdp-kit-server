@@ -130,8 +130,8 @@ def from_options(bind: str | None, port: int | None, sock: str | None,
 
 MISSING_NOT_HERE = ("--missing-address is for the Linux session manager: here the server needs every address "
                     "at start")  # the product owner's words
-# ⚠️ words to come from the product owner: --missing-address given with --socket (a socket has no address)
-MISSING_SOCKET = "--missing-address is for addresses (--bind): a socket (--socket) has none to wait for"
+MISSING_SOCKET = ("--missing-address works with --bind addresses; a socket (--socket) is a file that is always "
+                  "there: leave --missing-address out")  # the product owner's words
 
 
 def missing_value(missing: str | None) -> str:

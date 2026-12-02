@@ -204,8 +204,8 @@ def test_doctor_warns_when_other_computers_reach_it(monkeypatch, tmp_path, capsy
     assert checks["port"].status == OK and checks["port"].text == "listening on 0.0.0.0:3388"
     warn = checks["firewall"]
     assert warn.status == WARN
-    assert warn.text == ("listening on 0.0.0.0:3388: other computers can reach the login screen "
-                         "directly, without SSH")
+    assert warn.text == ("listening on 0.0.0.0:3388: other computers can reach this server directly, without "
+                         "SSH; the password is the only lock")
     assert warn.fix == "uvx rdp-kit-server install --bind 127.0.0.1 (or --socket), then connect over SSH"
     # a warning is not a failure: doctor's code stays 0 when nothing else needs a fix
     monkeypatch.setattr(cli, "doctor_checks", lambda: ([c for c in checks.values()], None))

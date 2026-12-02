@@ -48,6 +48,7 @@ class Start:
     hevc_bits: str | None = None
     tls_only: bool = False  # /sec:tls
     no_login: bool = False  # -auth
+    refuse_missing: bool = False  # the session manager's --missing-address error
     other: list[str] = field(default_factory=list)
 
 
@@ -75,7 +76,9 @@ def parse(argv: list[str]) -> Start:
                     s.port = value
                 elif word == "--socket":
                     s.socket = value
-                elif word == "--missing-address" and value != "retry":  # retry is its default: not said
+                elif word == "--missing-address" and value == "error":  # retry is its default: not said
+                    s.refuse_missing = True
+                elif word == "--missing-address" and value != "retry":
                     s.other += [word, value]
                 i += 2
                 continue
@@ -161,6 +164,7 @@ OFF_NAMES = {"hevc": "HEVC", "av1": "AV1", "av2": "AV2", "avc420": "H.264 4:2:0"
 TLS_ONLY = ("security: TLS; the password is checked against this computer's own accounts once the encrypted "
             "connection is set up, before the screen is shown")
 NO_LOGIN = "login: off (anyone who reaches the port sees the screen; keep it on 127.0.0.1 and come in over SSH)"
+REFUSE_MISSING = "a missing address at start: refuse to start"
 NO_H264 = " (but this server has no H.264 encoder: a client that offers only H.264 is refused)"
 
 
@@ -186,6 +190,8 @@ def words(s: Start, system: str = "") -> str:
     if on or off:
         text += "; video: " + (", ".join(on) if on else "none")
         text += "".join(f"; {names[k]}: off" for k in off)
+    if s.refuse_missing:
+        text += f"; {REFUSE_MISSING}"
     if s.tls_only and not s.no_login:  # its sentence holds only while the password is checked
         text += f"; {TLS_ONLY}"
     if s.no_login:
