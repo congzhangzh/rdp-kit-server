@@ -6,6 +6,15 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261202.3
+
+- doctor and status now say, in words, the line the server starts with: where it listens, TCP and UDP, each video codec
+  and its form (e.g. "HEVC up to 4:4:4", "H.264 4:4:4: off") and how logins are checked; `doctor --raw` prints the exact
+  line. Options doctor doesn't know are listed as they are, never hidden. The installed, running and encoder lines are
+  in plain words too (the unit, service or daemon name appears only in a fix), and the encoder line names every codec,
+  in hardware or software. doctor warns if logins were turned off by hand (-auth) on a server other computers can reach. <!-- on update linux, windows, macos: New: doctor and status explain the server's settings in plain words; doctor --raw shows the exact start line. -->
+- macOS: `restart` now also starts a server whose LaunchDaemon isn't loaded.
+
 ## 20261202.2
 
 ### USB, the camera on every system, and no needless restart
