@@ -195,21 +195,26 @@ def test_rollback_brings_the_kept_version_back_and_again_goes_forward(box, capsy
 
 
 @linux_only
-def test_rollback_refuses_and_changes_nothing(box):
+def test_rollback_refuses_and_changes_nothing(box, monkeypatch):
     linux = box.linux
-    with pytest.raises(Stop, match="installed nothing here"):
+    with pytest.raises(Stop, match="hasn't installed anything here, so there is nothing to go back to"):
         linux.back_plan("user-unit")
     linux.install("user-unit", None, old_bundle(box), listen=None)
+    monkeypatch.setattr(previous, "earlier_version", lambda record: "20261130.20")
     with pytest.raises(Stop, match=r"There's no previous version to go back to: rdp-kit-server keeps one at each "
                                    r"update from version \S+ on\. To install an older version: "
-                                   r"uvx rdp-kit-server==<version> install\nNothing was changed\."):
+                                   r"`uvx rdp-kit-server==20261130\.20 install`\nNothing was changed\."):
+        linux.back_plan("user-unit")
+    monkeypatch.setattr(previous, "earlier_version", lambda record: None)  # PyPI can't be reached
+    with pytest.raises(Stop, match=r"on\. Can't reach PyPI to find the earlier version: its versions are listed at "
+                                   r"https://pypi\.org/project/rdp-kit-server/#history\nNothing was changed\."):
         linux.back_plan("user-unit")
     linux.install("user-unit", None, newer(box), listen=None)
     kept = linux.user_opt().with_name("freerdp-host.previous")
     (kept / rec.MARKER).unlink()
     before = snapshot(box.tmp)
     with pytest.raises(Stop, match=r"The kept version is incomplete \(.*has no \.rdp-kit-server\), so going back "
-                                   r"could break the server\. To install it fresh: uvx rdp-kit-server==\S+ install"):
+                                   r"could break the server\. To install it fresh: `uvx rdp-kit-server==\S+ install`"):
         linux.back_plan("user-unit")
     assert snapshot(box.tmp) == before
     (kept / rec.MARKER).write_text("", encoding="utf-8")
@@ -448,15 +453,44 @@ def test_windows_puts_its_firewall_rule_back_for_the_old_address(win):
     assert adds and "localip=192.0.2.5" in adds[0]
 
 
-def test_macos_says_rollback_isnt_there_yet(monkeypatch, capsys):
+def test_macos_says_rollback_isnt_there_yet(monkeypatch, capsys, tmp_path):
     from rdp_kit_server import macos
 
     monkeypatch.setattr(cli, "plat", lambda: macos)
     monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(rec, "find", lambda: [])
     assert cli.main(["rollback"]) == 2
-    out = capsys.readouterr().out
+    assert ("rdp-kit-server hasn't installed anything here, so there is nothing to go back to.\n"
+            "Nothing was changed.") in capsys.readouterr().out
+    record = rec.new(tmp_path, mode="daemon", port=3388, server_version="1", kit_release="k",
+                     tool_version="20261202.3", updated_from="20261130.21")
+    monkeypatch.setattr(rec, "find", lambda: [record])
+    assert cli.main(["rollback"]) == 2
     assert ("Going back isn't available on macOS yet. To install the earlier version: "
-            "uvx rdp-kit-server==<version> install\nNothing was changed.") in out
+            "`uvx rdp-kit-server==20261130.21 install`\nNothing was changed.") in capsys.readouterr().out
+
+
+def test_the_earlier_version_from_the_record_then_from_pypi(monkeypatch):
+    record = rec.Record(mode="sesman", port=3388, server_version="1", kit_release="k", tool_version="20261202.3")
+    monkeypatch.setattr(previous, "pypi_versions", lambda: ["20261128.1", "20261130.21", "20261202.3",
+                                                            "20261202.4", "20261201.9rc1"])
+    assert previous.earlier_version(record) == "20261130.21"
+    record.updated_from = "20261130.20"
+    assert previous.earlier_version(record) == "20261130.20"
+    record.updated_from = ""
+    monkeypatch.setattr(previous, "pypi_versions", lambda: None)
+    assert previous.earlier_version(record) is None
+    record.tool_version = "0.0.0"  # a source checkout
+    assert previous.earlier_version(record) is None
+
+
+def test_an_update_records_what_it_updated_from(monkeypatch):
+    record = rec.Record(mode="sesman", port=3388, server_version="1", kit_release="k", tool_version="20261130.21")
+    monkeypatch.setattr(rec, "__version__", "20261202.3")
+    record.updating_to("2", "k2")
+    assert (record.updated_from, record.tool_version) == ("20261130.21", "20261202.3")
+    record.updating_to("2", "k2")  # the same rdp-kit-server again: what it came from stays
+    assert record.updated_from == "20261130.21"
 
 
 def test_first_is_a_tagged_version():

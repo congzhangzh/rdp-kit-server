@@ -320,13 +320,16 @@ def cmd_rollback(args) -> int:
     """The version the last update replaced, back (and the newer one kept, so rollback again goes
     forward): Linux and Windows; macOS later (the release manager, 2026-12-02)."""
     p = plat()
+    records = rec.find()
+    if not records:
+        say("rdp-kit-server hasn't installed anything here, so there is nothing to go back to.\nNothing was changed.")
+        return 2
     if sys.platform == "darwin":
-        say(f"{p.NO_ROLLBACK}\nNothing was changed.")
+        from rdp_kit_server.previous import earlier_version
+
+        say(f"{p.no_rollback(earlier_version(records[0]))}\nNothing was changed.")
         return 2
-    record = next((r for r in rec.find() if r.mode in ("sesman", "user-unit", "service")), None)
-    if not record:
-        say("rdp-kit-server installed nothing here: there's nothing to go back from.\nNothing was changed.")
-        return 2
+    record = records[0]
     back = p.back_plan(record.mode)  # every refusal, before any password is asked
     if args.dry_run:
         for line in p.describe_back(back):

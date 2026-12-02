@@ -795,7 +795,7 @@ def back_plan(mode: str) -> Back:
     folder = record_dir(mode)
     live = rec.load(folder)
     if not live or not live.path:
-        raise Stop(f"rdp-kit-server installed nothing here as {mode}: there's nothing to go back from.\n"
+        raise Stop(f"rdp-kit-server hasn't installed anything here, so there is nothing to go back to.\n"
                    f"{previous.NOTHING}")
     opt, units, unit, scope = ((OPT, SYSTEM_UNITS, SESMAN, "system") if mode == "sesman"
                                else (user_opt(), user_units(), USER_UNIT, "user"))

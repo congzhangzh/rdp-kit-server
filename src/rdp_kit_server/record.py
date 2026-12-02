@@ -58,6 +58,9 @@ class Record:
     # (congestion.py); off (the system's) by default and in older records
     bbr: bool = False
     tool_version: str = __version__
+    # the rdp-kit-server whose install this one updated (rollback's "the earlier version" where none
+    # is kept); "" for a first install and in older records
+    updated_from: str = ""
     installed: str = field(default_factory=lambda: time.strftime("%Y-%m-%d %H:%M:%S %z"))
     # what was put where, in order; uninstall undoes them last first
     items: list[dict] = field(default_factory=list)
@@ -65,6 +68,8 @@ class Record:
 
     def updating_to(self, server_version: str, kit_release: str) -> None:
         """An update: the server it now has, and the rdp-kit-server that put it there."""
+        if self.tool_version != __version__:
+            self.updated_from = self.tool_version
         self.server_version, self.kit_release, self.tool_version = server_version, kit_release, __version__
 
     def add(self, kind: str, **what) -> None:

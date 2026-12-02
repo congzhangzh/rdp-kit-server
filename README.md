@@ -114,7 +114,8 @@ It removes exactly what install added (it kept a record), nothing else.
   a user with no client connected, after signing out for the others. If an older setting file of yours would stop the
   new options from working, install asks before moving it aside, and uninstall puts it back.
 - **Updating safely.** To see what an update would change, without changing anything:
-  `uvx rdp-kit-server install --dry-run` (no administrator rights needed). Every update keeps the version before it, and
+  `uvx rdp-kit-server install --dry-run` (no administrator rights needed). On Linux and Windows every update keeps the
+  version before it; on macOS not yet: there `rollback` prints the command that installs the earlier version.
   `uvx rdp-kit-server rollback` brings it back in one command (`rollback --dry-run` shows what it would do; `rollback`
   again returns to the newer one). Your desktop choice and your sessions are never touched; connected clients are
   disconnected for a moment.
@@ -246,7 +247,7 @@ uvx rdp-kit-server uninstall
 - **Linux：** 安装时自动选择模式：GNOME 上用会话管理器（登录前也能连接）；其他桌面用你自己的桌面。用 `--mode sesman|user-unit|headless` 可自行指定。
 - **macOS：** FreeRDP Shadow 需要两项权限：“录屏与系统录音”和“辅助功能”。缺少时，如果你就在这台 Mac 前，install 会替你打开“系统设置”里的这两处，在那里允许 FreeRDP Shadow 即可。尚未允许时 `doctor` 会提示。已使用 Developer ID 签名：之后的更新应当会保留权限。从较早的未签名版本第一次更新时会再询问一次：先删除旧的 FreeRDP Shadow 条目（−），再允许新的。
 - **更新：** 再次运行 install 会就地更新，并保留你的选择。使用会话管理器时，更新会让已连接的客户端短暂断开；会话本身还在，可以马上重新连接。有客户端连接时，install 会先问你。新设置会在用户的服务器下次启动时生效：没有客户端连接的用户在下次连接时生效，其他用户在注销之后生效。如果你以前的某个设置文件会让新选项不起作用，install 会先问你，再把它移到一边；uninstall 会把它放回去。
-- **安全地更新。** 想先看看更新会改什么、又不做任何改动：`uvx rdp-kit-server install --dry-run`（不需要管理员权限）。每次更新都会保留之前的版本，`uvx rdp-kit-server rollback` 一条命令就能换回（`rollback --dry-run` 显示它会做什么；再运行一次 `rollback` 就回到较新的版本）。你的桌面选择和会话永远不会被动；已连接的客户端会断开片刻。
+- **安全地更新。** 想先看看更新会改什么、又不做任何改动：`uvx rdp-kit-server install --dry-run`（不需要管理员权限）。在 Linux 和 Windows 上，每次更新都会保留之前的版本；macOS 上暂时还不会：在那里 `rollback` 会打印出安装之前版本的命令。`uvx rdp-kit-server rollback` 一条命令就能换回（`rollback --dry-run` 显示它会做什么；再运行一次 `rollback` 就回到较新的版本）。你的桌面选择和会话永远不会被动；已连接的客户端会断开片刻。
 - **摄像头：** 客户端可以把摄像头共享到这个桌面：Windows 11 和 Windows Server 2025，以及装有 v4l2loopback 的 Linux。在 Linux 上，`uvx rdp-kit-server install --enable-camera` 会把它设置好（默认关闭）：以“FreeRDP Camera”的名字加载 v4l2loopback，现在和以后每次开机都会加载，并把你加入 `video` 组；之后请完全注销一次（或重启）。`--disable-camera` 撤销它，uninstall 会把它删掉。它会改动系统，所以在任何模式下，install 都会为这一步向你要一次密码（sudo）。如果没有装 v4l2loopback 软件包，install 会打印适合你的发行版的安装命令。macOS：暂不支持（需要两个 Apple 描述文件，并在真实的 Mac 上测试）。
 - **共享驱动器（Linux，预览）：** 客户端共享的文件夹或驱动器在连接期间会出现在 `~/RemoteDrives/<名字>`，断开后就消失。它是你自己的挂载，这台电脑上的其他人看不到。要共享，可以用 RDP Kit Client 的“设备”页 → “共享文件夹”；或者 FreeRDP 的 `/drive:<名字>,<文件夹>`；或者 Windows 远程桌面的“本地资源 → 详细信息… → 驱动器”。它需要软件包 `fuse3`；缺少时 `doctor` 会告诉你。
 - **已锁定的桌面：** 如果你的 GNOME 桌面已锁定，用你账户的密码通过 RDP 登录会把它解锁，你只需要输入一次密码。这时这台电脑自己的屏幕也会显示解锁后的桌面：坐在它前面的任何人都能看到并使用它。断开连接后它会重新锁定。
@@ -343,7 +344,7 @@ uvx rdp-kit-server uninstall
 - **Linux：** モードは自動で選びます。GNOME ではセッションマネージャー（ログイン前でも接続可能）、ほかのデスクトップでは自分のデスクトップ。`--mode sesman|user-unit|headless` で自分で選べます。
 - **macOS：** FreeRDP Shadow には二つの許可が必要です：画面収録とシステムオーディオ録音、およびアクセシビリティ。足りないときに Mac の前にいれば、install がシステム設定の両方の画面を開くので、そこで FreeRDP Shadow を許可してください。未許可なら `doctor` が知らせます。Developer ID で署名済み：以降の更新では許可が保持されるはずです。署名のない以前の版からの最初の更新では、もう一度確認されます。古い FreeRDP Shadow の項目を削除し（−）、新しいものを許可してください。
 - **更新：** install をもう一度実行すると、その場で更新され、選んだ設定は保たれます。セッションマネージャーでは、更新すると接続中のクライアントが一瞬切断されます。セッションはそのまま残り、すぐに接続し直せます。クライアントが接続しているときは、install が先に確認します。新しい設定は、そのユーザーのサーバーが次に起動したときに反映されます。クライアントが接続していないユーザーは次の接続で、ほかのユーザーはサインアウトした後です。以前の設定ファイルのせいで新しいオプションが効かない場合、install は確認してからそれを脇へ移し、uninstall で元に戻します。
-- **安全に更新する。** 何も変えずに、更新で何が変わるかを見るには：`uvx rdp-kit-server install --dry-run`（管理者権限は不要）。更新のたびに前のバージョンが保存され、`uvx rdp-kit-server rollback` の一つのコマンドで戻せます（`rollback --dry-run` で何をするかを表示、もう一度 `rollback` で新しい方に戻ります）。デスクトップの選択とセッションには一切触れません。接続中のクライアントは一瞬切断されます。
+- **安全に更新する。** 何も変えずに、更新で何が変わるかを見るには：`uvx rdp-kit-server install --dry-run`（管理者権限は不要）。Linux と Windows では、更新のたびに前のバージョンが保存されます。macOS ではまだです。macOS の `rollback` は、前のバージョンを入れるコマンドを表示します。`uvx rdp-kit-server rollback` の一つのコマンドで戻せます（`rollback --dry-run` で何をするかを表示、もう一度 `rollback` で新しい方に戻ります）。デスクトップの選択とセッションには一切触れません。接続中のクライアントは一瞬切断されます。
 - **カメラ：** クライアントのカメラをこのデスクトップで使えます：Windows 11 と Windows Server 2025、v4l2loopback を入れた Linux。Linux では `uvx rdp-kit-server install --enable-camera` で準備できます（既定はオフ）。v4l2loopback を「FreeRDP Camera」として今すぐと起動のたびに読み込み、あなたをグループ `video` に加えます。そのあと一度、完全にサインアウト（または再起動）してください。`--disable-camera` で元に戻り、uninstall で取り除かれます。システムを変更するので、どのモードでも install はその部分のために一度だけパスワード（sudo）を求めます。v4l2loopback のパッケージが入っていない場合は、install がお使いのディストリビューション用のコマンドを表示します。macOS：まだ未対応です（Apple のプロファイル2つと、実機の Mac でのテストが必要です）。
 - **共有ドライブ（Linux、プレビュー）：** クライアントが共有したフォルダーやドライブは、接続中は `~/RemoteDrives/<名前>` に現れ、切断すると消えます。あなた自身のマウントなので、このコンピューターのほかの人には見えません。共有するには、RDP Kit Client の「デバイス」タブ →「共有フォルダー」、FreeRDP の `/drive:<名前>,<フォルダー>`、または Windows のリモート デスクトップの「ローカル リソース → 詳細 → ドライブ」を使います。パッケージ `fuse3` が必要で、ないときは `doctor` が教えてくれます。
 - **ロックされたデスクトップ：** GNOME のデスクトップがロックされていても、自分のアカウントのパスワードで RDP からログインするとロックが解除されるので、パスワードは一度だけ入力すれば済みます。このとき、このコンピューター自体の画面にもロック解除されたデスクトップが表示されます。その前にいる人は誰でも見たり操作したりできます。切断すると再びロックされます。
@@ -479,7 +480,8 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
   connecté, après sa déconnexion de la session pour les autres. Si un ancien fichier de réglages à vous empêche les
   nouvelles options d’agir, install demande avant de le mettre de côté, et uninstall le remet en place.
 - **Mettre à jour sans risque.** Pour voir ce qu’une mise à jour changerait, sans rien changer :
-  `uvx rdp-kit-server install --dry-run` (sans droits d’administrateur). Chaque mise à jour garde la version d’avant, et
+  `uvx rdp-kit-server install --dry-run` (sans droits d’administrateur). Sous Linux et Windows, chaque mise à jour garde
+  la version d’avant ; sous macOS, pas encore : `rollback` y affiche la commande qui installe la version précédente.
   `uvx rdp-kit-server rollback` la ramène en une commande (`rollback --dry-run` montre ce qu’il ferait ; `rollback` à
   nouveau revient à la plus récente). Votre choix de bureau et vos sessions ne sont jamais touchés ; les clients
   connectés sont déconnectés un instant.

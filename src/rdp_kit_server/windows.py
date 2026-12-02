@@ -403,7 +403,8 @@ def back_plan(mode: str) -> Back:
     folder = record_dir(mode)
     live = rec.load(folder)
     if not live or not live.path:
-        raise Stop(f"rdp-kit-server installed nothing here: there's nothing to go back from.\n{previous.NOTHING}")
+        raise Stop(f"rdp-kit-server hasn't installed anything here, so there is nothing to go back to.\n"
+                   f"{previous.NOTHING}")
     kept, why = previous.load(folder, server_dir())
     kept = previous.check(kept, why, live)
     options = options_of(kept.service.decode("utf-8", "replace"))

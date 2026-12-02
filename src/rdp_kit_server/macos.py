@@ -278,9 +278,14 @@ def plist_arguments(plist: Path = DAEMON_PLIST) -> list[str] | None:
         return None
 
 
-# the product owner's macOS refusal (drafts/safe-update-words.v1, B)
-NO_ROLLBACK = ("Going back isn't available on macOS yet. To install the earlier version: "
-               "uvx rdp-kit-server==<version> install")
+# the product owner's macOS refusal (drafts/safe-update-words.v1, B; the version filled in, v1a)
+NO_ROLLBACK = "Going back isn't available on macOS yet."
+
+
+def no_rollback(version: str | None) -> str:
+    from rdp_kit_server.previous import older_install
+
+    return f"{NO_ROLLBACK} {older_install(version, 'To install the earlier version')}"
 
 
 def describe(p: Plan) -> list[str]:
@@ -319,8 +324,7 @@ def describe(p: Plan) -> list[str]:
         out += [f"   {UNTOUCHED}", f"   {DRY_NOW}"]
     else:
         out.append(f"   starts {DAEMON} and {AGENT}")
-    back = (NO_ROLLBACK.replace("<version>", old.tool_version) if old
-            else f"a first install: `{TOOL} uninstall` removes it again.")
+    back = no_rollback(old.tool_version) if old else f"a first install: `{TOOL} uninstall` removes it again."
     out += ["", "7. The way back", f"   {back}", "", DRY_LAST]
     return out
 

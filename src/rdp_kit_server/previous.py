@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -57,8 +58,41 @@ def server_of(server_folder: Path) -> Path:
     return server_folder.with_name(server_folder.name + SUFFIX)
 
 
-def older_install(version: str | None) -> str:
-    return f"uvx rdp-kit-server=={version or '<version>'} install"
+HISTORY = ("Can't reach PyPI to find the earlier version: its versions are listed at "
+           "https://pypi.org/project/rdp-kit-server/#history")
+
+
+def older_install(version: str | None, lead: str = "To install an older version") -> str:
+    """The product owner's line with a command that can be pasted as it is (never a placeholder:
+    Boss Cong's rule since 20261130.19); the history link when the version can't be known."""
+    return f"{lead}: `uvx rdp-kit-server=={version} install`" if version else HISTORY
+
+
+def pypi_versions(timeout: float = 5.0) -> list[str] | None:
+    """rdp-kit-server's releases on PyPI (its JSON API), None when it can't be reached."""
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen("https://pypi.org/pypi/rdp-kit-server/json", timeout=timeout) as reply:
+            return list(json.loads(reply.read().decode("utf-8")).get("releases", {}))
+    except (OSError, ValueError):
+        return None
+
+
+def earlier_version(record: rec.Record) -> str | None:
+    """The rdp-kit-server release just before the one that installed what runs now: the record's
+    updated_from when it has one, else the newest PyPI release older than its tool_version (asked
+    then); None when neither can tell."""
+    from rdp_kit_server.notes import version_key
+
+    if version_key(record.updated_from):
+        return record.updated_from
+    mine = version_key(record.tool_version)
+    if not mine:
+        return None
+    found = [v for v in pypi_versions() or []
+             if re.fullmatch(r"\d{8}\.\d+", v) and (k := version_key(v)) and k < mine]
+    return max(found, key=version_key) if found else None
 
 
 @dataclass
@@ -134,17 +168,17 @@ def check(kept: Kept | None, why: str, live: rec.Record) -> Kept:
     """The refusals of `rollback` (the product owner's words), each before anything changes."""
     if kept is None and why == "none":
         raise Stop(f"There's no previous version to go back to: rdp-kit-server keeps one at each update from "
-                   f"version {FIRST} on. To install an older version: {older_install(None)}\n{NOTHING}")
+                   f"version {FIRST} on. {older_install(earlier_version(live))}\n{NOTHING}")
     if kept is None:
-        raise Stop(f"The kept version is incomplete ({why}), so going back could break the server. To install "
-                   f"it fresh: {older_install(None)}\n{NOTHING}")
+        raise Stop(f"The kept version is incomplete ({why}), so going back could break the server. "
+                   f"{older_install(earlier_version(live), 'To install it fresh')}\n{NOTHING}")
     if (kept.live_server, kept.live_kit) != (live.server_version, live.kit_release) or kept.record.mode != live.mode:
-        raise Stop(f"The kept version no longer matches this server (it was installed again since). To install "
-                   f"an older version: {older_install(kept.record.tool_version)}\n{NOTHING}")
+        raise Stop(f"The kept version no longer matches this server (it was installed again since). "
+                   f"{older_install(kept.record.tool_version)}\n{NOTHING}")
     what = whole(kept)
     if what:
-        raise Stop(f"The kept version is incomplete ({what}), so going back could break the server. To install "
-                   f"it fresh: {older_install(kept.record.tool_version)}\n{NOTHING}")
+        raise Stop(f"The kept version is incomplete ({what}), so going back could break the server. "
+                   f"{older_install(kept.record.tool_version, 'To install it fresh')}\n{NOTHING}")
     return kept
 
 
