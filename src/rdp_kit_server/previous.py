@@ -268,7 +268,8 @@ def _digests(folder: Path) -> dict[str, str] | None:
 # an install that would change nothing restarts nothing (the product owner's live check of
 # 20261202.1, his "update fear": a no-op install dropped the clients); the product owner's words
 NOTHING_TO_CHANGE = ("Nothing to change: this server is already FreeRDP {version} (kit {kit}) with the same "
-                     "settings. Nothing was restarted.")
+                     "settings. Nothing was restarted. If you changed the server's own settings, "
+                     f"{TOOL} restart makes it read them.")
 # the dry run's section 6 for it (the product owner's words, installer-usb-camera-words.v1 B1)
 DRY_NOTHING = "   no restart: nothing changes, so no client is disconnected"
 
@@ -364,12 +365,13 @@ def clients_now(count: int) -> str:
 # status and restart (Boss Cong, 2026-12-02: "could the tool provide restart and status commands? First,
 # they're easy to use; second, even if the server is the same, the parameters may differ": the
 # server reads settings install doesn't own, e.g. ~/.config/freerdp/shadow/shadow.conf, only at its
-# start). ⚠️ every line here: words to come from the product owner
-STATUS_NONE = "rdp-kit-server hasn't installed anything here."
-RESTART_NONE = "rdp-kit-server hasn't installed anything here, so there is nothing to restart."
-RESTART_NO = "Not restarted: nothing was changed."
-MODE_NAMES = {"sesman": "the session manager", "user-unit": "your own desktop", "service": "a Windows service",
-              "daemon": "a LaunchDaemon"}
+# start). The product owner's words (rdp-product-plan drafts/installer-status-restart-words.v1.md)
+STATUS_NONE = f"rdp-kit-server hasn't installed a server here: {TOOL} install"
+RESTART_NONE = "rdp-kit-server hasn't installed a server here, so there is nothing to restart."
+RESTART_NO = "Not restarted; nothing was changed."
+RESTART_WHY = "restart the server so it reads its settings again"
+MODE_NAMES = {"sesman": "under the session manager", "user-unit": "for your own desktop",
+              "service": "as a Windows service", "daemon": "as a LaunchDaemon"}
 
 
 def status_lines(record, running: bool, listening: bool, clients: int, system: str,
@@ -381,12 +383,12 @@ def status_lines(record, running: bool, listening: bool, clients: int, system: s
     where = lis.of(record)
     mode = MODE_NAMES.get(record.mode, record.mode)
     state = ("running" if listening else "running, but not listening yet") if running else "stopped"
-    lines = [f"FreeRDP shadow server {record.server_version} (kit {record.kit_release}), {mode}: {state}",
+    lines = [f"FreeRDP Shadow server {record.server_version} (kit {record.kit_release}), {mode}: {state}",
              f"listening on {where.text()}" + (" (TCP and UDP)" if record.udp else ""),
              "1 client connected" if clients == 1 else f"{clients} clients connected",
              codecs.summary(codecs.of(record), system), *(extra or [])]
     if not running:
-        lines.append(f"to start it: {TOOL} restart; to see why it stopped: {TOOL} doctor")
+        lines.append(f"To start it: {TOOL} restart. To see why it stopped: {TOOL} doctor")
     return lines
 
 

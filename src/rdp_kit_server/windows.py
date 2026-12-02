@@ -591,7 +591,7 @@ def restart(record: rec.Record) -> None:
     run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", f"Restart-Service -Name {SERVICE} -Force"])
     if not wait_listens(where.port, 20, host=where.probe_host()):
         raise Stop(f"the service {SERVICE} started but does not listen on {where.text()}: see {logs_dir()}")
-    say(f"Restarted: the server runs again, listening on {where.text()}.")  # ⚠️ words: the product owner
+    say(f"Restarted: the server is running again, listening on {where.text()}.")
 
 
 def kept_check(record: rec.Record) -> Check | None:

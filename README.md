@@ -23,6 +23,12 @@ FreeRDP's server (AV1 video, sound, camera) the way each system expects, checks 
 
    One line per check; a problem comes with the fix.
 
+   - `uvx rdp-kit-server status`: the server at a glance (running or not, where it listens, how many clients are
+     connected), with no administrator rights. `doctor` stays the deep check.
+   - `uvx rdp-kit-server restart`: after you change the server's own settings (such as
+     ~/.config/freerdp/shadow/shadow.conf, which install doesn't touch), the server reads them again. It asks first
+     if clients are connected; their sessions stay.
+
 ## Connect from another computer
 
 The server listens on this computer only (127.0.0.1, port 3388); clients come in over SSH:
@@ -190,6 +196,9 @@ It removes exactly what install added (it kept a record), nothing else.
 
    每项检查一行；有问题时附带修复方法。
 
+   - `uvx rdp-kit-server status`：一眼看清服务器（是否在运行、监听在哪里、连着几个客户端），不需要管理员权限。`doctor` 仍是深入检查。
+   - `uvx rdp-kit-server restart`：你改了服务器自己的设置后（比如 ~/.config/freerdp/shadow/shadow.conf，安装程序不会碰它），让服务器重新读取。如果有客户端连着，会先问你；它们的会话保留。
+
 ## 从另一台电脑连接
 
 服务器只在本机监听（127.0.0.1，端口 3388）；客户端通过 SSH 连接：
@@ -287,6 +296,9 @@ uvx rdp-kit-server uninstall
    ```
 
    チェックごとに一行。問題があれば直し方も表示します。
+
+   - `uvx rdp-kit-server status`：サーバーの状態がひと目でわかります（動いているか、どこで待ち受けているか、何台のクライアントが接続中か）。管理者権限は不要です。詳しい確認は引き続き `doctor` です。
+   - `uvx rdp-kit-server restart`：サーバー自身の設定（インストーラーが触らない ~/.config/freerdp/shadow/shadow.conf など）を変えた後、サーバーに読み直させます。クライアントが接続中なら先に確認し、セッションは残ります。
 
 ## 別のコンピューターから接続
 
@@ -387,6 +399,12 @@ retire proprement.
    ```
 
    Une ligne par vérification ; un problème vient avec sa solution.
+
+   - `uvx rdp-kit-server status` : le serveur en un coup d’œil (en marche ou non, où il écoute, combien de clients
+     sont connectés), sans droits d’administrateur. `doctor` reste la vérification approfondie.
+   - `uvx rdp-kit-server restart` : après avoir changé les réglages propres du serveur (par ex.
+     ~/.config/freerdp/shadow/shadow.conf, que l’installation ne touche pas), le serveur les relit. Il demande
+     d’abord si des clients sont connectés ; leurs sessions restent.
 
 ## Se connecter depuis un autre ordinateur
 

@@ -830,8 +830,7 @@ def status(record: rec.Record) -> tuple[bool, list[str]]:
     extra = []
     if record.mode == "sesman":
         users = shadow_users()
-        extra.append(f"users' shadow servers running: {', '.join(users)}" if users else
-                     "users' shadow servers running: none")  # ⚠️ words to come from the product owner
+        extra.append(f"users with a shadow server running: {', '.join(users) or 'none'}")
     if record.camera:
         extra.append("camera: on")
     if record.usb:
@@ -865,7 +864,7 @@ def restart(record: rec.Record) -> None:
         raise Stop(f"{unit} started but does not listen on {where.text()}: {TOOL} doctor")
     if record.mode == "sesman":
         stop_idle_shadows(why="restart")
-    say(f"Restarted: the server runs again, listening on {where.text()}.")  # ⚠️ words: the product owner
+    say(f"Restarted: the server is running again, listening on {where.text()}.")
 
 
 def shadow_users() -> list[str]:
@@ -1376,6 +1375,10 @@ def stop_idle_shadows(table: str | None = None, why: str = "update") -> None:
             busy = unix_connected(str(sock))
             if not busy:
                 break
+        if busy and why == "restart":  # the product owner's words (status/restart 12)
+            say(f"== {name}'s shadow server is in use: its client was disconnected for a moment and the session "
+                f"stays; that server keeps its old settings until {name} signs out.")
+            continue
         if busy:
             say(f"== {name}'s shadow server had a client: the {why} disconnected it for a moment (the session "
                 f"stays); this server keeps its old settings until it starts again (after {name} signs out).")
@@ -1383,7 +1386,9 @@ def stop_idle_shadows(table: str | None = None, why: str = "update") -> None:
         out = run(["systemctl", "--user", f"--machine={name}@.host", "stop", "freerdp-sesman-shadow.service"],
                   check=False, quiet=True)
         if out.returncode == 0:
-            say(f"== {name}'s shadow server had no client: stopped, it starts with the new settings at the "
+            say(f"== {name}'s shadow server was idle: stopped; it starts with the new settings at the next "
+                "connection." if why == "restart" else
+                f"== {name}'s shadow server had no client: stopped, it starts with the new settings at the "
                 "next connection")
 
 

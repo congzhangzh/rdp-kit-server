@@ -16,7 +16,8 @@ from rdp_kit_server import __version__, cli, previous
 from rdp_kit_server import record as rec
 
 LINE = ("Nothing to change: this server is already FreeRDP 20261130.6 (kit k7) with the same settings. "
-        "Nothing was restarted.")
+        "Nothing was restarted. If you changed the server's own settings, uvx rdp-kit-server restart makes it "
+        "read them.")
 
 
 @pytest.fixture

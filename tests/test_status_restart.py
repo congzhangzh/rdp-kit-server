@@ -43,13 +43,14 @@ def test_status_says_it_at_a_glance_and_exits_as_lsb(linux_cli, capsys):
     capsys.readouterr()
     assert cli.main(["status"]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0] == "FreeRDP shadow server 20261130.6 (kit k7), your own desktop: running"
+    assert lines[0] == "FreeRDP Shadow server 20261130.6 (kit k7), for your own desktop: running"
     assert lines[1] == "listening on 127.0.0.1:3388 (TCP and UDP)" and lines[2] == "0 clients connected"
     assert lines[3].startswith("Video: ")
     u.state["active"] = False
     assert cli.main(["status"]) == 3
     out = capsys.readouterr().out
-    assert ": stopped" in out and "to start it: uvx rdp-kit-server restart" in out
+    assert ": stopped" in out
+    assert "To start it: uvx rdp-kit-server restart. To see why it stopped: uvx rdp-kit-server doctor" in out
     assert not any(cmd[:1] == ["systemctl"] and ({"restart", "stop", "start"} & set(cmd)) for cmd in u.ran)
 
 
@@ -61,7 +62,7 @@ def test_restart_of_the_users_own_desktop_needs_no_rights(linux_cli, capsys):
     capsys.readouterr()
     assert cli.main(["restart"]) == 0
     assert ["systemctl", "--user", "restart", "freerdp-shadow.service"] in u.ran and not u.asked
-    assert "Restarted: the server runs again, listening on 127.0.0.1:3388." in capsys.readouterr().out
+    assert "Restarted: the server is running again, listening on 127.0.0.1:3388." in capsys.readouterr().out
 
 
 @linux_only
@@ -119,7 +120,7 @@ def test_windows_restarts_its_service_and_says_its_status(win, monkeypatch, caps
     monkeypatch.setattr(w, "service_state", lambda: "running")
     monkeypatch.setattr(w, "listens", lambda port, host="127.0.0.1": True)
     running, lines = w.status(record)
-    assert running and lines[0] == "FreeRDP shadow server 20261130.6 (kit k7), a Windows service: running"
+    assert running and lines[0] == "FreeRDP Shadow server 20261130.6 (kit k7), as a Windows service: running"
     win.state["ran"].clear()
     w.restart(record)
     assert win.state["ran"] == [["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
@@ -141,4 +142,4 @@ def test_macos_restarts_its_daemon_with_kickstart(monkeypatch):
     monkeypatch.setattr(macos, "listens", lambda port, host="127.0.0.1": True)
     monkeypatch.setattr(macos, "connected_count", lambda port: 1)
     running, lines = macos.status(record)
-    assert running and lines[0].endswith("a LaunchDaemon: running") and lines[2] == "1 client connected"
+    assert running and lines[0].endswith("as a LaunchDaemon: running") and lines[2] == "1 client connected"

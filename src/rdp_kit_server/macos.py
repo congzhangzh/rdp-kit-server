@@ -222,7 +222,7 @@ def restart(record: rec.Record) -> None:
     run(["launchctl", "kickstart", "-k", f"system/{DAEMON}"])
     if not wait_listens(where.port, 20, host=where.probe_host()):
         raise Stop(f"{DAEMON} started but does not listen on {where.text()}: {TOOL} doctor")
-    say(f"Restarted: the server runs again, listening on {where.text()}.")  # ⚠️ words: the product owner
+    say(f"Restarted: the server is running again, listening on {where.text()}.")
 
 
 def _same_arguments(listen: lis.Listen, video: codecs.Video, udp: bool) -> bool:

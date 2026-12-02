@@ -492,7 +492,7 @@ def cmd_restart(args) -> int:
     inner = ["_do", "restart", "--mode", record.mode]
     system = bool(record.path) and rec.system_dir() in (record.path.parent, *record.path.parent.parents)
     if p.needs_admin(record.mode) and system and not is_admin():
-        return run_as_admin(inner, ["restart the server, so it reads its settings again"])  # ⚠️ PO words
+        return run_as_admin(inner, [previous.RESTART_WHY])
     return _do(_inner_parser().parse_args(inner[1:]))
 
 
@@ -851,12 +851,11 @@ def parser() -> argparse.ArgumentParser:
     k.add_argument("word", nargs="?", choices=["gnome", "plasma", "sway"],
                    help="gnome (the default), plasma or sway; without it, says which one you have")
     k.set_defaults(run=cmd_desktop)
-    # ⚠️ --help words to come from the product owner
     s = sub.add_parser("status", help="is the server running, where it listens, how many clients are connected "
-                       "(read-only)")
+                       "(read-only, no administrator rights)")
     s.set_defaults(run=cmd_status)
-    rs = sub.add_parser("restart", help="start the server again, so it reads its settings again (connected "
-                        "clients are asked about first)")
+    rs = sub.add_parser("restart", help="start the server again so it reads its settings again (asks first if "
+                        "clients are connected)")
     rs.set_defaults(run=cmd_restart)
     d = sub.add_parser("doctor", help="check it, read-only, with a fix for each problem")
     d.add_argument("--json", action="store_true")

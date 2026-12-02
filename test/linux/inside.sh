@@ -302,7 +302,7 @@ code=$?
 pid_after=$(systemctl show -p MainPID --value freerdp-shadow-sesman)
 check "restart: exit 0, a new session manager process, listening again" \
     '[ $code = 0 ] && [ "$pid_before" != "$pid_after" ] && [ "$pid_after" != 0 ] && [ "$(listeners)" = "0100007F:0D3C" ] &&
-     grep -q "Restarted: the server runs again" "$OUT/restart.log"' "exit $code; MainPID $pid_before -> $pid_after"
+     grep -q "Restarted: the server is running again" "$OUT/restart.log"' "exit $code; MainPID $pid_before -> $pid_after"
 
 # the administrator's own settings beside the server's certificate (the USB switch lives there):
 # uninstall takes the certificate and keeps them
