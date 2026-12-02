@@ -1,6 +1,7 @@
 # rdp-kit-server on a Windows CI runner (thrown away afterwards; never on a machine of yours):
 #
 #   test/windows.ps1 -Wheels <folder with this platform's wheel> -ClientDir <the kit's client> -Out <folder>
+#                    [-OldWheels <the released rdp-kit-server's wheel, for the safe update's rollback checks>]
 #
 # The wheel into a venv, as uvx would take it; then install -> doctor all green -> logins and a
 # session of the kit's own client (a local Windows user made for the test, as the kit's
@@ -8,7 +9,7 @@
 # installed" -> nothing left behind: services, folders, the Ctrl+Alt+Del policy, firewall rules,
 # listening ports, processes. The runner's shell is already elevated, so install runs without
 # the UAC prompt here. It fails when a check fails.
-param([string]$Wheels, [string]$ClientDir, [string]$Out)
+param([string]$Wheels, [string]$ClientDir, [string]$Out, [string]$OldWheels = "")
 $ErrorActionPreference = "Continue"
 $env:PYTHONUTF8 = "1"
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -181,6 +182,117 @@ Start-Sleep -Seconds 3
 # the hand install's own leftover: its server made a certificate in SYSTEM's profile before ours came,
 # so ours didn't record it (not its to remove); its administrator removes it by hand
 Remove-Item -Recurse -Force "$env:WINDIR\System32\config\systemprofile\AppData\Roaming\FreeRDP" -ErrorAction SilentlyContinue
+
+# ---- the safe update (the release manager, 2026-12-02): the released rdp-kit-server (PyPI, -OldWheels)
+# installs; this one's install --dry-run changes nothing (files, the service's command line and process,
+# the firewall); the update keeps the old version; rollback --dry-run changes nothing; rollback brings the
+# old one back (its record byte for byte, the service's command line as it was), running and listening;
+# rollback again goes forward; a firewall rule the update closed is opened again; with nothing kept,
+# rollback refuses and changes nothing; uninstall leaves nothing, the kept version included
+function Fingerprint {
+    $root = "$env:ProgramFiles\rdp-kit-server", "$env:ProgramData\rdp-kit-server"
+    & {
+        foreach ($d in $root) {
+            if (Test-Path $d) {
+                Get-ChildItem -Recurse -Force -File $d | Where-Object { $_.FullName -notlike "$env:ProgramData\rdp-kit-server\logs\*" } |
+                    ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.Substring(0, 16)) $($_.FullName)" }
+            }
+        }
+        $s = Get-CimInstance Win32_Service -Filter "Name='FreeRDPShadow'" -ErrorAction SilentlyContinue
+        if ($s) { "service $($s.State) $($s.ProcessId) $($s.PathName)" }
+        Get-NetFirewallRule -DisplayName "rdp-kit-server FreeRDPShadow" -ErrorAction SilentlyContinue |
+            Get-NetFirewallAddressFilter | ForEach-Object { "firewall $($_.LocalAddress)" }
+    } | Sort-Object
+}
+function ServiceLine { (Get-CimInstance Win32_Service -Filter "Name='FreeRDPShadow'").PathName }
+function Manifest([string]$Dir) { ((Get-Content "$Dir\MANIFEST" -TotalCount 1) | Select-String -Pattern '\d{8}\.\d+').Matches[0].Value }
+function Sha([string]$File) { (Get-FileHash $File -Algorithm SHA256).Hash }
+function WaitListen { foreach ($i in 1..20) { if (Listening 3388) { break }; Start-Sleep -Seconds 1 } }
+$srv = "$env:ProgramFiles\rdp-kit-server\server"
+$rd = "$env:ProgramData\rdp-kit-server"
+if ($OldWheels -and (Get-ChildItem "$OldWheels\*.whl" -ErrorAction SilentlyContinue)) {
+    uv venv "$Out\venv-old" 2>&1 | Out-File "$Out\pip-old.log"
+    uv pip install --python "$Out\venv-old" --no-index --find-links $OldWheels rdp-kit-server 2>&1 | Out-File -Append "$Out\pip-old.log"
+    $old = "$Out\venv-old\Scripts\rdp-kit-server.exe"
+    $oldv = (& $old --version) -replace 'rdp-kit-server ', ''
+    & $old install --disable-av2 2>&1 | Out-File "$Out\safe-install-old.log"
+    $code = $LASTEXITCODE
+    WaitListen
+    $oldFreerdp = Manifest $srv
+    Copy-Item "$rd\install.json" "$Out\safe-record-old.json"
+    $oldLine = ServiceLine
+    Check "safe update: the released rdp-kit-server $oldv (PyPI) installs FreeRDP $oldFreerdp" ($code -eq 0 -and (Listening 3388)) "exit $code"
+
+    $fp1 = Fingerprint
+    & $tool install --disable-hevc --enable-av2 --dry-run 2>&1 | Tee-Object "$Out\safe-dry-run.log"
+    $code = $LASTEXITCODE
+    $fp2 = Fingerprint
+    $dry = Get-Content "$Out\safe-dry-run.log" -Raw
+    Check "safe update: install --dry-run changes nothing at all, the service not even restarted" `
+        ($code -eq 0 -and -not (Compare-Object $fp1 $fp2)) "exit $code; $((Compare-Object $fp1 $fp2 | Select-Object -First 2 | ForEach-Object { $_.InputObject }) -join '; ')"
+    Check "safe update: the dry run says the server, the new command line and the kept version" `
+        ($dry -match "1\. Server: FreeRDP $([regex]::Escape($oldFreerdp)) " -and $dry -match '\+ .*/gfx-hevc:off' -and
+         $dry -match 'The version you have now is kept') ""
+
+    & $tool install --disable-hevc --enable-av2 2>&1 | Tee-Object "$Out\safe-update.log"
+    $code = $LASTEXITCODE
+    WaitListen
+    $newFreerdp = Manifest $srv
+    Copy-Item "$rd\install.json" "$Out\safe-record-new.json"
+    $newLine = ServiceLine
+    Check "safe update: the update keeps $oldFreerdp beside it, its record byte for byte, and says so" `
+        ($code -eq 0 -and (Manifest "$srv.previous") -eq $oldFreerdp -and (Sha "$rd\previous\install.json") -eq (Sha "$Out\safe-record-old.json") -and
+         (Select-String -Quiet -Path "$Out\safe-update.log" -Pattern "The previous version \(FreeRDP $([regex]::Escape($oldFreerdp))\) is kept")) "exit $code, now $newFreerdp"
+
+    $fp3 = Fingerprint
+    & $tool rollback --dry-run 2>&1 | Out-File "$Out\safe-rollback-dry.log"
+    $code = $LASTEXITCODE
+    $fp4 = Fingerprint
+    Check "safe update: rollback --dry-run changes nothing" ($code -eq 0 -and -not (Compare-Object $fp3 $fp4)) "exit $code"
+
+    & $tool rollback 2>&1 | Tee-Object "$Out\safe-rollback.log"
+    $code = $LASTEXITCODE
+    WaitListen
+    Check "safe update: rollback brings $oldFreerdp back, running and listening, its record and service line as they were" `
+        ($code -eq 0 -and (Manifest $srv) -eq $oldFreerdp -and (Sha "$rd\install.json") -eq (Sha "$Out\safe-record-old.json") -and
+         (ServiceLine) -eq $oldLine -and (Listening 3388)) "exit $code; $(ServiceLine)"
+    & $tool rollback 2>&1 | Out-File "$Out\safe-forward.log"
+    $code = $LASTEXITCODE
+    WaitListen
+    Check "safe update: rollback again goes forward to $newFreerdp, exactly as the update left it" `
+        ($code -eq 0 -and (Manifest $srv) -eq $newFreerdp -and (Sha "$rd\install.json") -eq (Sha "$Out\safe-record-new.json") -and
+         (ServiceLine) -eq $newLine -and (Listening 3388)) "exit $code"
+    & $tool uninstall 2>&1 | Out-File "$Out\safe-uninstall-1.log"
+
+    # a firewall rule the update closed (it moved to 127.0.0.1) is opened again for the old address
+    & $old install --bind $ip --open-firewall 2>&1 | Out-File "$Out\safe-install-old-fw.log"
+    & $tool install --bind 127.0.0.1 2>&1 | Out-File "$Out\safe-update-fw.log"
+    $closed = @(Get-NetFirewallRule -DisplayName "rdp-kit-server FreeRDPShadow" -ErrorAction SilentlyContinue).Count
+    & $tool rollback 2>&1 | Tee-Object "$Out\safe-rollback-fw.log"
+    $code = $LASTEXITCODE
+    $addrs = @(Get-NetFirewallRule -DisplayName "rdp-kit-server FreeRDPShadow" -ErrorAction SilentlyContinue | Get-NetFirewallAddressFilter)
+    Check "safe update: the firewall rule the update closed is open again after rollback ($ip)" `
+        ($code -eq 0 -and $closed -eq 0 -and $addrs.Count -ge 1 -and -not ($addrs | Where-Object { $_.LocalAddress -ne $ip })) "exit $code; $closed then $($addrs.Count)"
+    & $tool uninstall 2>&1 | Out-File "$Out\safe-uninstall-2.log"
+
+    # nothing kept: rollback refuses and changes nothing
+    & $tool install 2>&1 | Out-File "$Out\safe-install-fresh.log"
+    WaitListen
+    $fp5 = Fingerprint
+    & $tool rollback 2>&1 | Tee-Object "$Out\safe-rollback-none.log"
+    $code = $LASTEXITCODE
+    $fp6 = Fingerprint
+    Check "safe update: with nothing kept, rollback refuses (exit 2) and changes nothing" `
+        ($code -eq 2 -and (Select-String -Quiet -Path "$Out\safe-rollback-none.log" -Pattern "no previous version to go back to") -and
+         -not (Compare-Object $fp5 $fp6)) "exit $code"
+    & $tool install 2>&1 | Out-File "$Out\safe-update-again.log"
+    & $tool uninstall 2>&1 | Out-File "$Out\safe-uninstall-3.log"
+    $code = $LASTEXITCODE
+    Check "safe update: uninstall takes the kept version too" ($code -eq 0 -and -not (Test-Path "$srv.previous") -and -not (Test-Path $rd)) "exit $code"
+    Remove-Item -Recurse -Force "$env:WINDIR\System32\config\systemprofile\AppData\Roaming\FreeRDP" -ErrorAction SilentlyContinue
+} else {
+    "INFO  safe update: no -OldWheels (the released rdp-kit-server), the rollback checks are skipped" | Tee-Object -FilePath "$Out\checks.txt" -Append
+}
 
 $after = Snapshot
 $after | Out-File "$Out\after.txt"

@@ -418,5 +418,155 @@ else
     echo "INFO  firewall: ufw can't run in this container, the C9 check is skipped ($(tail -1 "$OUT/ufw-enable.log"))"
 fi
 
+# ---- the safe update (the release manager, 2026-12-02; Boss Cong: "I worry you will break it"): the
+# released rdp-kit-server from PyPI (/wheels-old, test.yml downloads it) installs; this one's install
+# --dry-run changes nothing (every path install touches, the groups, the server's PID and start time);
+# the update keeps the old version; rollback --dry-run changes nothing; rollback brings the old one back,
+# its unit and its record byte for byte, running and listening; rollback again goes forward; what the
+# update (or a deny) took away comes back (a socket member, a firewall rule); with nothing kept, rollback
+# refuses and changes nothing; uninstall leaves nothing, the kept version included
+fingerprint() {  # fingerprint <file>: everything install may touch, and whether the server restarted
+    {
+        find /opt/freerdp-host /opt/freerdp-host.previous /etc/systemd/system/freerdp-shadow-sesman.service \
+            /etc/systemd/system/freerdp-shadow-sesman.service.d /var/lib/rdp-kit-server /etc/modules-load.d \
+            /etc/modprobe.d -xdev 2> /dev/null | sort | while read -r f; do
+            if [ -f "$f" ]; then echo "$(stat -c '%a %U' "$f") $(sha256sum < "$f" | cut -c1-16) $f"
+            else echo "$(stat -c '%a %U' "$f") dir $f"; fi
+        done
+        cat /etc/group /etc/gshadow
+        systemctl show -p MainPID,ActiveEnterTimestamp,ExecMainStartTimestamp freerdp-shadow-sesman
+        ufw status 2> /dev/null
+    } > "$1"
+}
+sha() { sha256sum < "$1" | cut -d' ' -f1; }
+manifest() { head -1 "$1/MANIFEST" | grep -oE '[0-9]{8}\.[0-9]+' | head -1; }
+waitlisten() { for _ in $(seq 20); do [ -n "$(listeners)" ] && break; sleep 1; done; }
+if ls /wheels-old/*.whl > /dev/null 2>&1; then
+    snapshot > "$OUT/before-safe.txt"
+    su - tester -c "python3 -m venv ~/venv-old && ~/venv-old/bin/pip install -q --no-index --find-links /wheels-old rdp-kit-server" \
+        > "$OUT/pip-old.log" 2>&1
+    OLD=/home/tester/venv-old/bin/rdp-kit-server
+    OLDV=$(as "$OLD --version" | awk '{print $2}')
+    as "$OLD install --mode sesman --disable-av2" > "$OUT/safe-install-old.log" 2>&1
+    code=$?
+    waitlisten
+    OLD_FREERDP=$(manifest /opt/freerdp-host)
+    cp /var/lib/rdp-kit-server/install.json "$OUT/safe-record-old.json"
+    cp $UNIT "$OUT/safe-unit-old.service"
+    check "safe update: the released rdp-kit-server $OLDV (PyPI) installs FreeRDP $OLD_FREERDP" \
+        '[ $code = 0 ] && [ "$(systemctl is-active freerdp-shadow-sesman)" = active ]' "exit $code"
+
+    fingerprint "$OUT/fp-1.txt"
+    as "$TOOL install --mode sesman --disable-hevc --enable-av2 --dry-run" > "$OUT/safe-dry-run.log" 2>&1
+    code=$?
+    fingerprint "$OUT/fp-2.txt"
+    cat "$OUT/safe-dry-run.log"
+    check "safe update: install --dry-run (no root) changes nothing at all, the server not even restarted" \
+        '[ $code = 0 ] && diff -q "$OUT/fp-1.txt" "$OUT/fp-2.txt" > /dev/null' "exit $code; $(diff "$OUT/fp-1.txt" "$OUT/fp-2.txt" | head -3 | tr '\n' ' ')"
+    check "safe update: the dry run says the server, the unit's new line, the kept version and the way back" \
+        'grep -q "^Dry run: nothing has been changed. This is what .install. would do:" "$OUT/safe-dry-run.log" &&
+         grep -q "^1. Server: FreeRDP $OLD_FREERDP " "$OUT/safe-dry-run.log" && grep -q "^   +ExecStart=.*/gfx-hevc:off" "$OUT/safe-dry-run.log" &&
+         grep -q "The version you have now is kept: .* rollback. brings it back." "$OUT/safe-dry-run.log" &&
+         grep -q "^To do it, run the same command without --dry-run." "$OUT/safe-dry-run.log"'
+
+    as "$TOOL install --mode sesman --disable-hevc --enable-av2" > "$OUT/safe-update.log" 2>&1
+    code=$?
+    waitlisten
+    NEW_FREERDP=$(manifest /opt/freerdp-host)
+    cp /var/lib/rdp-kit-server/install.json "$OUT/safe-record-new.json"
+    check "safe update: the update keeps $OLD_FREERDP beside it, its unit and record byte for byte, and says so" \
+        '[ $code = 0 ] && [ "$(manifest /opt/freerdp-host.previous)" = "$OLD_FREERDP" ] &&
+         [ "$(sha /var/lib/rdp-kit-server/previous/install.json)" = "$(sha "$OUT/safe-record-old.json")" ] &&
+         [ "$(sha /var/lib/rdp-kit-server/previous/freerdp-shadow-sesman.service)" = "$(sha "$OUT/safe-unit-old.service")" ] &&
+         grep -q "The previous version (FreeRDP $OLD_FREERDP) is kept: .* rollback. brings it back." "$OUT/safe-update.log"' \
+        "exit $code, now $NEW_FREERDP"
+    as "$TOOL doctor --json" > "$OUT/safe-doctor.json" 2> /dev/null
+    check "safe update: doctor names the version kept for the way back" '[ "$(status previous "$OUT/safe-doctor.json")" = info ]'
+
+    fingerprint "$OUT/fp-3.txt"
+    as "$TOOL rollback --dry-run" > "$OUT/safe-rollback-dry.log" 2>&1
+    code=$?
+    fingerprint "$OUT/fp-4.txt"
+    check "safe update: rollback --dry-run changes nothing" \
+        '[ $code = 0 ] && diff -q "$OUT/fp-3.txt" "$OUT/fp-4.txt" > /dev/null &&
+         grep -q "^1. Server: FreeRDP $NEW_FREERDP .* → $OLD_FREERDP " "$OUT/safe-rollback-dry.log"' "exit $code"
+
+    as "$TOOL rollback" > "$OUT/safe-rollback.log" 2>&1
+    code=$?
+    cat "$OUT/safe-rollback.log"
+    waitlisten
+    as "$TOOL doctor --json" > "$OUT/safe-doctor-back.json" 2> /dev/null
+    check "safe update: rollback brings $OLD_FREERDP back, running and listening, its unit and its record byte for byte" \
+        '[ $code = 0 ] && [ "$(manifest /opt/freerdp-host)" = "$OLD_FREERDP" ] &&
+         [ "$(sha /var/lib/rdp-kit-server/install.json)" = "$(sha "$OUT/safe-record-old.json")" ] &&
+         [ "$(sha $UNIT)" = "$(sha "$OUT/safe-unit-old.service")" ] &&
+         [ "$(systemctl is-active freerdp-shadow-sesman)" = active ] && [ "$(listeners)" = "0100007F:0D3C" ] &&
+         [ "$(status running "$OUT/safe-doctor-back.json")" = ok ] && [ "$(status port "$OUT/safe-doctor-back.json")" = ok ]' \
+        "exit $code"
+    as "$TOOL rollback" > "$OUT/safe-forward.log" 2>&1
+    code=$?
+    waitlisten
+    check "safe update: rollback again goes forward to $NEW_FREERDP, exactly as the update left it" \
+        '[ $code = 0 ] && [ "$(manifest /opt/freerdp-host)" = "$NEW_FREERDP" ] &&
+         [ "$(sha /var/lib/rdp-kit-server/install.json)" = "$(sha "$OUT/safe-record-new.json")" ] &&
+         [ "$(systemctl is-active freerdp-shadow-sesman)" = active ] && [ "$(listeners)" = "0100007F:0D3C" ]' \
+        "exit $code"
+
+    # a socket member taken away after the update (deny) comes back with the old version
+    as "$TOOL uninstall" > "$OUT/safe-uninstall-1.log" 2>&1
+    as "$OLD install --mode sesman --socket" > "$OUT/safe-install-old-socket.log" 2>&1
+    as "$TOOL install --mode sesman" > "$OUT/safe-update-socket.log" 2>&1
+    as "$TOOL deny tester" > "$OUT/safe-deny.log" 2>&1
+    denied=$(id -nG tester | grep -cw freerdp-sesman)
+    as "$TOOL rollback" > "$OUT/safe-rollback-socket.log" 2>&1
+    code=$?
+    check "safe update: a member the update side took away (deny tester) is back after rollback" \
+        '[ $code = 0 ] && [ "$denied" = 0 ] && id -nG tester | grep -qw freerdp-sesman &&
+         grep -q "Putting back what the update had turned off: tester in the group freerdp-sesman" "$OUT/safe-rollback-socket.log"' \
+        "exit $code"
+    as "$TOOL uninstall" > "$OUT/safe-uninstall-2.log" 2>&1
+
+    # a firewall rule the update closed (it moved to 127.0.0.1) is opened again for the old address
+    if ufw --force enable > /dev/null 2>&1; then
+        IP=$(hostname -I | awk '{print $1}')
+        as "$OLD install --mode sesman --bind $IP --open-firewall" > "$OUT/safe-install-old-ufw.log" 2>&1
+        as "$TOOL install --mode sesman --bind 127.0.0.1" > "$OUT/safe-update-ufw.log" 2>&1
+        ufw status > "$OUT/safe-ufw-updated.txt" 2>&1
+        as "$TOOL rollback" > "$OUT/safe-rollback-ufw.log" 2>&1
+        code=$?
+        ufw status > "$OUT/safe-ufw-back.txt" 2>&1
+        check "safe update: the firewall rule the update closed is open again after rollback ($IP)" \
+            '[ $code = 0 ] && ! grep -q "3388" "$OUT/safe-ufw-updated.txt" && grep -q "^$IP 3388/tcp .*ALLOW" "$OUT/safe-ufw-back.txt"' \
+            "exit $code"
+        as "$TOOL uninstall" > "$OUT/safe-uninstall-3.log" 2>&1
+        ufw --force disable > /dev/null 2>&1
+    else
+        echo "INFO  safe update: ufw can't run in this container, the firewall re-apply check is skipped"
+    fi
+
+    # nothing kept: rollback refuses and changes nothing
+    as "$TOOL install --mode sesman" > "$OUT/safe-install-fresh.log" 2>&1
+    waitlisten
+    fingerprint "$OUT/fp-5.txt"
+    as "$TOOL rollback" > "$OUT/safe-rollback-none.log" 2>&1
+    code=$?
+    fingerprint "$OUT/fp-6.txt"
+    check "safe update: with nothing kept, rollback refuses (exit 2) and changes nothing" \
+        '[ $code = 2 ] && grep -q "There.s no previous version to go back to" "$OUT/safe-rollback-none.log" &&
+         grep -q "Nothing was changed." "$OUT/safe-rollback-none.log" && diff -q "$OUT/fp-5.txt" "$OUT/fp-6.txt" > /dev/null' "exit $code"
+    as "$TOOL install --mode sesman" > "$OUT/safe-update-again.log" 2>&1
+    as "$TOOL uninstall" > "$OUT/safe-uninstall-4.log" 2>&1
+    code=$?
+    rm -rf /home/tester/venv-old
+    snapshot > "$OUT/after-safe.txt"
+    diff "$OUT/before-safe.txt" "$OUT/after-safe.txt" > "$OUT/left-safe.diff"
+    check "safe update: uninstall leaves nothing, the kept version included" \
+        '[ $code = 0 ] && [ ! -e /opt/freerdp-host.previous ] && [ ! -s "$OUT/left-safe.diff" ]' \
+        "exit $code; $(grep -c '^[<>]' "$OUT/left-safe.diff") lines differ"
+    cat "$OUT/left-safe.diff"
+else
+    echo "INFO  safe update: no /wheels-old (the released rdp-kit-server), the rollback checks are skipped"
+fi
+
 echo "== $pass passed, $fail failed"
 [ $fail = 0 ]

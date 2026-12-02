@@ -17,6 +17,9 @@ on:
 env:
   UV_PYTHON_PREFERENCE: only-managed
   KIT_REPO: congzhangzh/rdp-release-kit
+  # the released rdp-kit-server the safe update's rollback checks start from (PyPI): moved on with
+  # each release, so the check goes back to what users have
+  OLD_RELEASE: "20261130.21"
 
 jobs:
   unit:
@@ -87,8 +90,14 @@ jobs:
           # BBR for the --enable-bbr check, loaded first (the release manager: deterministic; the
           # container shares this kernel and can't load modules itself)
           sudo modprobe tcp_bbr || echo "no tcp_bbr in this runner's kernel"
-      - name: install -> doctor -> session -> update -> uninstall -> nothing left, in a container
+      - name: The released rdp-kit-server (PyPI), for the safe update's rollback checks
+        run: |
+          python3 -m pip download -q --no-deps --only-binary=:all: --python-version 3.12 \
+            --platform manylinux_2_34_${{ matrix.arch }} -d wheels-old "rdp-kit-server==$OLD_RELEASE"
+          ls wheels-old
+      - name: install -> doctor -> session -> update -> rollback -> uninstall -> nothing left, in a container
         env:
+          OLD_WHEELS: wheels-old
           PODMAN: /usr/local/bin/podman-root
           # NET_ADMIN: ufw inside the container (its own network namespace), for the --open-firewall check
           RUN_OPTS: --security-opt apparmor=unconfined --cap-add NET_ADMIN
@@ -124,13 +133,19 @@ jobs:
         run: |
           gh release download "${{ needs.build.outputs.kit }}" -R "$KIT_REPO" -D client -p "sdl3-freerdp-*-windows-${{ matrix.arch }}.zip"
           cd client && unzip -q sdl3-freerdp-*.zip
-      - name: install -> doctor -> session -> update -> uninstall -> nothing left
+      - name: The released rdp-kit-server (PyPI), for the safe update's rollback checks
+        shell: bash
+        run: |
+          uvx --from pip pip download -q --no-deps --only-binary=:all: --python-version 3.12 \
+            --platform ${{ matrix.tag }} -d wheels-old "rdp-kit-server==$OLD_RELEASE"
+          ls wheels-old
+      - name: install -> doctor -> session -> update -> rollback -> uninstall -> nothing left
         shell: pwsh
         run: |
           New-Item -ItemType Directory wheels | Out-Null
           Copy-Item dist\*-${{ matrix.tag }}.whl wheels\
           $client = (Get-ChildItem client -Recurse -Filter sdl-freerdp.exe | Select-Object -First 1).DirectoryName
-          ./test/windows.ps1 -Wheels wheels -ClientDir $client -Out out
+          ./test/windows.ps1 -Wheels wheels -ClientDir $client -Out out -OldWheels wheels-old
       - if: always()
         uses: actions/upload-artifact@v6
         with:
