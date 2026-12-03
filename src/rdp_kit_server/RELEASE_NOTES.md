@@ -6,6 +6,16 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## Unreleased
+
+- New (Linux): `install --enable-quic` takes RDP over QUIC, our own transport, from the kit's clients that tick **Use
+  QUIC when the server offers it**: on UDP 3387 (`--enable-quic=<port>` for another), on the addresses the server
+  listens on for TCP; the session manager passes them to each user's server. A user's first connection after their
+  server starts may be TCP (it starts the server), the next ones QUIC. Like UDP, QUIC can't cross an SSH tunnel: bind a
+  mesh address. `--enable-quic=off` turns it off again; an update keeps what you chose. doctor says "QUIC on UDP 3387"
+  and, when a firewall runs, the command that lets that port in (`--open-firewall` does it). It needs a server built
+  with QUIC (FreeRDP 20261203.8 or newer): install refuses it on an older one and says so. <!-- on update linux: New: install --enable-quic takes RDP over QUIC from clients that tick Use QUIC (off unless you ask). -->
+
 ## 20261203.2
 
 - The server of rdp-release-kit 20261203.4 (FreeRDP 20261203.2).

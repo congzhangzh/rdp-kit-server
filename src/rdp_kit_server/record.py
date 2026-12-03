@@ -50,6 +50,10 @@ class Record:
     # manager's own --udp), asked for by install --enable-udp and kept by an update; a record from
     # before it has none: off
     udp: bool = False
+    # Linux: the UDP port the server takes RDP over QUIC on (quic.py: the session manager's --quic,
+    # the user unit's /quic), asked for by install --enable-quic and kept by an update; 0 = off, by
+    # default and in older records
+    quic: int = 0
     # the video codecs offered and the ceiling for colour and bit depth (codecs.Video, as a dict),
     # asked for by install --enable-<codec>[=<bits>:<colour>] / --disable-<codec> and kept by an
     # update; a record from before them has none: the defaults; one with 20261201's max_chroma /

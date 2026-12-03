@@ -27,6 +27,7 @@ from rdp_kit_server import camera as cam
 from rdp_kit_server import congestion as cc
 from rdp_kit_server import firewall as fw
 from rdp_kit_server import listen as lis
+from rdp_kit_server import quic as qc
 from rdp_kit_server import record as rec
 from rdp_kit_server import usb as usbhost
 from rdp_kit_server.bundle import Server, manifest_version
@@ -512,6 +513,18 @@ def sesman_has_udp(server: Path) -> bool:
     return re.search(r"(?<!\S)--udp(?!\S)", out.stdout + out.stderr) is not None
 
 
+def server_has_quic(server: Path, sesman: bool) -> bool:
+    """The bundle's server takes QUIC (quic.server_has): its shadow server's /help, and the session
+    manager's --help when it is the one installed."""
+    shadow = run([str(server / "bin" / "freerdp-shadow-cli"), "/help"], check=False, quiet=True, timeout=20)
+    helped = ""
+    if sesman:
+        out = run([str(server / "bin" / "freerdp-shadow-sesman"), "--help"], check=False, quiet=True,
+                  timeout=20)
+        helped = out.stdout + out.stderr
+    return qc.server_has(shadow.stdout + shadow.stderr, sesman, helped)
+
+
 def sesman_has_socket(server: Path) -> bool:
     """The session manager the bundle carries knows --socket (its --help goes to stderr)."""
     out = run([str(server / "bin" / "freerdp-shadow-sesman"), "--help"], check=False, quiet=True,
@@ -564,6 +577,7 @@ class Plan:
     hand: list[Path] | None
     listen: lis.Listen
     udp: bool
+    quic: int  # the UDP port the server takes QUIC on, 0 for none (quic.py)
     chosen: codecs.Video
     camera_on: bool
     usb_on: list[str]
@@ -589,7 +603,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
          for_user: str | None = None, listen: lis.Listen | None = None,
          udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
          firewall: bool | None = None, tcp_congestion: str | None = None,
-         usb: list[str] | None = None) -> Plan:
+         usb: list[str] | None = None, quic: int | None = None) -> Plan:
     """Every check install makes before it changes anything, and what it would write. Read-only.
     listen: what install was asked for; None keeps an update's listener (a first install:
     127.0.0.1:3388); port is the platforms' shared signature, listen says it here.
@@ -598,7 +612,8 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     camera: --enable-camera / --disable-camera (the session manager only: it needs root), None keeps.
     usb: --enable-usb's list, [] for --disable-usb, None keeps (its system part: the session manager
     here, a user unit's own step usb_step).
-    tcp_congestion: bbr, cubic or system; None keeps an update's explicit choice, else the default."""
+    tcp_congestion: bbr, cubic or system; None keeps an update's explicit choice, else the default.
+    quic: --enable-quic's UDP port, 0 for =off; None keeps what an update has (a first install: off)."""
     if not _has_systemd():
         raise Stop("this computer does not run systemd; the kit's server needs it on Linux")
     folder = record_dir(mode)
@@ -641,6 +656,11 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
         raise Stop(UDP_MISSING_SESMAN)
     if udp and not shadow_has_udp(server.path):
         raise Stop(UDP_MISSING)
+    quic_on = (old.quic if old else 0) if quic is None else quic
+    if quic_on and listen.socket:
+        raise Stop(qc.SOCKET)
+    if quic_on and not server_has_quic(server.path, mode == "sesman"):
+        raise Stop(qc.MISSING)
     if not old and not hand:
         why = busy(listen)
         if why:
@@ -650,8 +670,8 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     if old and kept.exists() and not (kept / rec.MARKER).exists():
         raise Stop(f"{kept} is there, and rdp-kit-server did not put it there: move it away, then "
                    f"run {TOOL} install again")
-    text = with_video(with_udp(with_listen((server.path / unit).read_text(encoding="utf-8"), listen), udp),
-                      chosen)
+    text = with_video(qc.with_quic(with_udp(with_listen((server.path / unit).read_text(encoding="utf-8"),
+                                                        listen), udp), quic_on), chosen)
     if mode == "sesman":
         text = cc.with_cc(text, cc_on)
     text = with_usb(text, usb_on)
@@ -665,7 +685,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     drops = bool(old) and (mode != "sesman" or not keeps_clients((unit_now or b"").decode("utf-8", "replace")))
     dropins = pinning_dropins(units, unit)
     unchanged = bool(old) and not hand and not dropins and previous.same_server(old, server, opt, server.path) \
-        and unit_now == text.encode("utf-8") and lis.of(old) == listen and old.udp == udp \
+        and unit_now == text.encode("utf-8") and lis.of(old) == listen and old.udp == udp and old.quic == quic_on \
         and codecs.of(old) == chosen and old.camera == camera_on and (mode != "sesman" or cc.had(old) == cc_on) \
         and list(old.usb) == usb_on \
         and not (firewall and not any(i["kind"] == fw.KIND for i in old.items)) \
@@ -674,7 +694,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
              or for_user in _group_members(lis.SOCKET_GROUP)) \
         and run([*_systemd(scope), "is-active", unit], check=False, quiet=True).stdout.strip() == "active"
     keeps_previous = bool(old) and (opt / rec.MARKER).exists()
-    return Plan(mode, scope, folder, opt, units, unit, server, old, old_bytes, hand, listen, udp, chosen,
+    return Plan(mode, scope, folder, opt, units, unit, server, old, old_bytes, hand, listen, udp, quic_on, chosen,
                 camera_on, usb_on, cc_on, tcp_congestion, cc_chosen, firewall, headless_user, for_user, unit_now,
                 text, dropins, connected_count(lis.of(old)) if drops and not unchanged else 0,
                 keeps_previous, unchanged, cc_fallback, doomed_dropins(dropins, opt, server.path, keeps_previous))
@@ -684,10 +704,10 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
             for_user: str | None = None, listen: lis.Listen | None = None,
             udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
             firewall: bool | None = None, tcp_congestion: str | None = None,
-            usb: list[str] | None = None) -> rec.Record:
+            usb: list[str] | None = None, quic: int | None = None) -> rec.Record:
     """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user)."""
     return apply(plan(mode, port, server, headless_user, for_user, listen, udp, video, camera, firewall,
-                      tcp_congestion, usb))
+                      tcp_congestion, usb, quic))
 
 
 def apply(p: Plan) -> rec.Record:
@@ -708,7 +728,7 @@ def apply(p: Plan) -> rec.Record:
                 raise Stop(f"{why}. Stop it, or choose another: {TOOL} install --port <port> "
                            "(never 3389)" + (" or --socket <path>" if mode == "sesman" else ""))
         record = rec.new(p.folder, mode=mode, port=listen.port, server_version=server.version,
-                         kit_release=server.kit_release, udp=udp)
+                         kit_release=server.kit_release, udp=udp, quic=p.quic)
         lis.store(record, listen)
         codecs.store(record, chosen)
         record.save()
@@ -729,6 +749,8 @@ def apply(p: Plan) -> rec.Record:
             say(f"== it listened on {was.text()}, now on {listen.text()}")
         if old.udp != udp:
             say("== UDP: offered now" if udp else "== UDP: off now")
+        if old.quic != p.quic:
+            say(f"== QUIC: on UDP {p.quic} now" if p.quic else "== QUIC: off now")
         if codecs.of(old) != chosen:
             say(f"== {codecs.summary(chosen, 'linux')} now")
         if codecs.migrated_line(old, "linux"):  # 20261130.14's --max-chroma / --max-bit-depth, once
@@ -738,6 +760,7 @@ def apply(p: Plan) -> rec.Record:
         record.updating_to(server.version, server.kit_release)
         lis.store(record, listen)
         record.udp = udp
+        record.quic = p.quic
         codecs.store(record, chosen)
         record.save()
 
@@ -820,7 +843,7 @@ def apply(p: Plan) -> rec.Record:
         record.save()
     # --open-firewall (opt-in), or the rule an earlier install opened, for the listener it has now
     if mode == "sesman" and (p.firewall or any(i["kind"] == fw.KIND for i in record.items)):
-        fw.open_port(record, listen, udp)
+        fw.open_port(record, listen, udp, p.quic)
     # a user-unit install's --open-firewall is its own step with root rights (firewall_step), after this
     _start(scope, unit, mode, listen)
     if mode == "sesman" and old:
@@ -1245,7 +1268,7 @@ def reapply(b: Back) -> None:
             run(["usermod", "-aG", item["group"], item["user"]])
     if fw.KIND in kinds:
         say("== Putting back what the update had turned off: the firewall rule")
-        fw.open_port(scratch, lis.of(scratch), scratch.udp)
+        fw.open_port(scratch, lis.of(scratch), scratch.udp, scratch.quic)
     scratch.path.unlink(missing_ok=True)
 
 
@@ -1678,6 +1701,9 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     except OSError:
         unit_text = None
     checks.extend(udp_checks(record, unit_text))
+    quic_port = qc.port_of(unit_text) if unit_text is not None else record.quic
+    checks.extend(qc.doctor_checks(lis.of(record), quic_port,
+                                   fw.quic_hint(lis.of(record), quic_port) if quic_port else None))
     if sesman:
         checks.append(cc.doctor_check(cc.asked(unit_text) if unit_text is not None else cc.had(record),
                                       record.tcp_congestion))
@@ -1819,7 +1845,7 @@ def usb_step(allow: list[str], for_user: str | None) -> None:
             rec.remove(record)
 
 
-def firewall_step(listen: lis.Listen, udp: bool) -> None:
+def firewall_step(listen: lis.Listen, udp: bool, quic: int = 0) -> None:
     """A user-unit install's --open-firewall (the user's explicit ask, so the tool does it: the
     release manager, 2026-12-01): only the firewall part runs with root rights, after the
     install, with a record of its own that uninstall takes back."""
@@ -1828,7 +1854,7 @@ def firewall_step(listen: lis.Listen, udp: bool) -> None:
                                          kit_release="")
     record.save()
     try:
-        fw.open_port(record, listen, udp)
+        fw.open_port(record, listen, udp, quic)
     finally:
         if not record.items:
             rec.remove(record)

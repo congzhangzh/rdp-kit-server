@@ -67,6 +67,20 @@ the internet. A session that was already running gets UDP once its server starts
 update). `uvx rdp-kit-server install --disable-udp` turns UDP off again. With `--socket` there's no UDP: a socket has no
 network address.
 
+QUIC is our own transport between the kit's server and clients (Windows' own Remote Desktop doesn't have it). Like UDP it
+can be smoother on a lossy link, and it needs the same direct connection:
+
+```
+uvx rdp-kit-server install --bind <this computer's address on that network> --enable-quic
+```
+
+The server then also listens on UDP 3387 (`--enable-quic=<port>` for another), on the addresses it listens on for TCP.
+Tick **Use QUIC when the server offers it** in RDP Kit Client (Advanced tab); when nothing answers on QUIC, the client
+connects over TCP as before. With the session manager, a user's first connection after their server starts goes over
+TCP (it starts the server), the next ones over QUIC. `doctor` shows "QUIC on UDP 3387" and, when a firewall runs, the
+command that lets the port in (`--open-firewall` does it for you). `--enable-quic=off` turns it off again. With
+`--socket` there's no QUIC.
+
 ## Moving from xrdp
 
 Our server can run beside xrdp, so you can try it and keep xrdp as the way back.
@@ -232,6 +246,14 @@ uvx rdp-kit-server install --bind <这台电脑在那个网络里的地址> --en
 断了，客户端会自动改用 TCP 重新连接，你的桌面保持原样。如果这台电脑上运行着防火墙，加上 `--open-firewall`，就会在那个端口上同时放行 TCP 和 UDP。只绑定互联网上到达不了的地址。已经在运行的会话，要等它的服务器重新启动后（你注销之后，或者更新之后）才会用上
 UDP。`uvx rdp-kit-server install --disable-udp` 可以再关掉 UDP。使用 `--socket` 时没有 UDP：套接字没有网络地址。
 
+QUIC 是我们自己的传输方式，用在本套件的服务器和客户端之间（Windows 自带的远程桌面没有它）。和 UDP 一样，它在有丢包的线路上可能更流畅，也同样需要直接连接：
+
+```
+uvx rdp-kit-server install --bind <这台电脑在那个网络里的地址> --enable-quic
+```
+
+之后服务器还会在 UDP 3387 上监听（用 `--enable-quic=<端口>` 换一个），地址就是它监听 TCP 的那些地址。在 RDP Kit Client 里勾选**服务器支持时使用 QUIC**（“高级”页）；QUIC 上没有回应时，客户端照旧用 TCP 连接。使用会话管理器时，一个用户的服务器启动后的第一次连接走 TCP（这次连接会启动服务器），之后的连接走 QUIC。`doctor` 会显示 “QUIC on UDP 3387”，有防火墙运行时还会给出放行这个端口的命令（`--open-firewall` 会替你做）。`--enable-quic=off` 可以再关掉它。使用 `--socket` 时没有 QUIC。
+
 ## 从 xrdp 迁移
 
 我们的服务器可以和 xrdp 同时运行，你可以先试用，xrdp 留作退路。
@@ -333,6 +355,14 @@ uvx rdp-kit-server install --bind <そのネットワークでのこのコンピ
 GNOMEではこれがセッションマネージャーで、すべてのユーザーのセッションがUDPを使えます。ヘッドレスのセッションも同じです。次に、RDP Kit
 Clientで**サーバーが対応していればUDPを使う**にチェックを入れます(「詳細」タブ)。チェックしないクライアントは、これまでどおりTCPを使います。セッション中にUDPが切れると、クライアントは自分でTCPで再接続し、デスクトップはそのまま残ります。このコンピューターでファイアウォールが動いている場合は、`--open-firewall` を付けると、そのポートのTCPとUDPの両方を通します。インターネットから届かないアドレスだけにバインドしてください。すでに動いているセッションは、そのサーバーが次に起動したとき(サインアウトの後や更新の後)からUDPを使います。`uvx
 rdp-kit-server install --disable-udp`でUDPを再びオフにできます。`--socket`ではUDPは使えません。ソケットにはネットワークのアドレスがないからです。
+
+QUICは、このキットのサーバーとクライアントの間で使う私たち独自の通信方式です(Windows自身のリモートデスクトップにはありません)。UDPと同じく、パケットが失われる回線でより滑らかになることがあり、同じく直接の接続が必要です:
+
+```
+uvx rdp-kit-server install --bind <そのネットワークでのこのコンピューターのアドレス> --enable-quic
+```
+
+するとサーバーはUDP 3387でも待ち受けます(別のポートは`--enable-quic=<ポート>`)。アドレスはTCPで待ち受けているものと同じです。RDP Kit Clientで**サーバーが対応していればQUICを使う**にチェックを入れます(「詳細」タブ)。QUICで応答がなければ、クライアントはこれまでどおりTCPで接続します。セッションマネージャーでは、ユーザーのサーバーが起動して最初の接続はTCPです(その接続がサーバーを起動します)。次の接続からQUICになります。`doctor`は「QUIC on UDP 3387」と表示し、ファイアウォールが動いていれば、そのポートを通すコマンドも示します(`--open-firewall`を付ければ代わりに行います)。`--enable-quic=off`で再びオフにできます。`--socket`ではQUICは使えません。
 
 ## xrdp からの移行
 
@@ -451,6 +481,20 @@ votre bureau reste tel quel. Si un pare-feu tourne sur cet ordinateur, ajoutez `
 TCP et l’UDP sur ce port. Ne liez qu’une adresse injoignable depuis Internet. Une session déjà en cours a l’UDP au
 prochain démarrage de son serveur (après une déconnexion de votre compte, ou une mise à jour). `uvx rdp-kit-server
 install --disable-udp` désactive à nouveau l’UDP. Avec `--socket`, pas d’UDP : un socket n’a pas d’adresse réseau.
+
+QUIC est notre propre transport entre le serveur et les clients du kit (le Bureau à distance de Windows ne l’a pas).
+Comme l’UDP, il peut être plus fluide sur une liaison qui perd des paquets, et il demande la même connexion directe :
+
+```
+uvx rdp-kit-server install --bind <adresse de cet ordinateur dans ce réseau> --enable-quic
+```
+
+Le serveur écoute alors aussi sur l’UDP 3387 (`--enable-quic=<port>` pour un autre), sur les adresses où il écoute en
+TCP. Cochez **Utiliser QUIC si le serveur le propose** dans RDP Kit Client (onglet Avancé) ; si rien ne répond en QUIC,
+le client se connecte en TCP, comme avant. Avec le gestionnaire de sessions, la première connexion d’un utilisateur
+après le démarrage de son serveur passe en TCP (c’est elle qui le démarre), les suivantes en QUIC. `doctor` affiche
+« QUIC on UDP 3387 » et, si un pare-feu tourne, la commande qui ouvre ce port (`--open-firewall` le fait pour vous).
+`--enable-quic=off` le désactive à nouveau. Avec `--socket`, pas de QUIC.
 
 ## Passer de xrdp à notre serveur
 

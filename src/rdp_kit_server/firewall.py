@@ -33,14 +33,21 @@ def default_zone() -> str:
     return out.stdout.strip() or "public"
 
 
-def commands(kind: str, listen: lis.Listen, udp: bool, zone: str = "") -> tuple[list[list[str]], list[list[str]]]:
-    """(the commands that open, the commands that close) for this listener; firewalld's in the
-    zone named (its default zone, so uninstall closes it in the same one)."""
-    protocols = ["tcp", "udp"] if udp else ["tcp"]
+def commands(kind: str, listen: lis.Listen, udp: bool, zone: str = "",
+             quic: int = 0) -> tuple[list[list[str]], list[list[str]]]:
+    """(the commands that open, the commands that close) for this listener, and QUIC's UDP port
+    (install --enable-quic); firewalld's in the zone named (its default zone, so uninstall closes it
+    in the same one)."""
+    ports = [("tcp", listen.port)] + ([("udp", listen.port)] if udp else []) + ([("udp", quic)] if quic else [])
+    return _port_commands(kind, listen, ports, zone)
+
+
+def _port_commands(kind: str, listen: lis.Listen, ports: list[tuple[str, int]],
+                   zone: str) -> tuple[list[list[str]], list[list[str]]]:
     opens, closes = [], []
-    for proto in protocols:
+    for proto, number in ports:
         if kind == "firewalld":
-            port, z = f"{listen.port}/{proto}", f"--zone={zone or 'public'}"
+            port, z = f"{number}/{proto}", f"--zone={zone or 'public'}"
             opens += [["firewall-cmd", z, "--permanent", f"--add-port={port}"],
                       ["firewall-cmd", z, f"--add-port={port}"]]
             closes += [["firewall-cmd", z, "--permanent", f"--remove-port={port}"],
@@ -48,23 +55,32 @@ def commands(kind: str, listen: lis.Listen, udp: bool, zone: str = "") -> tuple[
         else:  # one rule per address other computers reach (a loopback one needs none)
             for address in listen.reachable():
                 to = "any" if address in lis.EVERY else address
-                rule = ["proto", proto, "to", to, "port", str(listen.port)]
+                rule = ["proto", proto, "to", to, "port", str(number)]
                 opens.append(["ufw", "allow", *rule])
                 closes.append(["ufw", "delete", "allow", *rule])
     return opens, closes
 
 
-def hint(listen: lis.Listen, udp: bool, kind: str | None = None) -> str | None:
+def hint(listen: lis.Listen, udp: bool, kind: str | None = None, quic: int = 0) -> str | None:
     """The commands to run by hand (with sudo), for an install that has no root; None when there's
     nothing to open."""
     kind = kind or active()
     if not kind or listen.local():
         return None
-    opens, _ = commands(kind, listen, udp, default_zone() if kind == "firewalld" else "")
+    opens, _ = commands(kind, listen, udp, default_zone() if kind == "firewalld" else "", quic)
     return " && ".join("sudo " + " ".join(c) for c in opens)
 
 
-def open_port(record, listen: lis.Listen, udp: bool) -> None:
+def quic_hint(listen: lis.Listen, port: int, kind: str | None = None) -> str | None:
+    """QUIC's UDP port alone, as hint() says it (doctor's QUIC line); None when there's nothing to open."""
+    kind = kind or active()
+    if not kind or listen.local():
+        return None
+    opens, _ = _port_commands(kind, listen, [("udp", port)], default_zone() if kind == "firewalld" else "")
+    return " && ".join("sudo " + " ".join(c) for c in opens)
+
+
+def open_port(record, listen: lis.Listen, udp: bool, quic: int = 0) -> None:
     """As root: open the port in the firewall that runs, and record how to close it. Whatever an
     earlier install opened is closed first (the listener may have moved)."""
     close_recorded(record)
@@ -76,9 +92,10 @@ def open_port(record, listen: lis.Listen, udp: bool) -> None:
         say("== --open-firewall: no firewall runs here (firewalld, ufw): nothing to open")
         return
     zone = default_zone() if kind == "firewalld" else ""
-    opens, closes = commands(kind, listen, udp, zone)
+    opens, closes = commands(kind, listen, udp, zone, quic)
     where = f" in its zone {zone}" if zone else ""
-    say(f"== {kind}: letting port {listen.port} in{where} ({'TCP and UDP' if udp else 'TCP'})")
+    say(f"== {kind}: letting port {listen.port} in{where} ({'TCP and UDP' if udp else 'TCP'})"
+        + (f", and UDP {quic} for QUIC" if quic else ""))
     record.add(KIND, tool=kind, zone=zone, close=closes)
     for cmd in opens:
         run(cmd)

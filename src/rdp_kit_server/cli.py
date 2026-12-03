@@ -14,6 +14,7 @@ from dataclasses import asdict
 from rdp_kit_server import DEFAULT_PORT, TOOL, __version__, bundle, codecs
 from rdp_kit_server import congestion as cc
 from rdp_kit_server import listen as lis
+from rdp_kit_server import quic as qc
 from rdp_kit_server import record as rec
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, WARN, Check
 from rdp_kit_server.util import Stop, is_admin, listens, run_as_admin, say
@@ -74,6 +75,7 @@ def cmd_install(args) -> int:
         raise Stop(cc.GONE[args.gone_bbr])
     video = video_asked(args)  # a value a codec can't take, a gone switch: first, before anything
     usb = usb_asked(args)  # the same for USB's list
+    quic_asked(args)  # and for QUIC's port
     server = need_server()
     try:
         asked = lis.from_options(args.bind, args.port, args.socket, args.missing_address)
@@ -92,6 +94,11 @@ def cmd_install(args) -> int:
             raise Stop(cc.ELSEWHERE)
         say(cc.NOTHING_ELSEWHERE)
         args.tcp_congestion = None
+    if args.quic is not None and not sys.platform.startswith("linux"):
+        if qc.parse(args.quic):
+            raise Stop(qc.ELSEWHERE)
+        say(qc.NOTHING_ELSEWHERE)
+        args.quic = None
     if args.camera is not None and sys.platform == "darwin":
         if args.camera:
             raise Stop(MAC_NO_CAMERA)
@@ -113,6 +120,8 @@ def cmd_install(args) -> int:
         from rdp_kit_server.linux import UDP_SOCKET  # Linux only, as checked above
 
         raise Stop(UDP_SOCKET)
+    if quic_asked(args) and asked and asked.socket:
+        raise Stop(qc.SOCKET)
     if args.missing_address is not None and mode != "sesman":  # honoured or refused, never ignored
         raise Stop(lis.MISSING_NOT_HERE)
     who = installing_user()
@@ -129,6 +138,8 @@ def cmd_install(args) -> int:
         inner += ["--headless-user", headless_user]
     if args.udp is not None:  # neither: an update keeps what it has
         inner.append("--enable-udp" if args.udp else "--disable-udp")
+    if args.quic is not None:  # none: an update keeps what it has
+        inner.append(qc.inner_arg(quic_asked(args)))
     inner += video_inner_args(args)
     if args.camera is not None:
         inner.append("--enable-camera" if args.camera else "--disable-camera")
@@ -179,7 +190,7 @@ def cmd_install(args) -> int:
         return code
     record = rec.load(p.record_dir(mode))
     if record and mode == "user-unit" and args.open_firewall:
-        code = _user_firewall(p, lis.of(record), record.udp)
+        code = _user_firewall(p, lis.of(record), record.udp, getattr(record, "quic", 0))
         if code != 0:
             return code
     say()
@@ -190,6 +201,12 @@ def cmd_install(args) -> int:
         say(f'It offers UDP on {where.text()} too, for clients that tick "Use UDP".')
         if where.local():
             say("UDP can't cross an SSH tunnel (ssh -L), so clients on the tunnel stay on TCP. For UDP, bind an "
+                f"address they reach directly (your mesh): {TOOL} install --bind <mesh address>")
+    if record and getattr(record, "quic", 0):
+        say(f'It takes RDP over QUIC on UDP {record.quic} too, on {where.text()}, for clients that tick "Use QUIC" '
+            "(the first connection after the server starts may be TCP).")
+        if where.local():
+            say("QUIC can't cross an SSH tunnel (ssh -L), so clients on the tunnel stay on TCP. For QUIC, bind an "
                 f"address they reach directly (your mesh): {TOOL} install --bind <mesh address>")
     if record:
         for line in p.connect_lines(record):
@@ -231,7 +248,7 @@ def plan_of(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None,
     if sys.platform.startswith("linux"):
         return p.plan(mode, asked.port if asked else None, server, headless_user, who, listen=asked,
                       udp=args.udp, video=video, camera=args.camera, firewall=args.open_firewall,
-                      tcp_congestion=args.tcp_congestion, usb=usb_asked(args))
+                      tcp_congestion=args.tcp_congestion, usb=usb_asked(args), quic=quic_asked(args))
     had = rec.load(p.record_dir(mode))
     port = asked.port if asked else (had.port if had else DEFAULT_PORT)
     if sys.platform == "win32":
@@ -353,6 +370,8 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
     pair.add_argument("--disable-udp", dest="udp", action="store_const", const=False,
                       help=h("stop offering UDP (off by default); an update without either keeps "
                              "what it has"))
+    parser.add_argument("--enable-quic", dest="quic", nargs="?", const="", default=None,
+                        metavar=f"PORT|{qc.OFF_WORD}", help=h(qc.HELP))
 
 
 # a --disable- switch that is already true on this system (the product owner's words, 17)
@@ -378,17 +397,24 @@ def video_inner_args(args) -> list[str]:
     return codecs.inner_args({c: getattr(args, c) for c in codecs.CODECS})
 
 
-def _user_firewall(p, listen: lis.Listen, udp: bool) -> int:
+def quic_asked(args) -> int | None:
+    """--enable-quic's UDP port, 0 for =off, None for neither (an update keeps what it has)."""
+    return None if args.quic is None else qc.parse(args.quic)
+
+
+def _user_firewall(p, listen: lis.Listen, udp: bool, quic: int = 0) -> int:
     """--open-firewall for a user-unit install: one sudo for the firewall only; on a refusal, the
     exact commands, and nothing else changed."""
-    step = ["_do", "firewall", "--mode", "firewall", *listen.inner_args(), *(["--enable-udp"] if udp else [])]
-    why = [f"let port {listen.port} in through the firewall that runs here (firewalld or ufw)",
+    step = ["_do", "firewall", "--mode", "firewall", *listen.inner_args(), *(["--enable-udp"] if udp else []),
+            *([qc.inner_arg(quic)] if quic else [])]
+    why = [f"let port {listen.port} in through the firewall that runs here (firewalld or ufw)"
+           + (f", and UDP {quic} for QUIC" if quic else ""),
            "keep a record of it (so uninstall removes exactly that)"]
     code = run_as_admin(step, why) if not is_admin() else _do(_inner_parser().parse_args(step[1:]))
     if code != 0:
         from rdp_kit_server import firewall as fw
 
-        commands = fw.hint(listen, udp)
+        commands = fw.hint(listen, udp, quic=quic)
         if commands:
             say(f"To let the port in by hand: {commands}")
     return code
@@ -660,7 +686,8 @@ def _do(args) -> int:
             (p.allow if args.action == "allow" else p.deny)(record, args.who)
             return 0
         if args.action == "firewall":  # Linux, a user-unit install's --open-firewall
-            p.firewall_step(lis.from_options(args.bind, args.port, None) or lis.Listen(), bool(args.udp))
+            p.firewall_step(lis.from_options(args.bind, args.port, None) or lis.Listen(), bool(args.udp),
+                            quic_asked(args) or 0)
             return 0
         if args.action == "install":
             server = need_server()
@@ -669,7 +696,8 @@ def _do(args) -> int:
             if sys.platform.startswith("linux"):  # None: an update keeps its listener
                 p.install(args.mode, asked.port if asked else None, server, args.headless_user,
                           args.for_user, listen=asked, udp=args.udp, video=video, camera=args.camera,
-                          firewall=args.open_firewall, tcp_congestion=args.tcp_congestion, usb=usb_asked(args))
+                          firewall=args.open_firewall, tcp_congestion=args.tcp_congestion, usb=usb_asked(args),
+                          quic=quic_asked(args))
             else:  # an update without --port keeps the port it has, as on Linux
                 had = rec.load(p.record_dir(args.mode))
                 port = asked.port if asked else (had.port if had else DEFAULT_PORT)
