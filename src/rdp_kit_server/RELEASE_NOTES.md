@@ -6,7 +6,7 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
-## Unreleased
+## 20261203.3
 
 - The server of rdp-release-kit 20261203.8 (FreeRDP 20261203.8): RDP over QUIC.
 - New (Linux): `install --enable-quic` takes RDP over QUIC, our own transport, from the kit's clients that tick **Use
