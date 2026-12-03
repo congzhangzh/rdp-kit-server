@@ -19,7 +19,7 @@ import re
 import shutil
 import stat
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from rdp_kit_server import TOOL, codecs, drive, previous, settings
@@ -234,21 +234,136 @@ def _pinning_dropin(record: rec.Record, path: Path, unit: str, system: bool) -> 
     manager, 2026-12-01), records the move, and uninstall puts it back; otherwise, or on "n",
     the hint, and the file stays as it is. Never moved without asking."""
     if asks():
-        aside = path.with_name(path.name + DISABLED)
-        if aside.exists():  # an earlier move, then a new pin: nothing is overwritten
-            aside = path.with_name(f"{path.name}{DISABLED}-{time.strftime('%Y%m%d-%H%M%S')}")
         say(f"A drop-in {path} pins the server's arguments, so the switches would do nothing.")
         try:
-            answer = input(f"Move it aside to {aside}? [Y/n] ").strip().lower()
+            answer = input(f"Move it aside to {_aside(path)}? [Y/n] ").strip().lower()
         except EOFError:
             answer = "n"
         if answer in ("", "y", "yes"):
-            path.rename(aside)
-            record.add("dropin-moved", path=str(path), aside=str(aside))
-            say(f"== moved aside {path} (uninstall puts it back)")
+            _move_aside(record, path)
             return
     say(f"!! {pinning_text(path)}. To retire it by hand, when no one is connected: "
         f"{retire_command(path, unit, system)}")
+
+
+def _aside(path: Path) -> Path:
+    aside = path.with_name(path.name + DISABLED)
+    if aside.exists():  # an earlier move, then a new pin: nothing is overwritten
+        aside = path.with_name(f"{path.name}{DISABLED}-{time.strftime('%Y%m%d-%H%M%S')}")
+    return aside
+
+
+def _move_aside(record: rec.Record, path: Path) -> None:
+    aside = _aside(path)
+    path.rename(aside)
+    record.add("dropin-moved", path=str(path), aside=str(aside))
+    say(f"== moved aside {path} (uninstall puts it back)")
+
+
+# --- must-fix A: a kept pinning drop-in that would start a program the update removes ---------
+# (the product owner's dry run on his host, 2026-12-02; Boss Cong's must-fix: a lockout after an
+# update he expects to be safe). Decided at the plan, before anything changes.
+
+def dropin_line(path: Path) -> str:
+    """The command line a drop-in starts: its last non-empty ExecStart= (an empty one resets the
+    list; a line ending in a backslash goes on), "" when it can't be read or has none."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    line = ""
+    for m in re.finditer(r"^[ \t]*ExecStart[ \t]*=(.*)$", re.sub(r"\\\n", " ", text), re.M):
+        if m[1].strip():
+            line = m[1].strip()
+    return line
+
+
+def dropin_program(path: Path) -> str | None:
+    """The program a pinning drop-in starts (systemd's prefixes @ - : + ! taken off), or None
+    when no path names it (a bare name systemd looks up, a %-specifier): then today's way."""
+    import shlex
+
+    line = dropin_line(path).lstrip("@-:+!")
+    try:
+        words = shlex.split(line)
+    except ValueError:
+        words = line.split()
+    if not words or not words[0].startswith("/") or "%" in words[0]:
+        return None
+    return posixpath.normpath(words[0])
+
+
+def program_after(program: str, opt: Path, new_tree: Path, keeps_previous: bool) -> tuple[bool, bool]:
+    """(will it be there after this install, is it in a folder this install replaces). In the
+    server's folder: only if the new server has it too. In the kept version's folder: an update
+    that keeps a version puts the server that is there now in its place. Anywhere else: install
+    doesn't touch it, so as it is now."""
+    where = Path(program)
+    if where.is_relative_to(opt):
+        return (new_tree / where.relative_to(opt)).exists(), True
+    kept = previous.server_of(opt)
+    if keeps_previous and where.is_relative_to(kept):
+        return (opt / where.relative_to(kept)).exists(), True
+    return where.exists(), False
+
+
+def doomed_dropins(dropins: list[Path], opt: Path, new_tree: Path,
+                   keeps_previous: bool) -> list[tuple[Path, str, bool]]:
+    """The pinning drop-ins whose program won't be there after this install: (the drop-in, its
+    program, whether this install is what removes it). The unit could not start with them."""
+    doomed = []
+    for path in dropins:
+        program = dropin_program(path)
+        if program is None:
+            continue
+        there, ours = program_after(program, opt, new_tree, keeps_previous)
+        if not there:
+            doomed.append((path, program, ours))
+    return doomed
+
+
+def doomed_text(path: Path, program: str, ours: bool) -> str:
+    return f"{path} starts {program}, which " + ("this update removes" if ours else "isn't there")
+
+
+def pinned_listener(path: Path) -> str:
+    """install's switches for the addresses (and port) a drop-in pinned, "" when it pinned none:
+    retiring it drops them, install --bind keeps them."""
+    line = dropin_line(path)
+    if " -- " in line:  # the session manager's own options come before its "--"
+        line = line.partition(" -- ")[0]
+    bind = re.search(r"(?:[ \t]--bind[ \t]+|/bind-address:)(\S+)", line)
+    if not bind:
+        return ""
+    port = re.search(r"(?:[ \t]--port[ \t]+|/port:)(\d+)", line)
+    return f" --bind {bind[1]}" + (f" --port {port[1]}" if port else "")
+
+
+def refusal(path: Path, program: str, ours: bool, unit: str, system: bool) -> str:
+    """install's refusal, before it changes anything: the drop-in, its program, the way out."""
+    return (f"{doomed_text(path, program, ours)}, so the server could not start after this install. "
+            f"Nothing has been changed. Retire it by hand, when no one is connected: "
+            f"{retire_command(path, unit, system)}; then: {TOOL} install{pinned_listener(path)}")
+
+
+def settle_doomed(p: Plan) -> set[Path]:
+    """Before apply changes anything: each drop-in whose program won't be there afterwards is
+    moved aside on a person's yes (asked in a terminal; the default is yes); otherwise (no
+    terminal: a script, CI, sudo without one; or "n") the install is refused. Returns the drop-ins
+    agreed to: moved later, where install moves drop-ins, so uninstall puts them back."""
+    agreed = set()
+    for path, program, ours in p.doomed:
+        if asks():
+            say(f"A drop-in {doomed_text(path, program, ours)}: the server could not start with it.")
+            try:
+                answer = input(f"Move it aside to {_aside(path)}? [Y/n] ").strip().lower()
+            except EOFError:
+                answer = "n"
+            if answer in ("", "y", "yes"):
+                agreed.add(path)
+                continue
+        raise Stop(refusal(path, program, ours, p.unit, p.scope == "system"))
+    return agreed
 
 
 KIT_MANIFEST = "FreeRDP's shadow server"
@@ -463,6 +578,9 @@ class Plan:
     clients: int
     keeps_previous: bool
     unchanged: bool = False  # nothing would change: install says so and restarts nothing
+    # pinning drop-ins whose program won't be there after this install (must-fix A): asked about
+    # or refused before anything changes
+    doomed: list[tuple[Path, str, bool]] = field(default_factory=list)
 
 
 def plan(mode: str, port: int | None, server: Server, headless_user: str | None = None,
@@ -547,10 +665,11 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
         and (not listen.socket or not for_user or for_user == "root"
              or for_user in _group_members(lis.SOCKET_GROUP)) \
         and run([*_systemd(scope), "is-active", unit], check=False, quiet=True).stdout.strip() == "active"
+    keeps_previous = bool(old) and (opt / rec.MARKER).exists()
     return Plan(mode, scope, folder, opt, units, unit, server, old, old_bytes, hand, listen, udp, chosen,
                 camera_on, usb_on, bbr_on, bbr, firewall, headless_user, for_user, unit_now, text,
                 dropins, connected_count(lis.of(old)) if drops and not unchanged else 0,
-                bool(old) and (opt / rec.MARKER).exists(), unchanged)
+                keeps_previous, unchanged, doomed_dropins(dropins, opt, server.path, keeps_previous))
 
 
 def install(mode: str, port: int | None, server: Server, headless_user: str | None = None,
@@ -569,6 +688,7 @@ def apply(p: Plan) -> rec.Record:
         return p.old
     mode, scope, opt, units, unit, server, old = p.mode, p.scope, p.opt, p.units, p.unit, p.server, p.old
     listen, udp, chosen = p.listen, p.udp, p.chosen
+    agreed = settle_doomed(p)  # first: a refusal here changes nothing
     if p.hand:  # the kit's own install by hand: replaced now, after every other check
         hand_install(opt, units / unit, mode)  # no client since the plan
         take_over(p.hand, unit, scope)
@@ -666,7 +786,10 @@ def apply(p: Plan) -> rec.Record:
         _add_socket_group(record, p.for_user)
 
     for path in pinning_dropins(units, unit):
-        _pinning_dropin(record, path, unit, scope == "system")
+        if path in agreed:
+            _move_aside(record, path)
+        else:
+            _pinning_dropin(record, path, unit, scope == "system")
     # before the server starts: it opens "FreeRDP Camera" at its start
     # the user unit's camera is set up by its own step with root rights (camera_step), before this
     if p.camera_on and mode == "sesman":
@@ -737,8 +860,12 @@ def describe(p: Plan) -> list[str]:
     out += ["", "3. Setting files beside the service"]
     dropin_dir = p.units / f"{p.unit}.d"
     others = sorted(dropin_dir.glob("*.conf")) if dropin_dir.is_dir() else []
+    doomed = {d[0]: d for d in p.doomed}
     for path in others:
-        if path in p.dropins:
+        if path in doomed:
+            out.append(f"   {doomed_text(*doomed[path])}: install would ask before moving it aside, and refuse "
+                       "on \"n\"." if asks() else f"   !! would refuse: {doomed_text(*doomed[path])}")
+        elif path in p.dropins:
             out.append(f"   {path} sets the command line: install would ask before moving it aside."
                        if asks() else f"   !! {pinning_text(path)}")
         else:
@@ -778,7 +905,16 @@ def describe(p: Plan) -> list[str]:
         out.append(f"   {p.opt} has no {rec.MARKER}: nothing whole to keep, so no way back after this update.")
     else:
         out.append(f"   a first install: `{TOOL} uninstall` removes it again.")
+    if would_refuse(p):  # no terminal to ask in: install would stop before any change (must-fix A)
+        path, program, ours = p.doomed[0]
+        return [*out, "", previous.DRY_REFUSED + refusal(path, program, ours, p.unit, p.scope == "system")]
     return [*out, "", DRY_LAST]
+
+
+def would_refuse(p: Plan) -> bool:
+    """install would refuse this plan before changing anything: a drop-in whose program won't be
+    there, and no terminal to ask in."""
+    return bool(p.doomed) and not asks()
 
 
 def other_changes(p: Plan) -> list[str]:
@@ -1536,7 +1672,12 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
         checks.append(cc.doctor_check(cc.asks_bbr(unit_text) if unit_text is not None else record.bbr))
     units = SYSTEM_UNITS if sesman else user_units()
     for path in pinning_dropins(units, unit):
-        checks.append(Check("dropin", WARN, pinning_text(path), retire_hint(path, unit, sesman)))
+        program = dropin_program(path)
+        if program and not Path(program).exists():  # must-fix A: the server can't start with it now
+            checks.append(Check("dropin", FIX, f"{doomed_text(path, program, False)}: the server can't start "
+                                "with it", retire_hint(path, unit, sesman)))
+        else:
+            checks.append(Check("dropin", WARN, pinning_text(path), retire_hint(path, unit, sesman)))
     checks.append(Check("video", INFO, codecs.summary(codecs.of(record), "linux")))
     if sesman and (label := _selinux(opt / "bin" / "freerdp-shadow-sesman")):
         checks.append(label)

@@ -278,7 +278,8 @@ def dry_run(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None,
         lines[at:at] = extra
     for line in lines:
         say(line)
-    return 0
+    # the plan's own refusal, said at its end (Linux: a drop-in whose program won't be there)
+    return 2 if getattr(p, "would_refuse", lambda plan: False)(plan) else 0
 
 
 def system_name() -> str:
