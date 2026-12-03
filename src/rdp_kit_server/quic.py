@@ -118,7 +118,7 @@ def doctor_checks(where: lis.Listen, port: int, firewall_hint: str | None = None
     if not port:
         return [Check("quic", OFF, "QUIC: off", note=f"to take it: {TOOL} install --enable-quic")]
     note = f"if a firewall runs, let UDP {port} in: {firewall_hint}" if firewall_hint else ""
-    checks = [Check("quic", OK, f'QUIC on UDP {port}, on {where.server_list()} (for clients that tick '
+    checks = [Check("quic", OK, f'QUIC on UDP {port}, on {where.addresses()} (for clients that tick '
                     f'"Use QUIC"; the first connection after a start may be TCP)', note=note)]
     if where.local():
         checks.append(Check("quic-tunnel", WARN, "QUIC can't cross an SSH tunnel (ssh -L), so clients on the "

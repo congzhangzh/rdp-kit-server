@@ -203,8 +203,8 @@ def cmd_install(args) -> int:
             say("UDP can't cross an SSH tunnel (ssh -L), so clients on the tunnel stay on TCP. For UDP, bind an "
                 f"address they reach directly (your mesh): {TOOL} install --bind <mesh address>")
     if record and getattr(record, "quic", 0):
-        say(f'It takes RDP over QUIC on UDP {record.quic} too, on {where.text()}, for clients that tick "Use QUIC" '
-            "(the first connection after the server starts may be TCP).")
+        say(f"It takes RDP over QUIC on UDP {record.quic} too, on {where.addresses()}, "
+            'for clients that tick "Use QUIC" (the first connection after the server starts may be TCP).')
         if where.local():
             say("QUIC can't cross an SSH tunnel (ssh -L), so clients on the tunnel stay on TCP. For QUIC, bind an "
                 f"address they reach directly (your mesh): {TOOL} install --bind <mesh address>")

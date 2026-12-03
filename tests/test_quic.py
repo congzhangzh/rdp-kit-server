@@ -43,6 +43,7 @@ def test_the_flag_parses_to_a_value_or_keep():
 # --- the unit ------------------------------------------------------------------------------
 
 
+@linux_only  # with_listen is linux.py's, which imports grp
 def test_the_user_unit_takes_quic_after_its_listener():
     from rdp_kit_server.linux import with_listen
 
@@ -65,6 +66,7 @@ def test_any_form_of_the_shadow_option_and_not_its_cousins():
         assert qc.port_of(on) == 3387 and "-quic" not in exec_line(on).replace("/quic-cc", "")
 
 
+@linux_only  # with_listen is linux.py's, which imports grp
 def test_the_session_manager_unit_takes_quic_after_its_path():
     from rdp_kit_server.linux import with_listen
 
@@ -216,6 +218,8 @@ def test_doctor_says_the_port_and_where():
     assert [(c.id, c.status) for c in checks] == [("quic", OK)]
     assert checks[0].text.startswith("QUIC on UDP 3387, on 192.0.2.5 ")
     assert checks[0].note == "if a firewall runs, let UDP 3387 in: sudo ufw allow proto udp to 192.0.2.5 port 3387"
+    two = qc.doctor_checks(lis.Listen("192.0.2.5,192.0.2.6"), 3387)  # the addresses, in words, no TCP port
+    assert two[0].text.startswith("QUIC on UDP 3387, on 192.0.2.5 and 192.0.2.6 (")
     local = qc.doctor_checks(lis.Listen(), 3387)
     assert [(c.id, c.status) for c in local] == [("quic", OK), ("quic-tunnel", WARN)] and local[0].note == ""
 
