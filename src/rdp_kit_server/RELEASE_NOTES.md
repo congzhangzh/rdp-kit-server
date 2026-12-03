@@ -6,7 +6,7 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
-## Unreleased
+## 20261203.2
 
 - The server of rdp-release-kit 20261203.4 (FreeRDP 20261203.2).
 - The server now tells each client what it can encode and which screens it has; a client can pick which of them it
