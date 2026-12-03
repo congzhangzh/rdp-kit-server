@@ -12,6 +12,7 @@ import sys
 from dataclasses import asdict
 
 from rdp_kit_server import DEFAULT_PORT, TOOL, __version__, bundle, codecs
+from rdp_kit_server import congestion as cc
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, WARN, Check
@@ -69,6 +70,8 @@ def need_server() -> bundle.Server:
 
 def cmd_install(args) -> int:
     p = plat()
+    if args.gone_bbr:  # one name, no alias (the release manager, 2026-12-03): a script breaks loudly
+        raise Stop(cc.GONE[args.gone_bbr])
     video = video_asked(args)  # a value a codec can't take, a gone switch: first, before anything
     usb = usb_asked(args)  # the same for USB's list
     server = need_server()
@@ -84,11 +87,11 @@ def cmd_install(args) -> int:
     # a switch is honoured or refused (Boss Cong's model): a --disable- that is already true here is
     # said and the install goes on; an --enable- this system can't do stops it, with the reason
     # (the release manager, 2026-12-02, from his Windows server's install --enable-camera)
-    if args.bbr is not None and not sys.platform.startswith("linux"):
-        if args.bbr:
-            raise Stop("--enable-bbr and --disable-bbr are for Linux's session manager")
-        say(NOTHING_TO_DISABLE["bbr"])
-        args.bbr = None
+    if args.tcp_congestion is not None and not sys.platform.startswith("linux"):
+        if args.tcp_congestion != "system":
+            raise Stop(cc.ELSEWHERE)
+        say(cc.NOTHING_ELSEWHERE)
+        args.tcp_congestion = None
     if args.camera is not None and sys.platform == "darwin":
         if args.camera:
             raise Stop(MAC_NO_CAMERA)
@@ -130,8 +133,8 @@ def cmd_install(args) -> int:
     if args.camera is not None:
         inner.append("--enable-camera" if args.camera else "--disable-camera")
     inner += usb_inner_args(usb)
-    if args.bbr is not None:
-        inner.append("--enable-bbr" if args.bbr else "--disable-bbr")
+    if args.tcp_congestion is not None:
+        inner += ["--tcp-congestion", args.tcp_congestion]
     if args.open_firewall:
         inner.append("--open-firewall")
     if args.h264 is not None and sys.platform.startswith("linux"):
@@ -227,8 +230,8 @@ def plan_of(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None,
     video = video_asked(args)
     if sys.platform.startswith("linux"):
         return p.plan(mode, asked.port if asked else None, server, headless_user, who, listen=asked,
-                      udp=args.udp, video=video, camera=args.camera, firewall=args.open_firewall, bbr=args.bbr,
-                      usb=usb_asked(args))
+                      udp=args.udp, video=video, camera=args.camera, firewall=args.open_firewall,
+                      tcp_congestion=args.tcp_congestion, usb=usb_asked(args))
     had = rec.load(p.record_dir(mode))
     port = asked.port if asked else (had.port if had else DEFAULT_PORT)
     if sys.platform == "win32":
@@ -316,12 +319,13 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
     # gone (20261201 to this version): given, install stops with the per-codec form (codecs.gone_switch)
     parser.add_argument("--max-chroma", type=int, default=None, help=argparse.SUPPRESS)
     parser.add_argument("--max-bit-depth", type=int, default=None, help=argparse.SUPPRESS)
-    pair = parser.add_mutually_exclusive_group()
-    pair.add_argument("--enable-bbr", dest="bbr", action="store_const", const=True, default=None,
-                      help=h("Linux session manager: BBR as the TCP congestion control of the clients' "
-                             "connections (off by default: the system's)"))
-    pair.add_argument("--disable-bbr", dest="bbr", action="store_const", const=False,
-                      help=h("back to the system's TCP congestion control"))
+    parser.add_argument("--tcp-congestion", choices=cc.CHOICES, default=None,
+                        help=h("Linux session manager: the TCP congestion control of the clients' connections: "
+                               "bbr (the default), cubic, or system (the computer's own). " + cc.TRADE_OFF))
+    # gone (20261201 to 20261202.4): given, install stops with the new form (congestion.GONE)
+    for gone in cc.GONE:
+        parser.add_argument(gone, dest="gone_bbr", action="store_const", const=gone, default=None,
+                            help=argparse.SUPPRESS)
     pair = parser.add_mutually_exclusive_group()
     pair.add_argument("--enable-camera", dest="camera", action="store_const", const=True, default=None,
                       help=h("Linux: load v4l2loopback as \"FreeRDP Camera\" now and at every start, and add "
@@ -353,7 +357,6 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
 
 # a --disable- switch that is already true on this system (the product owner's words, 17)
 NOTHING_TO_DISABLE = {
-    "bbr": "--disable-bbr: nothing to turn off: rdp-kit-server sets BBR only for Linux's session manager",
     "camera-macos": "--disable-camera: nothing to turn off: this macOS build has no server camera",
     "usb": "--disable-usb: nothing to turn off: only the Linux server takes a client's USB devices",
 }
@@ -666,7 +669,7 @@ def _do(args) -> int:
             if sys.platform.startswith("linux"):  # None: an update keeps its listener
                 p.install(args.mode, asked.port if asked else None, server, args.headless_user,
                           args.for_user, listen=asked, udp=args.udp, video=video, camera=args.camera,
-                          firewall=args.open_firewall, bbr=args.bbr, usb=usb_asked(args))
+                          firewall=args.open_firewall, tcp_congestion=args.tcp_congestion, usb=usb_asked(args))
             else:  # an update without --port keeps the port it has, as on Linux
                 had = rec.load(p.record_dir(args.mode))
                 port = asked.port if asked else (had.port if had else DEFAULT_PORT)

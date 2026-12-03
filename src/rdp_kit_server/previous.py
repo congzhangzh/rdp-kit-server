@@ -336,8 +336,8 @@ def item_diff(live: list[dict], kept: list[dict]) -> tuple[list[dict], list[dict
 
 
 def record_lines(old: rec.Record | None, server, listen, udp: bool, chosen, record_path: Path,
-                 bbr: bool | None = None, camera: bool | None = None, system: str = "linux") -> list[str]:
-    """The dry run's "Your saved choices": each that changes, old -> new (bbr, camera: Linux's
+                 tcp_cc: str | None = None, camera: bool | None = None, system: str = "linux") -> list[str]:
+    """The dry run's "Your saved choices": each that changes, old -> new (tcp_cc, camera: Linux's
     session manager only, None elsewhere; system: linux, windows or macos)."""
     from rdp_kit_server import codecs
     from rdp_kit_server import listen as lis
@@ -355,8 +355,10 @@ def record_lines(old: rec.Record | None, server, listen, udp: bool, chosen, reco
     if system == "linux" and not listen.socket:  # the session manager's --missing-address (the product owner's words)
         start = {"": "retry (the default)", "error": "refuse to start"}
         pairs.append(("a missing address at start", start[getattr(old, "missing_address", "")], start[listen.missing]))
-    if bbr is not None:
-        pairs.append(("BBR", on[old.bbr], on[bbr]))
+    if tcp_cc is not None:
+        from rdp_kit_server import congestion as cc
+
+        pairs.append(("TCP congestion control", cc.name_of(cc.had(old)), cc.name_of(tcp_cc)))
     if camera is not None:
         pairs.append(("camera", on[old.camera], on[camera]))
     lines = [f"   {name}: {a} -> {b}" for name, a, b in pairs if a != b]

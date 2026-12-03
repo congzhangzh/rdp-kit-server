@@ -567,8 +567,9 @@ class Plan:
     chosen: codecs.Video
     camera_on: bool
     usb_on: list[str]
-    bbr_on: bool
-    bbr_asked: bool | None
+    cc: str  # the TCP congestion control the session manager's unit asks for (congestion.py)
+    cc_asked: str | None  # --tcp-congestion as given; None: not given
+    cc_chosen: str  # the explicit choice the record keeps ("" = the default)
     firewall: bool | None
     headless_user: str | None
     for_user: str | None
@@ -578,6 +579,7 @@ class Plan:
     clients: int
     keeps_previous: bool
     unchanged: bool = False  # nothing would change: install says so and restarts nothing
+    cc_fallback: bool = False  # the default, but this host's session manager can't choose: the system's
     # pinning drop-ins whose program won't be there after this install (must-fix A): asked about
     # or refused before anything changes
     doomed: list[tuple[Path, str, bool]] = field(default_factory=list)
@@ -586,7 +588,8 @@ class Plan:
 def plan(mode: str, port: int | None, server: Server, headless_user: str | None = None,
          for_user: str | None = None, listen: lis.Listen | None = None,
          udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
-         firewall: bool | None = None, bbr: bool | None = None, usb: list[str] | None = None) -> Plan:
+         firewall: bool | None = None, tcp_congestion: str | None = None,
+         usb: list[str] | None = None) -> Plan:
     """Every check install makes before it changes anything, and what it would write. Read-only.
     listen: what install was asked for; None keeps an update's listener (a first install:
     127.0.0.1:3388); port is the platforms' shared signature, listen says it here.
@@ -594,7 +597,8 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     install: off). video: the codec switches asked for (codecs.merged), None each: keep.
     camera: --enable-camera / --disable-camera (the session manager only: it needs root), None keeps.
     usb: --enable-usb's list, [] for --disable-usb, None keeps (its system part: the session manager
-    here, a user unit's own step usb_step)."""
+    here, a user unit's own step usb_step).
+    tcp_congestion: bbr, cubic or system; None keeps an update's explicit choice, else the default."""
     if not _has_systemd():
         raise Stop("this computer does not run systemd; the kit's server needs it on Linux")
     folder = record_dir(mode)
@@ -618,9 +622,12 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     udp = (old.udp if old else False) if udp is None else udp
     chosen = codecs.merged(codecs.of(old) if old else None, video or {})
     camera_on = (old.camera if old else False) if camera is None else camera
-    bbr_on = (old.bbr if old else False) if bbr is None else bbr
-    if bbr_on and mode == "sesman" and not sesman_has_tcp_congestion(server.path):
-        raise Stop(cc.MISSING)
+    cc_chosen = tcp_congestion or (old.tcp_congestion if old else "")
+    cc_on, cc_fallback = cc_chosen or cc.DEFAULT, False
+    if cc_on != "system" and mode == "sesman" and not sesman_has_tcp_congestion(server.path):
+        if cc_chosen:  # asked for, now or in the record: honoured or refused
+            raise Stop(cc.MISSING)
+        cc_on, cc_fallback = "system", True  # the default: said, not refused
     if camera_on and mode == "sesman":
         cam.precheck(old.items if old else [], drive.distro())
     usb_on = list(old.usb if old else []) if usb is None else usb
@@ -646,7 +653,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     text = with_video(with_udp(with_listen((server.path / unit).read_text(encoding="utf-8"), listen), udp),
                       chosen)
     if mode == "sesman":
-        text = cc.with_bbr(text, bbr_on)
+        text = cc.with_cc(text, cc_on)
     text = with_usb(text, usb_on)
     try:
         unit_now = (units / unit).read_bytes()
@@ -659,7 +666,8 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     dropins = pinning_dropins(units, unit)
     unchanged = bool(old) and not hand and not dropins and previous.same_server(old, server, opt, server.path) \
         and unit_now == text.encode("utf-8") and lis.of(old) == listen and old.udp == udp \
-        and codecs.of(old) == chosen and old.camera == camera_on and old.bbr == bbr_on and list(old.usb) == usb_on \
+        and codecs.of(old) == chosen and old.camera == camera_on and (mode != "sesman" or cc.had(old) == cc_on) \
+        and list(old.usb) == usb_on \
         and not (firewall and not any(i["kind"] == fw.KIND for i in old.items)) \
         and (not headless_user or headless_user in _group_members(HEADLESS)) \
         and (not listen.socket or not for_user or for_user == "root"
@@ -667,18 +675,19 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
         and run([*_systemd(scope), "is-active", unit], check=False, quiet=True).stdout.strip() == "active"
     keeps_previous = bool(old) and (opt / rec.MARKER).exists()
     return Plan(mode, scope, folder, opt, units, unit, server, old, old_bytes, hand, listen, udp, chosen,
-                camera_on, usb_on, bbr_on, bbr, firewall, headless_user, for_user, unit_now, text,
-                dropins, connected_count(lis.of(old)) if drops and not unchanged else 0,
-                keeps_previous, unchanged, doomed_dropins(dropins, opt, server.path, keeps_previous))
+                camera_on, usb_on, cc_on, tcp_congestion, cc_chosen, firewall, headless_user, for_user, unit_now,
+                text, dropins, connected_count(lis.of(old)) if drops and not unchanged else 0,
+                keeps_previous, unchanged, cc_fallback, doomed_dropins(dropins, opt, server.path, keeps_previous))
 
 
 def install(mode: str, port: int | None, server: Server, headless_user: str | None = None,
             for_user: str | None = None, listen: lis.Listen | None = None,
             udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
-            firewall: bool | None = None, bbr: bool | None = None, usb: list[str] | None = None) -> rec.Record:
+            firewall: bool | None = None, tcp_congestion: str | None = None,
+            usb: list[str] | None = None) -> rec.Record:
     """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user)."""
-    return apply(plan(mode, port, server, headless_user, for_user, listen, udp, video, camera, firewall, bbr,
-                      usb))
+    return apply(plan(mode, port, server, headless_user, for_user, listen, udp, video, camera, firewall,
+                      tcp_congestion, usb))
 
 
 def apply(p: Plan) -> rec.Record:
@@ -767,14 +776,15 @@ def apply(p: Plan) -> rec.Record:
         for parent in created:
             done("emptydir", path=str(parent))
     if mode == "sesman":
-        if old and old.bbr != p.bbr_on:
-            say("== TCP congestion control: bbr for the clients' connections now" if p.bbr_on
-                else "== TCP congestion control: the system's now")
-    elif p.bbr_asked:
-        say(cc.USER_UNIT)
-    if record.bbr != p.bbr_on and mode == "sesman":
-        record.bbr = p.bbr_on
-        record.save()
+        if p.cc_fallback:
+            say(f"== {cc.FALLBACK}")
+        if old and cc.had(old) != p.cc:
+            say(cc.now_line(p.cc, by_default=not p.cc_chosen))
+        if (record.bbr, record.tcp_congestion) != (p.cc == "bbr", p.cc_chosen):
+            record.bbr, record.tcp_congestion = p.cc == "bbr", p.cc_chosen
+            record.save()
+    elif p.cc_asked and p.cc_asked != "system":
+        say(cc.user_unit(p.cc_asked))
     (units / unit).write_text(p.unit_text, encoding="utf-8")
     os.chmod(units / unit, 0o644)
     done("file", path=str(units / unit))
@@ -874,7 +884,7 @@ def describe(p: Plan) -> list[str]:
         out.append("   none")
     out += ["", "4. Your saved choices",
             *previous.record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder),
-                                   p.bbr_on if p.mode == "sesman" else None,
+                                   p.cc if p.mode == "sesman" else None,
                                    p.camera_on if p.mode == "sesman" else None, "linux")]
     if p.old and p.old.usb != p.usb_on:  # the product owner's words (C9)
         out.append(f"   USB devices: {', '.join(p.old.usb) or 'off'} → {', '.join(p.usb_on) or 'off'}")
@@ -1669,7 +1679,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
         unit_text = None
     checks.extend(udp_checks(record, unit_text))
     if sesman:
-        checks.append(cc.doctor_check(cc.asks_bbr(unit_text) if unit_text is not None else record.bbr))
+        checks.append(cc.doctor_check(cc.asked(unit_text) if unit_text is not None else cc.had(record)))
     units = SYSTEM_UNITS if sesman else user_units()
     for path in pinning_dropins(units, unit):
         program = dropin_program(path)

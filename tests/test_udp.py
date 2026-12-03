@@ -185,6 +185,9 @@ def box(monkeypatch, tmp_path):
     sesman_udp = [True]
     monkeypatch.setattr(linux, "sesman_has_udp", lambda path: sesman_udp[0])
     monkeypatch.setattr(linux, "sesman_has_socket", lambda path: True)
+    # a session manager without --tcp-congestion: the default falls back to the system's, so the
+    # units here have none (test_bbr.py gives it one)
+    monkeypatch.setattr(linux, "sesman_has_tcp_congestion", lambda path: False)
     ran: list[list[str]] = []
 
     def run(cmd, check=True, timeout=120, quiet=False):
@@ -405,7 +408,7 @@ def test_install_passes_udp_through_to_the_part_that_does_it(bundled, monkeypatc
     class Linux:  # _do on to linux.install, with --enable-udp as it was given
         @staticmethod
         def install(mode, port, server, headless_user=None, for_user=None, listen=None, udp=None, video=None, camera=None,
-                    firewall=None, bbr=None, usb=None):
+                    firewall=None, tcp_congestion=None, usb=None):
             got.append(udp)
 
     monkeypatch.setattr(cli, "plat", lambda: Linux)

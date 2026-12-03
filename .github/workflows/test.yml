@@ -87,7 +87,7 @@ jobs:
           sudo chmod +x /usr/local/bin/podman-root
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo aa-teardown || true
-          # BBR for the --enable-bbr check, loaded first (the release manager: deterministic; the
+          # BBR for the --tcp-congestion check (bbr by default), loaded first (the release manager: deterministic; the
           # container shares this kernel and can't load modules itself)
           sudo modprobe tcp_bbr || echo "no tcp_bbr in this runner's kernel"
           # vhci-hcd for --enable-usb the same way (the kit's probe-usb-runner loads it on this runner)

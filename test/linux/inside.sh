@@ -221,23 +221,30 @@ rm -rf $UNIT.d
 systemctl daemon-reload
 as "$TOOL install --mode headless --enable-av2" > "$OUT/install-after-dropin.log" 2>&1
 
-# --enable-bbr (Linux session manager): with a session manager that knows --tcp-congestion (the kit's
-# next90 on) and tcp_bbr loaded on the runner (test.yml), the unit asks for bbr and the session
-# manager logs bbr for a connection
+# --tcp-congestion (Linux session manager), BBR by default since 20261203: with a session manager that
+# knows --tcp-congestion (the kit's next90 on) and tcp_bbr loaded on the runner (test.yml), the unit
+# asks for bbr with nothing asked and the session manager logs bbr for a connection
 if /opt/freerdp-host/bin/freerdp-shadow-sesman --help 2>&1 | grep -q -- "--tcp-congestion"; then
-    as "$TOOL install --mode headless --enable-bbr" > "$OUT/install-bbr.log" 2>&1
+    as "$TOOL install --mode headless" > "$OUT/install-bbr.log" 2>&1
     code=$?
     since=$(date +%s)
     DISPLAY=:99 timeout 30 "$CLIENT" /v:127.0.0.1:3388 /u:tester /p:"$PW" /cert:ignore /sec:tls /auth-only \
         > "$OUT/bbr-auth.out" 2>&1
     sleep 2
     journalctl -u freerdp-shadow-sesman --since "@$since" -o cat --no-pager > "$OUT/sesman-bbr.log" 2>&1
-    check "bbr: --enable-bbr puts --tcp-congestion bbr in the unit, and the session manager logs bbr for a connection" \
+    check "bbr: by default the unit has --tcp-congestion bbr, and the session manager logs bbr for a connection" \
         '[ $code = 0 ] && grep -q "freerdp-shadow-sesman --tcp-congestion bbr " $UNIT &&
          grep -q "TCP congestion control bbr (asked for bbr)" "$OUT/sesman-bbr.log"' \
         "exit $code; $(grep "TCP congestion" "$OUT/sesman-bbr.log" | tail -1)"
-    as "$TOOL install --mode headless --disable-bbr" > "$OUT/install-bbr-off.log" 2>&1
-    check "bbr: --disable-bbr takes it out of the unit" '! grep -q -- "--tcp-congestion" $UNIT'
+    as "$TOOL install --mode headless --tcp-congestion system" > "$OUT/install-bbr-off.log" 2>&1
+    code=$?
+    check "bbr: --tcp-congestion system takes it out of the unit" '[ $code = 0 ] && ! grep -q -- "--tcp-congestion" $UNIT'
+    as "$TOOL install --mode headless --enable-bbr" > "$OUT/install-bbr-gone.log" 2>&1
+    code=$?
+    check "bbr: --enable-bbr is refused with the new form, the unit untouched" \
+        '[ $code = 2 ] && grep -q -- "--enable-bbr is now --tcp-congestion bbr" "$OUT/install-bbr-gone.log" &&
+         ! grep -q -- "--tcp-congestion" $UNIT' "exit $code"
+    as "$TOOL install --mode headless --tcp-congestion bbr" > "$OUT/install-bbr-back.log" 2>&1  # as the checks below expect
 else
     echo "INFO  bbr: this kit's session manager has no --tcp-congestion yet; the check runs from the next90 pin"
 fi
@@ -324,7 +331,7 @@ as "$TOOL status" > "$OUT/status-list.log" 2>&1
 journalctl -u freerdp-shadow-sesman -n 40 -o cat --no-pager > "$OUT/sesman-list.log" 2>&1
 check "several addresses: listening on 127.0.0.1 and ::1, waiting for 192.0.2.99; doctor and status say it" \
     '[ $code = 0 ] && [ "$(listeners | sort | tr "\n" " ")" = "00000000000000000000000001000000:0D3C 0100007F:0D3C " ] &&
-     grep -q "freerdp-shadow-sesman --bind 127.0.0.1,\[::1\],192.0.2.99 --port 3388 " /etc/systemd/system/freerdp-shadow-sesman.service &&
+     grep -q "freerdp-shadow-sesman --tcp-congestion bbr --bind 127.0.0.1,\[::1\],192.0.2.99 --port 3388 " /etc/systemd/system/freerdp-shadow-sesman.service &&
      grep -q "settings: listens on 127.0.0.1, \[::1\] and 192.0.2.99, port 3388" "$OUT/doctor-list.log" &&
      grep -q "192.0.2.99: waiting for the address to appear (the server retries every 5 s; the others already listen)" "$OUT/doctor-list.log" &&
      grep -q "is the network that owns 192.0.2.99 up? (ip -brief address)" "$OUT/doctor-list.log" &&
@@ -335,7 +342,7 @@ as "$TOOL install --mode sesman --bind 127.0.0.1" > "$OUT/install-list-back.log"
 code=$?
 check "several addresses: back on 127.0.0.1 alone, the unit's line as before" \
     '[ $code = 0 ] && [ "$(listeners)" = "0100007F:0D3C" ] &&
-     grep -q "freerdp-shadow-sesman --bind 127.0.0.1 --port 3388 --headless-group" /etc/systemd/system/freerdp-shadow-sesman.service' \
+     grep -q "freerdp-shadow-sesman --tcp-congestion bbr --bind 127.0.0.1 --port 3388 --headless-group" /etc/systemd/system/freerdp-shadow-sesman.service' \
     "exit $code; $(listeners | tr '\n' ' ')"
 # the group was this test's own (install never adds it): out again, or the snapshots see it as left behind
 gpasswd -d tester systemd-journal > /dev/null 2>&1

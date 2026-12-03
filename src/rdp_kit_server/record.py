@@ -58,9 +58,12 @@ class Record:
     # Linux: install --enable-camera loaded v4l2loopback as "FreeRDP Camera" and made it load at
     # every boot (camera.py; its files and the group are items); off by default and in older records
     camera: bool = False
-    # Linux session manager: install --enable-bbr asked for BBR on the clients' connections
-    # (congestion.py); off (the system's) by default and in older records
+    # Linux session manager: the unit asks for BBR on the clients' connections (congestion.py; the
+    # default since 20261203; before, install --enable-bbr)
     bbr: bool = False
+    # Linux session manager: install --tcp-congestion's explicit choice (bbr, cubic, system); "" = none
+    # given, the default (congestion.DEFAULT), and in older records
+    tcp_congestion: str = ""
     # Windows: install --disable-camera turned the server's virtual camera ("FreeRDP Camera") off,
     # FREERDP_SHADOW_CAMERA_SINK=off in the service's environment (windows.py); the camera is on by
     # default there, and in older records

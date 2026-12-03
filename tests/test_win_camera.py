@@ -4,7 +4,7 @@ honoured or refused: on Windows the server's camera is on by default (nothing to
 11 or Server 2025, build 22000 or later), and --disable-camera turns it off through the service's
 environment (FREERDP_SHADOW_CAMERA_SINK=off), kept by update and rollback; on macOS this build has
 no server camera: --enable-camera stops with the kit's reason, --disable-camera is said and the
-install goes on; so is --disable-bbr where there is no BBR to turn off."""
+install goes on; so is --tcp-congestion system where there is nothing to choose."""
 
 from __future__ import annotations
 
@@ -98,8 +98,8 @@ def test_windows_doctor_names_an_off_camera_and_an_old_windows(monkeypatch):
 @pytest.mark.parametrize("argv, code, said", [
     (["--enable-camera"], 2, "this macOS build has no server camera: it needs the signed build"),
     (["--disable-camera"], None, "--disable-camera: nothing to turn off: this macOS build has no server camera"),
-    (["--disable-bbr"], None, "--disable-bbr: nothing to turn off: rdp-kit-server sets BBR only for Linux's "
-                              "session manager")])
+    (["--tcp-congestion", "system"], None, "--tcp-congestion system: nothing to change: rdp-kit-server sets the "
+                                           "TCP congestion control only for Linux's session manager")])
 def test_macos_refuses_what_it_cant_and_goes_on_past_what_is_already_true(argv, code, said, monkeypatch, capsys):
     monkeypatch.setattr(cli.sys, "platform", "darwin")
     monkeypatch.setattr(cli, "need_server", lambda: None)
@@ -113,9 +113,11 @@ def test_macos_refuses_what_it_cant_and_goes_on_past_what_is_already_true(argv, 
         assert "went on" in out  # the install went on past it
 
 
-def test_enable_bbr_elsewhere_still_stops(monkeypatch, capsys):
+@pytest.mark.parametrize("name", ["bbr", "cubic"])
+def test_a_tcp_congestion_choice_elsewhere_still_stops(name, monkeypatch, capsys):
     monkeypatch.setattr(cli.sys, "platform", "win32")
     monkeypatch.setattr(cli, "need_server", lambda: None)
     monkeypatch.setattr(cli, "pick_mode", lambda asked: (_ for _ in ()).throw(cli.Stop("went on")))
-    assert cli.main(["install", "--enable-bbr"]) == 2
-    assert "went on" not in capsys.readouterr().out
+    assert cli.main(["install", "--tcp-congestion", name]) == 2
+    out = capsys.readouterr().out
+    assert "went on" not in out and "--tcp-congestion is for Linux's session manager" in out
