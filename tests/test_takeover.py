@@ -64,10 +64,16 @@ PIN = "[Service]\nExecStart=\nExecStart=/opt/freerdp-host/bin/freerdp-shadow-ses
 
 
 def _pin(box):
+    """PIN, naming the test's own server folder: a drop-in that starts a program that is there (must-fix A
+    refuses one that isn't, and this host's real /opt/freerdp-host must never decide a test)."""
     folder = box.tmp / "units" / f"{box.linux.SESMAN}.d"
     folder.mkdir(parents=True)
-    (folder / "hevc.conf").write_text(PIN, encoding="utf-8")
+    (folder / "hevc.conf").write_text(_text(box), encoding="utf-8")
     return folder / "hevc.conf"
+
+
+def _text(box) -> str:
+    return PIN.replace("/opt/freerdp-host", str(box.linux.OPT))
 
 
 @linux_only
@@ -78,11 +84,11 @@ def test_a_pinning_dropin_moves_aside_on_yes_and_comes_back_at_uninstall(box, mo
     monkeypatch.setattr("builtins.input", lambda prompt: "")  # Enter: yes
     record = linux.install("sesman", None, box.server)
     aside = pin.with_name("hevc.conf.disabled-by-rdp-kit-server")
-    assert not pin.exists() and aside.read_text(encoding="utf-8") == PIN
+    assert not pin.exists() and aside.read_text(encoding="utf-8") == _text(box)
     assert {"kind": "dropin-moved", "path": str(pin), "aside": str(aside)} in record.items
     assert f"== moved aside {pin} (uninstall puts it back)" in capsys.readouterr().out
     linux.undo(next(i for i in record.items if i["kind"] == "dropin-moved"), record, False)
-    assert pin.read_text(encoding="utf-8") == PIN and not aside.exists()
+    assert pin.read_text(encoding="utf-8") == _text(box) and not aside.exists()
 
 
 @linux_only

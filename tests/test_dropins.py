@@ -23,12 +23,18 @@ Environment=FREERDP_SHADOW_CODEC=av1:rate-control:cq,av1:cq-level:26
 """
 
 
-def _dropins(folder):
+def _dropins(folder, opt=None):
+    """opt: the test's own server folder for the pinning one's program (must-fix A refuses a drop-in whose
+    program isn't there, and this host's real /opt/freerdp-host must never decide a test)."""
     folder.mkdir(parents=True)
-    (folder / "hevc.conf").write_text(PINNING, encoding="utf-8")
+    (folder / "hevc.conf").write_text(_pinning(opt), encoding="utf-8")
     (folder / "encoder.conf").write_text(ENVIRONMENT, encoding="utf-8")
     (folder / "old.conf.retired-20261130-1301").write_text(PINNING, encoding="utf-8")
     return folder / "hevc.conf"
+
+
+def _pinning(opt) -> str:
+    return PINNING.replace("/opt/freerdp-host", str(opt)) if opt else PINNING
 
 
 @linux_only
@@ -53,21 +59,23 @@ def test_the_retire_command_renames_beside_and_restarts(box):
 @linux_only
 def test_install_says_it_and_leaves_the_file_alone(box, capsys):
     linux = box.linux
-    pin = _dropins(box.tmp / "units" / f"{linux.SESMAN}.d")
+    pin = _dropins(box.tmp / "units" / f"{linux.SESMAN}.d", linux.OPT)
     record = linux.install("sesman", None, box.server, video={"hevc": False})
     out = capsys.readouterr().out
     assert (f"!! {pin} sets ExecStart= itself: it pins the server's arguments, so install's --enable-/--disable- "
             "switches, --bind and --port have no effect. To retire it by hand, "
             "when no one is connected: sudo mv") in out
     assert "encoder.conf" not in out and "retired-2026" not in out
-    assert pin.read_text(encoding="utf-8") == PINNING  # never moved, never changed
+    assert pin.read_text(encoding="utf-8") == _pinning(linux.OPT)  # never moved, never changed
     assert not any(str(pin) in str(i) for i in record.items)  # and not recorded
 
 
 @linux_only
 def test_doctor_warns(box, monkeypatch):
     linux = box.linux
-    pin = _dropins(box.tmp / "units" / f"{linux.SESMAN}.d")
+    pin = _dropins(box.tmp / "units" / f"{linux.SESMAN}.d", linux.OPT)
+    (linux.OPT / "bin").mkdir(parents=True)  # the program it starts is there now
+    (linux.OPT / "bin" / "freerdp-shadow-sesman").write_text("", encoding="utf-8")
     record = rec.new(box.tmp / "system", mode="sesman", port=3388, server_version="1", kit_release="k")
     monkeypatch.setattr(linux, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, "", ""))
     found = [c for c in linux.doctor(record, None) if c.id == "dropin"]

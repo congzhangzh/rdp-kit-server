@@ -163,6 +163,8 @@ def box(monkeypatch, tmp_path):
 
     server = tmp_path / "bundle"
     (server / "bin").mkdir(parents=True)
+    # the session manager a drop-in may start (must-fix A looks for it): the test's own, never this host's /opt
+    (server / "bin" / "freerdp-shadow-sesman").write_text("#!/bin/sh\n", encoding="utf-8")
     (server / "MANIFEST").write_text("FreeRDP's shadow server for Linux 20261130.6\n", encoding="utf-8")
     (server / linux.USER_UNIT).write_text(USER_UNIT, encoding="utf-8")
     (server / linux.SESMAN).write_text(SESMAN_UNIT, encoding="utf-8")
