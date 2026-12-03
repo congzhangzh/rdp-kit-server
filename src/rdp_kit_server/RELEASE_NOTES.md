@@ -6,6 +6,16 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261203.4
+
+- The server of rdp-release-kit 20261203.11 (FreeRDP 20261203.11): on Linux, HEVC 4:2:0 8-bit is encoded on the GPU through
+  VA-API when the computer has one that can (most Intel GPUs since 2016), instead of in software. It is used when
+  HEVC is 4:2:0 (`install --enable-hevc=420`, or a client that asks for 4:2:0); 4:4:4 and 10-bit stay in software.
+- doctor names it ("HEVC 4:2:0 on VA-API … (hardware)"), and no longer mistakes that line for an AV1 encoder.
+- Linux (session manager): install adds the headless users, and you, to the GPU's group (render), so their sessions
+  can use it; uninstall takes out only whom it added. doctor names a user who isn't in it.
+  <!-- on update linux: users who need the GPU's group were added to it; it counts once they sign out completely. -->
+
 ## 20261203.3
 
 - The server of rdp-release-kit 20261203.8 (FreeRDP 20261203.8): RDP over QUIC.
