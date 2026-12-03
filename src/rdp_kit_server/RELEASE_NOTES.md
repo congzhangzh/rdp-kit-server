@@ -6,6 +6,18 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261203.1
+
+- Changed (Linux, session manager): the clients' connections now use BBR by default. BBR keeps the picture smooth on a
+  lossy link (Wi-Fi, mobile, long distance); on a slow link shared with others' downloads it takes most of it, there
+  `install --tcp-congestion system` leaves them room (`cubic` names CUBIC itself). `--enable-bbr` and `--disable-bbr`
+  are gone: install refuses them and names the new form. A session manager too old to choose keeps the system's, and
+  install says so. <!-- on update linux: Changed: BBR is now the default for clients' connections; --tcp-congestion system goes back to your system's. -->
+- Fixed (Linux): an update no longer leaves the server unable to start when a drop-in of yours starts a program the
+  update removes. install now checks before it changes anything: in a terminal it asks to move the drop-in aside
+  (uninstall puts it back); otherwise it refuses, changes nothing, and prints the command to retire the drop-in.
+  `install --dry-run` says it would refuse, and doctor names a drop-in whose program is missing.
+
 ## 20261202.4
 
 - New: `--bind` takes a list (up to 5 addresses, e.g. `127.0.0.1,192.0.2.20`), TCP and UDP on each. On the Linux session
