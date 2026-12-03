@@ -15,6 +15,9 @@ release page doesn't show it.
   mesh address. `--enable-quic=off` turns it off again; an update keeps what you chose. doctor says "QUIC on UDP 3387"
   and, when a firewall runs, the command that lets that port in (`--open-firewall` does it). It needs a server built
   with QUIC (FreeRDP 20261203.8 or newer): install refuses it on an older one and says so. <!-- on update linux: New: install --enable-quic takes RDP over QUIC from clients that tick Use QUIC (off unless you ask). -->
+- Fixed: doctor dated an update by the first install's day ("by rdp-kit-server 20261203.2 on 2026-11-29", a version that
+  didn't exist then). It now says both: "installed on 2026-11-29; updated on 2026-12-03 by rdp-kit-server 20261203.2
+  (from 20261202.4)". An update made before this one has no date of its own recorded, so doctor names only its version.
 
 ## 20261203.2
 

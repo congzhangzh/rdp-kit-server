@@ -81,6 +81,9 @@ class Record:
     # is kept); "" for a first install and in older records
     updated_from: str = ""
     installed: str = field(default_factory=lambda: time.strftime("%Y-%m-%d %H:%M:%S %z"))
+    # when the last update over it ran (install over an install); "" for a first install and in
+    # records older than 20261203 (doctor then says no update date)
+    updated: str = ""
     # what was put where, in order; uninstall undoes them last first
     items: list[dict] = field(default_factory=list)
     path: Path | None = field(default=None, repr=False, compare=False)
@@ -90,6 +93,19 @@ class Record:
         if self.tool_version != __version__:
             self.updated_from = self.tool_version
         self.server_version, self.kit_release, self.tool_version = server_version, kit_release, __version__
+        self.updated = time.strftime("%Y-%m-%d %H:%M:%S %z")
+
+    def history(self) -> str:
+        """doctor's words for who installed it when: the first install's date, and an update's own
+        date beside the rdp-kit-server that made it (not the first install's: the product owner,
+        2026-12-03, "by rdp-kit-server 20261203.2 on 2026-11-29", a version that didn't exist then)."""
+        first = self.installed.split(" ")[0]
+        if not self.updated and not self.updated_from:  # a first install: its own rdp-kit-server, its date
+            return f"by rdp-kit-server {self.tool_version}" + (f" on {first}" if first else "")
+        since = f" (from {self.updated_from})" if self.updated_from else ""
+        when = f" on {self.updated.split(' ')[0]}" if self.updated else ""  # older records: no date known
+        made = f"updated{when} by rdp-kit-server {self.tool_version}{since}"
+        return f"installed on {first}; {made}" if first else made
 
     def add(self, kind: str, **what) -> None:
         self.items.append({"kind": kind, **what})

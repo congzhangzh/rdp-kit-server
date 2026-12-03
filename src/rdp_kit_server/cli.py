@@ -778,9 +778,8 @@ def doctor_checks() -> tuple[list[Check], bundle.Server | None]:
     for record in records:
         # R1 (the product owner's words, item 9): how it runs in status's words
         how = previous.MODE_NAMES.get(record.mode, record.mode)
-        on = f" on {record.installed.split(' ')[0]}" if record.installed else ""
         checks.append(Check("installed", OK, f"installed: FreeRDP {record.server_version} (kit {record.kit_release}), "
-                            f"{how}, by rdp-kit-server {record.tool_version}{on}"))
+                            f"{how}, {record.history()}"))
         start = p.start_line(record) if hasattr(p, "start_line") else None
         if start:  # the line the server starts with, in words (item 9)
             parsed = settings.parse(start[1])

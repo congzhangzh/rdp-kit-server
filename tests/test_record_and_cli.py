@@ -187,3 +187,35 @@ def test_run_finds_the_systems_tools_off_a_users_path(monkeypatch, tmp_path):
     assert done.returncode == 0 and done.stdout == "found x\n"
     assert util.which("no-such-tool-anywhere") is None
     assert util.run(["no-such-tool-anywhere"], check=False).returncode == 127
+
+
+def test_doctor_dates_an_update_by_its_own_day_not_the_first_installs(nowhere, monkeypatch):
+    """The product owner, 2026-12-03: doctor said "by rdp-kit-server 20261203.2 on 2026-11-29", the first
+    install's date beside the update's version (20261203.2 didn't exist on 11-29)."""
+    r = rec.new(nowhere / "system", mode="sesman", port=3388, server_version="1", kit_release="k1",
+                tool_version="20261202.4", installed="2026-11-29 10:00:00 +0000")
+    assert r.history() == "by rdp-kit-server 20261202.4 on 2026-11-29"  # a first install: as before
+    r.save()
+    back = rec.load(nowhere / "system")
+    monkeypatch.setattr(rec, "__version__", "20261203.2")
+    monkeypatch.setattr(rec.time, "strftime", lambda fmt, *a: "2026-12-03 09:00:00 +0000")
+    back.updating_to("2", "k2")
+    back.save()
+    again = rec.load(nowhere / "system")
+    assert again.updated == "2026-12-03 09:00:00 +0000" and again.installed == "2026-11-29 10:00:00 +0000"
+    assert again.history() == ("installed on 2026-11-29; updated on 2026-12-03 by rdp-kit-server 20261203.2 "
+                               "(from 20261202.4)")
+    # an update made before records kept its date: its version and where it came from, no date
+    again.updated = ""
+    assert again.history() == "installed on 2026-11-29; updated by rdp-kit-server 20261203.2 (from 20261202.4)"
+    # the same rdp-kit-server again (a new option): its own day, nothing to come from
+    plain = rec.Record(mode="sesman", port=3388, server_version="1", kit_release="k", tool_version="20261203.2",
+                       installed="2026-11-29 10:00:00 +0000", updated="2026-12-03 09:00:00 +0000")
+    assert plain.history() == "installed on 2026-11-29; updated on 2026-12-03 by rdp-kit-server 20261203.2"
+    # a record older than this field loads without an update date
+    (nowhere / "old").mkdir()
+    (nowhere / "old" / "install.json").write_text(json.dumps(
+        {"mode": "sesman", "port": 3388, "server_version": "1", "kit_release": "k", "tool_version": "20261203.2",
+         "updated_from": "20261202.4", "installed": "2026-11-29 10:00:00 +0000", "items": []}), encoding="utf-8")
+    assert rec.load(nowhere / "old").history() == ("installed on 2026-11-29; updated by rdp-kit-server 20261203.2 "
+                                                  "(from 20261202.4)")
