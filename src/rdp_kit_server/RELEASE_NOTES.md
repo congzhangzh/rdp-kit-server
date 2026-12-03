@@ -8,6 +8,7 @@ release page doesn't show it.
 
 ## Unreleased
 
+- The server of rdp-release-kit 20261203.8 (FreeRDP 20261203.8): RDP over QUIC.
 - New (Linux): `install --enable-quic` takes RDP over QUIC, our own transport, from the kit's clients that tick **Use
   QUIC when the server offers it**: on UDP 3387 (`--enable-quic=<port>` for another), on the addresses the server
   listens on for TCP; the session manager passes them to each user's server. A user's first connection after their
