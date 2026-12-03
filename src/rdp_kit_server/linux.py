@@ -40,6 +40,9 @@ USER_UNIT = "freerdp-shadow.service"
 OPT = Path("/opt/freerdp-host")
 SYSTEM_UNITS = Path("/etc/systemd/system")
 HEADLESS = "freerdp-headless"
+# the first GPU's render node: the VA-API video encoders (AV1, HEVC 4:2:0) open it, so a user whose
+# server encodes there must be able to (its group: render on most systems)
+RENDER_NODE = Path("/dev/dri/renderD128")
 SESMAN_RUN = Path("/run/freerdp-sesman")
 SITE_REMOVE = {
     "sesman": "sudo systemctl disable --now freerdp-shadow-sesman.service; "
@@ -597,6 +600,9 @@ class Plan:
     # pinning drop-ins whose program won't be there after this install (must-fix A): asked about
     # or refused before anything changes
     doomed: list[tuple[Path, str, bool]] = field(default_factory=list)
+    # the render node's group, and who install adds to it (render_joins)
+    render_group: str | None = None
+    render_users: list[str] = field(default_factory=list)
 
 
 def plan(mode: str, port: int | None, server: Server, headless_user: str | None = None,
@@ -694,10 +700,13 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
              or for_user in _group_members(lis.SOCKET_GROUP)) \
         and run([*_systemd(scope), "is-active", unit], check=False, quiet=True).stdout.strip() == "active"
     keeps_previous = bool(old) and (opt / rec.MARKER).exists()
+    render_group, render_users = render_joins(headless_user, for_user) if mode == "sesman" else (None, [])
+    unchanged = unchanged and not render_users
     return Plan(mode, scope, folder, opt, units, unit, server, old, old_bytes, hand, listen, udp, quic_on, chosen,
                 camera_on, usb_on, cc_on, tcp_congestion, cc_chosen, firewall, headless_user, for_user, unit_now,
                 text, dropins, connected_count(lis.of(old)) if drops and not unchanged else 0,
-                keeps_previous, unchanged, cc_fallback, doomed_dropins(dropins, opt, server.path, keeps_previous))
+                keeps_previous, unchanged, cc_fallback, doomed_dropins(dropins, opt, server.path, keeps_previous),
+                render_group, render_users)
 
 
 def install(mode: str, port: int | None, server: Server, headless_user: str | None = None,
@@ -815,6 +824,8 @@ def apply(p: Plan) -> rec.Record:
 
     if p.headless_user:
         _add_headless(record, p.headless_user)
+    if p.render_group:
+        _add_render(record, p.render_group, p.render_users)
     if listen.socket:
         _add_socket_group(record, p.for_user)
 
@@ -957,6 +968,8 @@ def other_changes(p: Plan) -> list[str]:
         out.append(f"   the kit's own install by hand is stopped and renamed aside: {', '.join(map(str, p.hand))}")
     if p.headless_user and p.headless_user not in _group_members(HEADLESS):
         out.append(f"   {p.headless_user} joins the group {HEADLESS}")
+    out.extend(f"   {user} joins the group {p.render_group} (the GPU's video encoders, {RENDER_NODE})"
+               for user in p.render_users)
     if p.listen.socket and p.for_user and p.for_user != "root" and p.for_user not in _group_members(lis.SOCKET_GROUP):
         out.append(f"   {p.for_user} joins the group {lis.SOCKET_GROUP} (who may open the socket)")
     if p.mode == "sesman":
@@ -1262,7 +1275,7 @@ def reapply(b: Back) -> None:
                 say(f"== Putting back what the update had turned off: {item_text(item)}")
                 run(["groupadd", item["name"]])
     for item in b.removed:
-        if item["kind"] == "member" and item.get("group") in (HEADLESS, lis.SOCKET_GROUP) \
+        if item["kind"] == "member" and (item.get("group") in (HEADLESS, lis.SOCKET_GROUP) or item.get("gpu")) \
                 and item["user"] not in _group_members(item["group"]):
             say(f"== Putting back what the update had turned off: {item_text(item)}")
             run(["usermod", "-aG", item["group"], item["user"]])
@@ -1510,6 +1523,75 @@ def _add_headless(record: rec.Record, user: str) -> None:
         record.add("member", group=HEADLESS, user=user)
 
 
+def render_group() -> str | None:
+    """The group that may open the GPU's render node (render on most systems), or None: no GPU,
+    or a node every user may open already."""
+    try:
+        st = RENDER_NODE.stat()
+    except OSError:
+        return None
+    if st.st_mode & 0o006 == 0o006:
+        return None
+    try:
+        return grp.getgrgid(st.st_gid).gr_name
+    except KeyError:
+        return None
+
+
+def render_joins(headless_user: str | None, for_user: str | None) -> tuple[str | None, list[str]]:
+    """The render node's group and who install adds to it (the release manager, 2026-12-03): each
+    member of the group freerdp-headless (with the one this install adds) and the user who ran
+    install, who aren't in it yet; their servers encode on the GPU then (VA-API: AV1, and HEVC
+    4:2:0 since FreeRDP release-20261203.11), not in software."""
+    group = render_group()
+    if not group:
+        return None, []
+    have = set(_group_members(group))
+    users: list[str] = []
+    for user in (*_group_members(HEADLESS), headless_user, for_user):
+        if user and user != "root" and user not in have and user not in users:
+            users.append(user)
+    return group, users
+
+
+def _add_render(record: rec.Record, group: str, users: list[str]) -> None:
+    """Each user into the render node's group, recorded (gpu: the node) so uninstall takes out only
+    the users install put in; the group itself is the system's, never made or removed here."""
+    for user in users:
+        if user in _group_members(group):
+            continue
+        run(["usermod", "-aG", group, user])
+        record.add("member", group=group, user=user, gpu=str(RENDER_NODE))
+        say(f"== added {user} to the group {group}, for the GPU's video encoders ({RENDER_NODE}): "
+            f"it counts once {user} signs out completely (or at the next restart)")
+
+
+def render_checks(me: str, sesman: bool) -> list[Check]:
+    """doctor: a user whose server can't open the render node encodes in software (the VA-API
+    encoders say why in the server's log); for the session manager, each freerdp-headless member
+    too."""
+    group = render_group()
+    if not group:
+        return []
+    out = []
+    if me and not os.access(RENDER_NODE, os.R_OK | os.W_OK):
+        if me in _group_members(group):
+            out.append(Check("gpu", INFO, f"you were added to the group {group}; this login doesn't have it "
+                             "yet: video is encoded in software until then", "sign out completely and in again"))
+        else:
+            out.append(Check("gpu", INFO, f"{me} can't open {RENDER_NODE} (its group: {group}): video is "
+                             "encoded in software, not on the GPU",
+                             f'sudo usermod -aG {group} "$USER", then sign out completely and in again'))
+    if sesman:
+        have = _group_members(group)
+        missing = [u for u in _group_members(HEADLESS) if u != me and u not in have]
+        if missing:
+            out.append(Check("gpu", INFO, f"not in the group {group}: {', '.join(missing)} ({HEADLESS}); "
+                             "their headless sessions encode video in software, not on the GPU",
+                             "; ".join(f"sudo usermod -aG {group} {u}" for u in missing)))
+    return out
+
+
 # --- uninstall ---------------------------------------------------------------------------
 
 
@@ -1753,6 +1835,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     if sesman:  # each user who connected needs the group too (the product owner's D5)
         checks.extend(usbhost.others_missing(list(record.usb), shadow_users(), me))
     checks.append(_encoder(opt / "bin" / "freerdp-shadow-cli"))
+    checks.extend(render_checks(me, sesman))
     checks.extend(drive.checks(opt, Path.home()))  # the shadow server runs as this user
     kde = _udmabuf(Path.home(), me)
     if kde:
@@ -1787,7 +1870,8 @@ def _encoder(cli: Path) -> Check:
         return Check("encoder", OFF, "no server to ask")
     out = run([str(cli), "/codec-list"], check=False, quiet=True, timeout=20)
     text = (out.stdout + out.stderr).strip()
-    return Check("encoder", OK, settings.encoders(av1=settings.codec_list_name(text)))
+    return Check("encoder", OK, settings.encoders(av1=settings.codec_list_name(text),
+                                                  hevc=settings.hevc_words(settings.codec_list_hevc(text))))
 
 
 def _ssh() -> Check:

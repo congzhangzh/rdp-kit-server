@@ -222,13 +222,38 @@ def encoders(av1: str | None = None, hevc: str = "in software") -> str:
         ", AV2 in software"
 
 
+AV1_LISTED = "(AV1 4:2:0 encode)"
+HEVC_LISTED = "(HEVC 4:2:0 encode)"
+
+
+def _codec_listed(text: str, form: str) -> str | None:
+    """The first /codec-list line of this form, without its id (shadow_server.c: the AV1 lines,
+    then since FreeRDP release-20261203.11 the HEVC 4:2:0 ones)."""
+    for line in text.splitlines():
+        line = line.strip()
+        if line.endswith(form):
+            return re.sub(r"^\d+\s+", "", line)
+    return None
+
+
 def codec_list_name(text: str) -> str | None:
     """The AV1 hardware encoder /codec-list names first (`0 Media Foundation NVIDIA AV1 Encoder MFT
-    (AV1 4:2:0 encode)`, shadow_server.c), or None when it names none."""
-    lines = [x.strip() for x in text.splitlines() if x.strip()]
-    if not lines or "no hardware video encoder" in text:
-        return None
-    return re.sub(r"^\d+\s+", "", lines[0])
+    (AV1 4:2:0 encode)`), or None when it names none: never an HEVC line (a GPU that encodes HEVC
+    and not AV1, Intel's before Arc, lists only that)."""
+    return _codec_listed(text, AV1_LISTED)
+
+
+def codec_list_hevc(text: str) -> str | None:
+    """The HEVC 4:2:0 hardware encoder /codec-list names first (`0 VA-API Intel iHD driver …
+    (/dev/dri/renderD128) (HEVC 4:2:0 encode)`), without its form, or None."""
+    name = _codec_listed(text, HEVC_LISTED)
+    return name[:-len(HEVC_LISTED)].rstrip() if name else None
+
+
+def hevc_words(name: str | None) -> str:
+    """HEVC in encoders(): 4:2:0 8-bit on the GPU when /codec-list names one (FreeRDP takes it first
+    for that form), the other forms (4:4:4, 10-bit) in software (Kvazaar)."""
+    return f"4:2:0 on {name} (hardware), HEVC 4:4:4 and 10-bit in software" if name else "in software"
 
 
 # av1.c's log lines: "AV1 encoder: Media Foundation <n> <name> (hardware, …)", "… VA-API <n> <name>

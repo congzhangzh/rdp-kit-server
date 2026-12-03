@@ -84,6 +84,37 @@ def test_codec_list_names_the_av1_hardware():
     assert settings.codec_list_name("") is None
 
 
+HEVC_LINE = "0 VA-API Intel iHD driver for Intel(R) Gen Graphics - 26.2.4 () (/dev/dri/renderD128) (HEVC 4:2:0 encode)"
+
+
+def test_codec_list_never_takes_an_hevc_line_for_av1():
+    """FreeRDP release-20261203.11 lists the HEVC 4:2:0 encoders after the AV1 ones: a GPU with
+    HEVC and no AV1 (Intel's before Arc, the NUC's HD 500) lists only HEVC."""
+    assert settings.codec_list_name(HEVC_LINE + "\n") is None
+    both = "0 VA-API Intel iHD driver (/dev/dri/renderD128) (AV1 4:2:0 encode)\n" + HEVC_LINE + "\n"
+    assert settings.codec_list_name(both) == "VA-API Intel iHD driver (/dev/dri/renderD128) (AV1 4:2:0 encode)"
+    assert settings.codec_list_hevc(both) == \
+        "VA-API Intel iHD driver for Intel(R) Gen Graphics - 26.2.4 () (/dev/dri/renderD128)"
+    assert settings.codec_list_hevc("0 Media Foundation NVIDIA AV1 Encoder MFT (AV1 4:2:0 encode)\n") is None
+    assert settings.codec_list_hevc("no hardware video encoder\n") is None
+
+
+@linux_only
+@pytest.mark.parametrize("listed, said", [
+    (HEVC_LINE, "video encoders: HEVC 4:2:0 on VA-API Intel iHD driver for Intel(R) Gen Graphics - 26.2.4 () "
+                "(/dev/dri/renderD128) (hardware), HEVC 4:4:4 and 10-bit in software, AV1 in software, "
+                "AV2 in software"),
+    ("no hardware video encoder", "video encoders: HEVC in software, AV1 in software, AV2 in software")])
+def test_linux_doctor_names_hevc_on_the_gpu(listed, said, monkeypatch, tmp_path):
+    from rdp_kit_server import linux
+
+    cli = tmp_path / "freerdp-shadow-cli"
+    cli.write_text("", encoding="utf-8")
+    listing = subprocess.CompletedProcess([], 0, listed + "\n", "")
+    monkeypatch.setattr(linux, "run", lambda cmd, **k: listing)
+    assert linux._encoder(cli).text == said
+
+
 @pytest.mark.parametrize("state, start, status, text, fix", [
     ("running", "AUTO_START", OK, "the server is running as a Windows service, and starts with Windows", ""),
     ("running", "DEMAND_START", WARN, "the server is running, but won't start with Windows",
