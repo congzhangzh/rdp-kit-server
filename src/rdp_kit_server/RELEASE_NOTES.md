@@ -11,7 +11,7 @@ release page doesn't show it.
 - The server of rdp-release-kit 20261203.4 (FreeRDP 20261203.2).
 - The server now tells each client what it can encode and which screens it has; a client can pick which of them it
   sees, live, each in its own window if it likes (FreeRDP's /server-screens). A pick ends when the last client leaves,
-  so the next one gets the usual screens. <!-- on update: the server tells clients its abilities and its screens now (FreeRDP 20261203.2) -->
+  so the next one gets the usual screens. <!-- on update linux: the server tells clients its abilities and its screens now (FreeRDP 20261203.2) -->
 - Linux, session manager: `--tcp-congestion cubic` is the one that leaves others' downloads room on a slow shared link;
   `system` uses the computer's own setting (CUBIC on most Linux; `sysctl net.ipv4.tcp_congestion_control` shows it).
   doctor on a computer whose own default is already BBR says "BBR (the computer's own default)", with no hint; its hint
