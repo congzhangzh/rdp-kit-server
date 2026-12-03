@@ -6,7 +6,6 @@ every user may open: nothing at all."""
 
 from __future__ import annotations
 
-import grp
 import os
 import subprocess
 
@@ -16,6 +15,7 @@ from test_udp import box, linux_only  # noqa: F401 (box: the fixture)
 from rdp_kit_server.checks import INFO
 
 pytestmark = linux_only
+grp = pytest.importorskip("grp")  # Linux only: Windows has no grp module
 
 
 @pytest.fixture
@@ -30,6 +30,15 @@ def gpu(box, monkeypatch, tmp_path):  # noqa: F811
     group = grp.getgrgid(node.stat().st_gid).gr_name
     members = {group: ["bob"], linux.HEADLESS: ["bob", "dave"]}
     monkeypatch.setattr(linux, "_group_members", lambda name: list(members.get(name, [])))
+    # the groups this test makes up (freerdp-headless) exist only here, not on the machine running it
+    real_getgrnam = grp.getgrnam
+
+    def getgrnam(name):
+        if name in members:
+            return grp.struct_group((name, "x", 4242, list(members[name])))
+        return real_getgrnam(name)
+
+    monkeypatch.setattr(linux.grp, "getgrnam", getgrnam)
 
     def run(cmd, check=True, timeout=120, quiet=False):
         box.ran.append(cmd)
