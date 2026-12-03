@@ -14,7 +14,10 @@ release page doesn't show it.
   server starts may be TCP (it starts the server), the next ones QUIC. Like UDP, QUIC can't cross an SSH tunnel: bind a
   mesh address. `--enable-quic=off` turns it off again; an update keeps what you chose. doctor says "QUIC on UDP 3387"
   and, when a firewall runs, the command that lets that port in (`--open-firewall` does it). It needs a server built
-  with QUIC (FreeRDP 20261203.8 or newer): install refuses it on an older one and says so. <!-- on update linux: New: install --enable-quic takes RDP over QUIC from clients that tick Use QUIC (off unless you ask). -->
+  with QUIC (FreeRDP 20261203.8 or newer): install refuses it on an older one and says so. Under the session manager
+  one user at a time takes QUIC on that port; another user's session stays on TCP and its server's log names who holds
+  it. QUIC sends with BBR: smooth on a lossy link, but it takes most of a slow link shared with others' downloads; a
+  client's `/quic-cc:cubic` leaves them room. <!-- on update linux: New: install --enable-quic takes RDP over QUIC from clients that tick Use QUIC (off unless you ask). -->
 - Fixed: doctor dated an update by the first install's day ("by rdp-kit-server 20261203.2 on 2026-11-29", a version that
   didn't exist then). It now says both: "installed on 2026-11-29; updated on 2026-12-03 by rdp-kit-server 20261203.2
   (from 20261202.4)". An update made before this one has no date of its own recorded, so doctor names only its version.
