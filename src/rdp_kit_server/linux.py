@@ -1679,7 +1679,8 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
         unit_text = None
     checks.extend(udp_checks(record, unit_text))
     if sesman:
-        checks.append(cc.doctor_check(cc.asked(unit_text) if unit_text is not None else cc.had(record)))
+        checks.append(cc.doctor_check(cc.asked(unit_text) if unit_text is not None else cc.had(record),
+                                      record.tcp_congestion))
     units = SYSTEM_UNITS if sesman else user_units()
     for path in pinning_dropins(units, unit):
         program = dropin_program(path)

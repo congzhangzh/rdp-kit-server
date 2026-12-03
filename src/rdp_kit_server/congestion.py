@@ -33,9 +33,13 @@ DEFAULT = "bbr"
 OPTION = re.compile(r"[ \t]--tcp-congestion[ \t]+\S+")
 SESMAN_BINARY = re.compile(r"\S*freerdp-shadow-sesman(?=\s|$)")
 PROC = Path("/proc/sys/net/ipv4")
-# Boss Cong's trade-off, in one line (the release manager's brief, 2026-12-03)
+# Boss Cong's trade-off, in one line (the release manager's brief, 2026-12-03; cubic and system told apart
+# after the product owner's check of 20261203.1)
 TRADE_OFF = ("BBR keeps the picture smooth on a lossy link (Wi-Fi, mobile, long distance); on a slow link "
-             "shared with others' downloads it takes most of it, there --tcp-congestion system leaves them room")
+             "shared with others' downloads it takes most of it, there --tcp-congestion cubic leaves them room; "
+             "system uses the computer's own setting (CUBIC on most Linux; sysctl net.ipv4.tcp_congestion_control "
+             "shows it)")
+OWN_BBR = "TCP congestion control: BBR (the computer's own default)"
 GONE = {"--enable-bbr": "--enable-bbr is now --tcp-congestion bbr",
         "--disable-bbr": "--disable-bbr is now --tcp-congestion system"}
 MISSING = ("this host's session manager can't choose the TCP congestion control (its --help has no "
@@ -105,14 +109,20 @@ def kernel(proc: Path = PROC) -> tuple[str, list[str]]:
     return default, loaded
 
 
-def doctor_check(name: str, proc: Path = PROC) -> Check:
+def doctor_check(name: str, chosen: str = "", proc: Path = PROC) -> Check:
     """Which controller the session manager's connections get (the release manager: doctor shows
-    the controller in use)."""
+    the controller in use). chosen: the record's explicit choice ("" = the default). The system's on
+    a computer whose own default is BBR already: said so, no hint (the release manager, 2026-12-03)."""
     default, loaded = kernel(proc)
     system = default or "unknown"
     if name == "system":
+        if default == "bbr":
+            return Check("tcp-cc", INFO, OWN_BBR)
+        # a plain install sets BBR unless --tcp-congestion system was chosen: an update keeps that choice
+        how = (f"{TOOL} install --tcp-congestion bbr" if chosen == "system"
+               else f"a plain install sets it: {TOOL} install")
         return Check("tcp-cc", INFO, f"TCP congestion control: the system's ({system})",
-                     f"for BBR on the session manager's connections: {TOOL} install --tcp-congestion bbr")
+                     f"for BBR on the session manager's connections, {how}")
     if name in loaded:
         return Check("tcp-cc", INFO, f"TCP congestion control: {name} for the session manager's connections "
                      f"(the system's: {system})")

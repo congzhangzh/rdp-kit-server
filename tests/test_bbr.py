@@ -103,17 +103,28 @@ def test_the_user_unit_gets_the_system_wide_hint_only_when_asked(box, capsys):
 def test_doctor_shows_the_controller(tmp_path):
     (tmp_path / "tcp_congestion_control").write_text("cubic\n", encoding="utf-8")
     (tmp_path / "tcp_available_congestion_control").write_text("reno cubic\n", encoding="utf-8")
-    off = cc.doctor_check("system", tmp_path)
+    off = cc.doctor_check("system", "", tmp_path)  # no choice made (an old host's fallback): a plain install
     assert off.text == "TCP congestion control: the system's (cubic)"
-    assert off.fix.endswith("rdp-kit-server install --tcp-congestion bbr")
-    asked = cc.doctor_check("bbr", tmp_path)
+    assert off.fix == ("for BBR on the session manager's connections, a plain install sets it: "
+                       "uvx rdp-kit-server install")
+    chosen = cc.doctor_check("system", "system", tmp_path)  # --tcp-congestion system chosen: an update keeps it
+    assert chosen.fix == "for BBR on the session manager's connections, uvx rdp-kit-server install --tcp-congestion bbr"
+    asked = cc.doctor_check("bbr", "", tmp_path)
     assert asked.status == INFO and "tcp_bbr isn't loaded: the connections get the system's (cubic)" in asked.text
     assert asked.fix.startswith("sudo modprobe tcp_bbr")
-    assert cc.doctor_check("cubic", tmp_path).text == (
+    assert cc.doctor_check("cubic", "cubic", tmp_path).text == (
         "TCP congestion control: cubic for the session manager's connections (the system's: cubic)")
     (tmp_path / "tcp_available_congestion_control").write_text("reno cubic bbr\n", encoding="utf-8")
-    assert cc.doctor_check("bbr", tmp_path).text == (
+    assert cc.doctor_check("bbr", "", tmp_path).text == (
         "TCP congestion control: bbr for the session manager's connections (the system's: cubic)")
+
+
+def test_doctor_on_a_computer_whose_own_default_is_bbr(tmp_path):
+    (tmp_path / "tcp_congestion_control").write_text("bbr\n", encoding="utf-8")
+    (tmp_path / "tcp_available_congestion_control").write_text("reno cubic bbr\n", encoding="utf-8")
+    for chosen in ("", "system"):
+        own = cc.doctor_check("system", chosen, tmp_path)
+        assert (own.status, own.text, own.fix) == (INFO, "TCP congestion control: BBR (the computer's own default)", "")
 
 
 def test_the_option_parses_and_passes_through():
@@ -145,5 +156,6 @@ def test_the_help_carries_the_trade_off(capsys):
     text = " ".join(capsys.readouterr().out.split())
     assert ("bbr (the default), cubic, or system (the computer's own). BBR keeps the picture smooth on a lossy "
             "link (Wi-Fi, mobile, long distance); on a slow link shared with others' downloads it takes most of "
-            "it, there --tcp-congestion system leaves them room") in text
+            "it, there --tcp-congestion cubic leaves them room; system uses the computer's own setting (CUBIC on most "
+            "Linux; sysctl net.ipv4.tcp_congestion_control shows it)") in text
     assert "--enable-bbr" not in text and "--disable-bbr" not in text
