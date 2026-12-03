@@ -6,6 +6,14 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## Unreleased
+
+- The server of rdp-release-kit 20261203.4 (FreeRDP 20261203.2).
+- Linux, session manager: `--tcp-congestion cubic` is the one that leaves others' downloads room on a slow shared link;
+  `system` uses the computer's own setting (CUBIC on most Linux; `sysctl net.ipv4.tcp_congestion_control` shows it).
+  doctor on a computer whose own default is already BBR says "BBR (the computer's own default)", with no hint; its hint
+  elsewhere says a plain install sets BBR (or `--tcp-congestion bbr`, after you chose `system`).
+
 ## 20261203.1
 
 - Changed (Linux, session manager): the clients' connections now use BBR by default. BBR keeps the picture smooth on a
