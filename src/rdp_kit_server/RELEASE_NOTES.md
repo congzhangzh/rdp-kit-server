@@ -6,6 +6,16 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261204.1
+
+- The server of rdp-release-kit 20261204.3 (FreeRDP 20261204.1). On Linux, the GPU's HEVC encoder also converts the
+  screen's colours itself (BGRX to NV12 on its video processor), so the processor does about half the work per
+  frame for the same picture; a GPU without that converts on the processor as before, and the server says so once.
+- When a client asked for QUIC and got no answer, the server's and the client's words no longer promise QUIC next
+  time: the next connection can use it only if this was the first since the server started.
+- `--log-filters` style settings now reach every part of the server's log, also the parts made before the settings
+  were read (the connection's QUIC or TCP line showed only with the WLOG_FILTER environment variable).
+
 ## 20261203.4
 
 - The server of rdp-release-kit 20261203.11 (FreeRDP 20261203.11): on Linux, HEVC 4:2:0 8-bit is encoded on the GPU through
