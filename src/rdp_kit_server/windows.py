@@ -845,22 +845,34 @@ def _camera(record: rec.Record) -> Check:
     return Check("camera", OK, "camera access is on in Windows' privacy settings")
 
 
+def _read(log: Path) -> str | None:
+    try:
+        return log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
 def _encoder() -> Check:
-    logs = sorted(logs_dir().glob("shadow-*.log"), key=lambda p: p.stat().st_mtime)
-    for log in reversed(logs):
-        try:
-            for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
-                if "AV1 encoder:" in line:  # R5: the log's line in the same words, or where to read it
-                    said = settings.from_log(line)
-                    return Check("encoder", OK, said or f"video encoders: see the server's log, {log}")
-        except OSError:
-            continue
+    logs = [(log, _read(log)) for log in reversed(sorted(logs_dir().glob("shadow-*.log"),
+                                                         key=lambda p: p.stat().st_mtime))]
     cli = server_dir() / "freerdp-shadow-cli.exe"
+    text = ""
+    if cli.exists():  # HEVC 4:2:0 on the GPU: /codec-list names it, as on Linux
+        out = run([str(cli), "/codec-list"], check=False, quiet=True, timeout=20)
+        text = (out.stdout + out.stderr).strip()
+    # HEVC 4:4:4 on the GPU: only the newest log that names its encoder says it (D3D12 Video Encode
+    # takes 4:4:4 8-bit on some GPUs; /codec-list names no 4:4:4 encoder)
+    said444 = next((settings.log_hevc_444(t) for _, t in logs if t and "HEVC 4:4:4 encoder:" in t), None)
+    name = settings.codec_list_hevc(text)
+    hevc = settings.hevc_words(name, said444, may444=bool(name and name.startswith("D3D12VA ")))
+    for log, t in logs:
+        for line in (t or "").splitlines():
+            if "AV1 encoder:" in line:  # R5: the log's line in the same words, or where to read it
+                said = settings.from_log(line, hevc)
+                return Check("encoder", OK, said or f"video encoders: see the server's log, {log}")
     if not cli.exists():
         return Check("encoder", OFF, "no server to ask")
-    out = run([str(cli), "/codec-list"], check=False, quiet=True, timeout=20)
-    text = (out.stdout + out.stderr).strip()
-    return Check("encoder", OK, settings.encoders(av1=settings.codec_list_name(text)))
+    return Check("encoder", OK, settings.encoders(av1=settings.codec_list_name(text), hevc=hevc))
 
 
 def _ssh() -> Check:

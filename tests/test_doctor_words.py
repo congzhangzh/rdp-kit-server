@@ -7,6 +7,7 @@ status's words; the encoder line names every codec."""
 from __future__ import annotations
 
 import subprocess
+import types
 
 import pytest
 from test_no_op import up  # noqa: F401 - the fixture
@@ -221,3 +222,79 @@ def test_linux_says_its_missing_h264_encoder():
         "settings: listens on this computer only (127.0.0.1), port 3388; video: AV1, H.264 4:2:0 (but this server "
         "has no H.264 encoder: a client that offers only H.264 is refused); H.264 4:4:4: off")
     assert "no H.264 encoder" not in settings.line(argv, "windows")
+
+
+# TX (RTX 5070 Laptop + AMD 610M), rdp-kit-server 20261204.3: its /codec-list and its log, word for word
+TX_CODEC_LIST = """0 Media Foundation NVIDIA AV1 Encoder MFT (AV1 4:2:0 encode)
+0 D3D12VA NVIDIA GeForce RTX 5070 Laptop GPU (HEVC 4:2:0 encode)
+1 Media Foundation AMDh265Encoder (HEVC 4:2:0 encode)
+2 Media Foundation AMDh265Encoder (HEVC 4:2:0 encode)
+3 Media Foundation NVIDIA HEVC Encoder MFT (HEVC 4:2:0 encode)
+"""
+TX_LOG = ("[23:27:05:282] [41448:00004dc0] [INFO][com.freerdp.codec] - [d3d12va_compress]: HEVC 4:2:0 encoder: "
+          "D3D12VA NVIDIA GeForce RTX 5070 Laptop GPU (hardware)\n"
+          "[23:27:05:504] [41448:00004dc0] [INFO][com.freerdp.codec] - [d3d12va_compress]: HEVC 4:4:4 encoder: "
+          "D3D12VA NVIDIA GeForce RTX 5070 Laptop GPU (hardware)\n")
+TX_GPU = "D3D12VA NVIDIA GeForce RTX 5070 Laptop GPU"
+
+
+def _windows_server(monkeypatch, tmp_path, listed):
+    """A Windows server folder whose freerdp-shadow-cli.exe /codec-list prints `listed`."""
+    server = tmp_path / "server"
+    server.mkdir()
+    (server / "freerdp-shadow-cli.exe").write_bytes(b"")
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    monkeypatch.setattr(windows, "server_dir", lambda: server)
+    monkeypatch.setattr(windows, "logs_dir", lambda: logs)
+    monkeypatch.setattr(windows, "run", lambda *a, **k: types.SimpleNamespace(stdout=listed, stderr=""))
+    return logs
+
+
+def test_windows_doctor_names_hevc_on_the_gpu_from_codec_list(monkeypatch, tmp_path):
+    """The PO's finding on 20261204.3: TX encodes HEVC on D3D12VA, the doctor said 'HEVC in software'."""
+    _windows_server(monkeypatch, tmp_path, TX_CODEC_LIST)
+    assert windows._encoder().text == (
+        f"video encoders: HEVC 4:2:0 on {TX_GPU} (hardware), HEVC 4:4:4 8-bit on it where the driver can "
+        "(the server's log says after the first session), HEVC 10-bit in software, "
+        "AV1 on Media Foundation NVIDIA AV1 Encoder MFT (AV1 4:2:0 encode) (hardware), AV2 in software")
+
+
+def test_windows_doctor_names_hevc_444_on_the_gpu_only_from_the_log(monkeypatch, tmp_path):
+    logs = _windows_server(monkeypatch, tmp_path, TX_CODEC_LIST)
+    (logs / "shadow-1-20261204-232703.log").write_text(TX_LOG, encoding="utf-8")
+    assert windows._encoder().text.startswith(
+        f"video encoders: HEVC 4:2:0 and 4:4:4 8-bit on {TX_GPU} (hardware), HEVC 10-bit in software, AV1 on ")
+
+
+def test_windows_doctor_keeps_hevc_words_beside_the_av1_log_line(monkeypatch, tmp_path):
+    logs = _windows_server(monkeypatch, tmp_path, TX_CODEC_LIST)
+    (logs / "shadow-1.log").write_text(
+        TX_LOG + "[INFO] AV1 encoder: Media Foundation 0 NVIDIA AV1 Encoder MFT (hardware, 6000 kbit/s)\n",
+        encoding="utf-8")
+    assert windows._encoder().text == (
+        f"video encoders: HEVC 4:2:0 and 4:4:4 8-bit on {TX_GPU} (hardware), HEVC 10-bit in software, "
+        "AV1 on NVIDIA AV1 Encoder MFT (hardware), AV2 in software")
+
+
+@pytest.mark.parametrize("name, name444, said", [
+    (None, None, "in software"),
+    ("GPU A", None, "4:2:0 on GPU A (hardware), HEVC 4:4:4 and 10-bit in software"),
+    ("GPU A", "GPU A", "4:2:0 and 4:4:4 8-bit on GPU A (hardware), HEVC 10-bit in software"),
+    ("GPU A", "GPU B", "4:2:0 on GPU A (hardware), HEVC 4:4:4 8-bit on GPU B (hardware), HEVC 10-bit in software"),
+    (None, "GPU B", "4:4:4 8-bit on GPU B (hardware), HEVC 4:2:0 and 10-bit in software")])
+def test_hevc_words_never_claim_the_gpu_without_a_source(name, name444, said):
+    assert settings.hevc_words(name, name444) == said
+
+
+def test_windows_doctor_on_a_media_foundation_only_gpu_says_4_4_4_in_software(monkeypatch, tmp_path):
+    """A GPU without D3D12 Video Encode (TX's AMD 610M alone) has no 4:4:4 path: no 'where the driver can'."""
+    _windows_server(monkeypatch, tmp_path, "1 Media Foundation AMDh265Encoder (HEVC 4:2:0 encode)\n")
+    assert windows._encoder().text == ("video encoders: HEVC 4:2:0 on Media Foundation AMDh265Encoder (hardware), "
+                                       "HEVC 4:4:4 and 10-bit in software, AV1 in software, AV2 in software")
+
+
+def test_log_hevc_444_reads_only_a_hardware_line():
+    assert settings.log_hevc_444(TX_LOG) == TX_GPU
+    assert settings.log_hevc_444("HEVC 4:4:4 encoder: Kvazaar (software)\n") is None
+    assert settings.log_hevc_444("") is None

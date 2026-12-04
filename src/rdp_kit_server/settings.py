@@ -250,10 +250,32 @@ def codec_list_hevc(text: str) -> str | None:
     return name[:-len(HEVC_LISTED)].rstrip() if name else None
 
 
-def hevc_words(name: str | None) -> str:
+def hevc_words(name: str | None, name444: str | None = None, may444: bool = False) -> str:
     """HEVC in encoders(): 4:2:0 8-bit on the GPU when /codec-list names one (FreeRDP takes it first
-    for that form), the other forms (4:4:4, 10-bit) in software (Kvazaar)."""
+    for that form); 4:4:4 8-bit on the GPU only when the server's own log said so (Windows' D3D12
+    Video Encode on a GPU that takes it; /codec-list names no 4:4:4 encoder); the rest in software
+    (Kvazaar)."""
+    if name and name444 == name:
+        return f"4:2:0 and 4:4:4 8-bit on {name} (hardware), HEVC 10-bit in software"
+    if name and name444:
+        return f"4:2:0 on {name} (hardware), HEVC 4:4:4 8-bit on {name444} (hardware), HEVC 10-bit in software"
+    if name444:
+        return f"4:4:4 8-bit on {name444} (hardware), HEVC 4:2:0 and 10-bit in software"
+    if name and may444:  # Windows' D3D12 Video Encode: 4:4:4 8-bit where the driver takes it, known after a session
+        return (f"4:2:0 on {name} (hardware), HEVC 4:4:4 8-bit on it where the driver can "
+                "(the server's log says after the first session), HEVC 10-bit in software")
     return f"4:2:0 on {name} (hardware), HEVC 4:4:4 and 10-bit in software" if name else "in software"
+
+
+# the HEVC encoder's log line at the first picture of its form (FreeRDP release-20261204.2,
+# d3d12va_compress): "HEVC 4:4:4 encoder: D3D12VA <GPU> (hardware)"
+LOG_HEVC_444 = re.compile(r"HEVC 4:4:4 encoder: (.+?) \(hardware\)")
+
+
+def log_hevc_444(text: str) -> str | None:
+    """The GPU the server's log says encoded HEVC 4:4:4 last, or None (software, or never said)."""
+    found = LOG_HEVC_444.findall(text)
+    return found[-1].strip() if found else None
 
 
 # av1.c's log lines: "AV1 encoder: Media Foundation <n> <name> (hardware, …)", "… VA-API <n> <name>
@@ -262,10 +284,10 @@ LOG_HARDWARE = re.compile(r"AV1 encoder: (?:Media Foundation|VA-API) -?\d+ (.+?)
 LOG_SOFTWARE = re.compile(r"AV1 encoder: libaom \(software")
 
 
-def from_log(line: str) -> str | None:
+def from_log(line: str, hevc: str = "in software") -> str | None:
     """The encoder line from the server's own log line, or None when it can't be read."""
     if m := LOG_HARDWARE.search(line):
-        return encoders(av1=m[1])
+        return encoders(av1=m[1], hevc=hevc)
     if LOG_SOFTWARE.search(line):
-        return encoders()
+        return encoders(hevc=hevc)
     return None
