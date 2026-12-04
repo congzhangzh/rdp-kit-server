@@ -6,6 +6,16 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261204.3
+
+- The server of rdp-release-kit 20261204.4 (FreeRDP 20261204.2). On Windows, HEVC is encoded on the GPU: through
+  Direct3D 12 video encoding first, for 4:2:0 and, where the graphics driver offers it, 4:4:4 (8-bit); through Media
+  Foundation when Direct3D 12 can't (4:2:0); in software (Kvazaar) otherwise, and for 10-bit. On an RTX 5070 Laptop
+  GPU a 4:4:4 frame takes about a fifth of the processor time it took in software, at a sharper picture. The log
+  names the encoder ("HEVC 4:4:4 encoder: D3D12VA <GPU> (hardware)").
+  <!-- on update windows: HEVC is now encoded on the GPU where the graphics driver can; the log names the encoder. -->
+- 20261204.2 was tagged without its release notes and never published; this is the same server.
+
 ## 20261204.1
 
 - The server of rdp-release-kit 20261204.3 (FreeRDP 20261204.1). On Linux, the GPU's HEVC encoder also converts the
