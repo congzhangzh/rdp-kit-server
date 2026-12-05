@@ -182,7 +182,7 @@ done
 as "$TOOL install --mode headless --disable-hevc --enable-av1=420 --enable-av2=8:420" > "$OUT/install-switches.log" 2>&1
 code=$?
 check "switches: --disable-hevc --enable-av1=420 --enable-av2=8:420 reach the unit, and it listens again" \
-    '[ $code = 0 ] && grep -q "^ExecStart=.* -- /gfx-av1:profile:low /gfx-av2:profile:low /gfx-hevc:off /gfx-avc420 /gfx-avc444" $UNIT && [ "$(listeners)" = "0100007F:0D3C" ]' \
+    '[ $code = 0 ] && grep -q "^ExecStart=.* -- /gfx-av1:profile:low /gfx-av2:profile:low /gfx-hevc:off /gfx-avc420 -gfx-avc444" $UNIT && [ "$(listeners)" = "0100007F:0D3C" ]' \
     "exit $code"
 as "$TOOL install --mode headless" > "$OUT/install-keeps.log" 2>&1
 code=$?
@@ -192,7 +192,7 @@ check "switches: an install without them keeps them; nothing to change, so nothi
      ! grep -q updating "$OUT/install-keeps.log"' "exit $code"
 as "$TOOL install --mode headless --enable-hevc=8:444" > "$OUT/install-hevc-back.log" 2>&1
 check "switches: --enable-hevc=8:444 puts HEVC back, up to 4:4:4 and 8-bit; AV1 and AV2 keep 4:2:0" \
-    'grep -q "/gfx-av1:profile:low /gfx-av2:profile:low /gfx-hevc:on /gfx-avc420 /gfx-avc444 /codec:hevc:bit-depth:8" $UNIT'
+    'grep -q "/gfx-av1:profile:low /gfx-av2:profile:low /gfx-hevc:on /gfx-avc420 -gfx-avc444 /codec:hevc:bit-depth:8" $UNIT'
 as "$TOOL install --mode headless --udp" > "$OUT/install-old-udp.log" 2>&1
 code=$?
 check "switches: the old --udp is refused, nothing done (renamed --enable-udp)" \
