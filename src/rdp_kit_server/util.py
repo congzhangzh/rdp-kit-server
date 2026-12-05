@@ -37,10 +37,10 @@ def which(name: str) -> str | None:
 
 
 def run(cmd: list[str], check: bool = True, timeout: float | None = 120,
-        quiet: bool = False) -> subprocess.CompletedProcess:
+        quiet: bool = False, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     """A command, its output as text (UTF-8 whatever the system's code page). A bare name is
-    looked up on PATH, then in the sbin folders (which)."""
-    env = {**os.environ, "PYTHONUTF8": "1"}
+    looked up on PATH, then in the sbin folders (which). env: variables set on top of ours."""
+    env = {**os.environ, "PYTHONUTF8": "1", **(env or {})}
     cmd = [which(cmd[0]) or cmd[0], *cmd[1:]] if cmd else cmd
     try:
         done = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace",

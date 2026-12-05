@@ -653,7 +653,7 @@ if ls /wheels-old/*.whl > /dev/null 2>&1; then
         "exit $code, now $NEW_FREERDP"
     # the bare --enable-av2 of this update puts AV2's ceiling back to its default (the product owner, (a))
     check "safe update: the released --max-chroma 420 is carried per codec (AV1 4:2:0), and said once" \
-        'grep -q "^== Your --max-chroma 420 is now set per codec: --enable-hevc=420 --enable-av1=420 --enable-av2=420$" "$OUT/safe-update.log" &&
+        'grep -q "^== Your --max-chroma 420 is now set per codec: --enable-hevc=420 --enable-av1=420 --enable-av2=420 (H.264 is 4:2:0 already)$" "$OUT/safe-update.log" &&
          grep -q "^ExecStart=.* -- /gfx-av1:profile:low /gfx-av2:profile:high /gfx-hevc:off /gfx-avc420 -gfx-avc444" $UNIT &&
          ! grep -q max_chroma /var/lib/rdp-kit-server/install.json' \
         "$(grep -o -- '-- .*' $UNIT | head -1)"

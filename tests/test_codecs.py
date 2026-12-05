@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 from test_udp import SESMAN_UNIT, USER_UNIT, exec_line, linux_only
 
-from rdp_kit_server import cli, codecs
+from rdp_kit_server import cli, codecs, settings
 from rdp_kit_server import record as rec
 from rdp_kit_server.util import Stop
 
@@ -120,7 +120,7 @@ GONE = "--max-chroma and --max-bit-depth are gone: "
 
 @pytest.mark.parametrize("max_chroma, max_bits, system, said", [
     (420, None, "windows", GONE + "use --enable-hevc=420 --enable-av1=420 --enable-av2=420 (H.264 is 4:2:0 already)"),
-    (420, None, "linux", GONE + "use --enable-hevc=420 --enable-av1=420 --enable-av2=420"),  # no H.264 there
+    (420, None, "linux", GONE + "use --enable-hevc=420 --enable-av1=420 --enable-av2=420 (H.264 is 4:2:0 already)"),
     (None, 8, "macos", GONE + "use --enable-hevc=8"),
     (420, 8, "macos", GONE + "use --enable-hevc=8:420 --enable-av1=420 --enable-av2=420 (H.264 is 4:2:0 already)"),
     (444, 10, "linux", GONE + "each codec has its own switch now, and 4:4:4 and 10-bit are already the most it "
@@ -154,7 +154,7 @@ def test_a_record_with_the_gone_switches_turns_into_per_codec_ceilings_once(tmp_
     assert codecs.migrated_line(record, "windows") == (
         "Your --max-chroma 420 --max-bit-depth 8 is now set per codec: --enable-hevc=8:420 --enable-av1=420 "
         "--enable-av2=420 (H.264 is 4:2:0 already)")
-    assert codecs.migrated_line(record, "linux").endswith("--enable-av2=420")
+    assert codecs.migrated_line(record, "linux").endswith("--enable-av2=420 (H.264 is 4:2:0 already)")  # VA-API
     codecs.store(record, codecs.of(record))
     assert "max_chroma" not in record.video and codecs.migrated_line(record, "windows") is None
     # every record from 20261130.14 on has both, chosen or not: the defaults say nothing
@@ -262,7 +262,7 @@ def test_an_update_turns_the_gone_switches_into_per_codec_ones_once(box, capsys)
     linux.install("sesman", None, box.server)
     out = capsys.readouterr().out
     assert ("== Your --max-chroma 420 is now set per codec: --enable-hevc=420 --enable-av1=420 "
-            "--enable-av2=420\n") in out  # Linux: no H.264 bracket
+            "--enable-av2=420 (H.264 is 4:2:0 already)\n") in out  # Linux's H.264: the GPU's 4:2:0
     assert exec_line(box.sesman_unit.read_text(encoding="utf-8")).endswith(
         "-- /gfx-av1:profile:low /gfx-av2:profile:low /gfx-hevc:i420 /gfx-avc420 -gfx-avc444")
     saved = rec.load(box.tmp / "system").video
@@ -273,6 +273,9 @@ def test_an_update_turns_the_gone_switches_into_per_codec_ones_once(box, capsys)
 
 @pytest.mark.parametrize("platform, flag, said", [
     ("linux", "--disable-h264", codecs.H264_NONE_HERE), ("linux", "--enable-h264", codecs.H264_NONE_HERE),
+    # a GPU that encodes H.264 (VA-API, kit 20261205.3): the switches count, as on Windows
+    ("linux+gpu", "--disable-h264", f"--disable-h264: {codecs.H264_OFF}"), ("linux+gpu", "--enable-h264", None),
+    ("linux+gpu", "--enable-h264=444", None),
     ("win32", "--disable-h264", f"--disable-h264: {codecs.H264_OFF}"), ("darwin", "--enable-h264", None),
     ("win32", "--enable-h264=444", f"--enable-h264=444: {codecs.H264_444['windows']}"),
     ("darwin", "--enable-h264=444", "--enable-h264=444: H.264 4:4:4 from the Mac's encoder has not been checked yet "
@@ -284,7 +287,9 @@ def test_what_install_says_about_h264(platform, flag, said, monkeypatch, capsys,
     server.mkdir()
     (server / "MANIFEST").write_text("FreeRDP's shadow server 20261201.1\n", encoding="utf-8")
     monkeypatch.setattr(bundle, "SERVER", server)
-    monkeypatch.setattr(cli.sys, "platform", platform)
+    gpu = platform.endswith("+gpu")
+    monkeypatch.setattr(cli.sys, "platform", platform.removesuffix("+gpu"))
+    monkeypatch.setattr(settings, "h264_on_gpu", lambda path: gpu)
 
     class Elsewhere:
         needs_admin = staticmethod(lambda mode: True)

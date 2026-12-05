@@ -148,11 +148,14 @@ def cmd_install(args) -> int:
         inner += ["--tcp-congestion", args.tcp_congestion]
     if args.open_firewall:
         inner.append("--open-firewall")
-    if args.h264 is not None and sys.platform.startswith("linux"):
+    from rdp_kit_server import settings
+
+    linux = sys.platform.startswith("linux")  # its only H.264 is the GPU's (VA-API): asked only for a switch
+    if args.h264 is not None and linux and not settings.h264_on_gpu(server.path / "bin" / "freerdp-shadow-cli"):
         say(codecs.H264_NONE_HERE)
     elif args.h264 is False:
         say(f"--disable-h264: {codecs.H264_OFF}")
-    elif video.get("h264_chroma") == 444:
+    elif video.get("h264_chroma") == 444 and system_name() in codecs.H264_444:
         say(f"--enable-h264={args.h264}: {codecs.H264_444[system_name()]}")
     if args.dry_run:
         return dry_run(p, args, mode, server, asked, who, headless_user)
@@ -318,7 +321,7 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
         pair = parser.add_mutually_exclusive_group()
         name = codecs.NAMES[codec]
         # the product owner's words (codec-switch-words v1, 9a-9c); Linux keeps H.264's line as it was
-        # (no H.264 encoder there)
+        # (its H.264 is the GPU's 4:2:0, where the GPU can)
         if codec in codecs.DEEP:
             metavar, text = "BITS:COLOUR", (f"offer {name} (on by default), up to BITS (8 or 10) and COLOUR (420 "
                                             "or 444), e.g. =10:420, =420, =8; without a value: the most this "
@@ -784,8 +787,9 @@ def doctor_checks() -> tuple[list[Check], bundle.Server | None]:
         if start:  # the line the server starts with, in words (item 9)
             parsed = settings.parse(start[1])
             risky = settings.open_without_login(parsed)  # -auth where other computers reach it: warn
+            h264 = p.h264_here(record) if hasattr(p, "h264_here") else None  # Linux: the GPU's or none
             checks.append(Check("settings", WARN if risky else INFO,
-                                settings.words(parsed, settings.system_name(sys.platform)),
+                                settings.words(parsed, settings.system_name(sys.platform), h264),
                                 f"{TOOL} install --bind 127.0.0.1" if risky else "",
                                 note=settings.RAW_HINT.format(tool=TOOL)))
         where = lis.of(record)
@@ -882,8 +886,8 @@ def cmd_doctor(args) -> int:
     say(f"rdp-kit-server {__version__} doctor ({carries}); read-only, no administrator rights")
     for c in checks:
         say(f"  {MARK[c.status]}  {c.text}")
-        if c.note:
-            say(f"        {c.note}")
+        for note in c.note.splitlines():
+            say(f"        {note}")
         if c.fix and c.status != OK:
             say(f"        -> {c.fix}")
     return code

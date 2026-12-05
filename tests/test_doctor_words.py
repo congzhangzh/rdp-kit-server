@@ -217,11 +217,122 @@ def test_no_login_where_other_computers_reach_it_is_warned(argv, risky):
 
 
 def test_linux_says_its_missing_h264_encoder():
+    """Linux's only H.264 encoder is the GPU's (VA-API, kit 20261205.3): said missing only when the
+    server said so (h264_here False), never on a GPU that encodes it, nothing when not asked."""
     argv = "x/freerdp-shadow-cli /bind-address:127.0.0.1 /port:3388 /gfx-av1 /gfx-avc420 -gfx-avc444".split()
-    assert settings.line(argv, "linux") == (
+    assert settings.line(argv, "linux", h264_here=False) == (
         "settings: listens on this computer only (127.0.0.1), port 3388; video: AV1, H.264 4:2:0 (but this server "
         "has no H.264 encoder: a client that offers only H.264 is refused); H.264 4:4:4: off")
-    assert "no H.264 encoder" not in settings.line(argv, "windows")
+    for here in (True, None):
+        assert settings.line(argv, "linux", h264_here=here) == (
+            "settings: listens on this computer only (127.0.0.1), port 3388; video: AV1, H.264 4:2:0; H.264 4:4:4: off")
+    assert "no H.264 encoder" not in settings.line(argv, "windows", h264_here=False)
+
+
+# kit 20261205.3 (FreeRDP 20261205.2), /encode-floor's lines word for word, log prefixes cut: no libva
+# (a container), /dev/dri/renderD128 not ours (the NUC, a user outside render), no render node (a box
+# without one), a driver that takes nothing (the NUC, LIBVA_DRIVER_NAME=nosuchdriver), the NUC's GPU
+FLOOR_HEAD = "[av1_vaapi_enc_start]: AV1 encoder: libaom (software; no GPU with a VA-API AV1 encoder takes it)\n"
+SW_H264 = "libavcodec (no software h264 encoder in this FFmpeg (h264_vaapi needs its GPU))"
+
+
+def floor_text(why: str, h264_why: str | None = None) -> str:
+    h264_why = h264_why or why
+    return (FLOOR_HEAD + f"[vaapi_declined]: HEVC 4:2:0 encoder: VA-API not used ({why}), the next encoder takes it\n"
+            f"[h264_encoder_order_log]: HEVC 4:2:0 8-bit encoder order: Kvazaar; passed: VA-API ({why})\n"
+            "[libavcodec_init_ex]: av_hwdevice_ctx_create((null)) failed\n"
+            "[h264_encoder_order_log]: H.264 encoder order: no encoder takes it; passed: VA-API (FFmpeg) "
+            f"({h264_why}), {SW_H264}\n")
+
+
+GPU_FLOOR = (FLOOR_HEAD + "[h264_encoder_order_log]: HEVC 4:2:0 8-bit encoder order: VA-API\n"
+             "[h264_encoder_order_log]: HEVC 4:2:0 10-bit encoder order: Kvazaar; passed: VA-API (4:2:0 8-bit only)\n"
+             "[h264_encoder_order_log]: H.264 encoder order: VA-API (FFmpeg)\n"
+             "[h264_encoder_order_log]: H.264 encoder order: no encoder takes it; passed: VA-API (FFmpeg) (hardware "
+             f"not asked for this stream), {SW_H264}\n"
+             "[floor_measure_form]: quality floor: H.264 4:2:0: VA-API (FFmpeg) 31.51 dB, 5.60 ms/picture, 838 kbit/s; "
+             "no software reference (no H.264 encoder in this build): used as it is\n")
+DENIED = "/dev/dri/renderD128: Permission denied (is the user in the group render?)"
+NO_DRIVER = "no GPU with a VA-API {} encoder (1 render node, vainfo shows what each driver can)"
+
+
+@pytest.mark.parametrize("text, said", [
+    (floor_text("no libva.so.2 / libva-drm.so.2"), [
+        "H.264 on the graphics card needs the VA-API library, which this computer doesn't have, so this server "
+        "doesn't offer H.264. Install it: `sudo apt install libva2 libva-drm2` (Fedora: `sudo dnf install libva`), "
+        "then restart the server.",
+        "HEVC on the graphics card needs the VA-API library, which this computer doesn't have, so HEVC is encoded "
+        "in software. Install it: `sudo apt install libva2 libva-drm2` (Fedora: `sudo dnf install libva`), then "
+        "restart the server."]),
+    (floor_text(DENIED), [
+        "The server can't open the graphics card (/dev/dri/renderD128: Permission denied), so this server doesn't "
+        "offer H.264. Add the user to the render group: `sudo usermod -aG render alice`, then sign out and in again.",
+        "The server can't open the graphics card (/dev/dri/renderD128: Permission denied), so HEVC is encoded in "
+        "software. Add the user to the render group: `sudo usermod -aG render alice`, then sign out and in again."]),
+    (floor_text("no GPU render node (/dev/dri/renderD*)"), [
+        "No graphics card was found that programs can use (nothing in /dev/dri/renderD*), so this server doesn't "
+        "offer H.264. On a virtual machine this is expected.",
+        "No graphics card was found that programs can use (nothing in /dev/dri/renderD*), so HEVC is encoded in "
+        "software. On a virtual machine this is expected."]),
+    (floor_text(NO_DRIVER.format("HEVC Main"), NO_DRIVER.format("H.264")), [
+        "This graphics card can't encode H.264 (its VA-API driver has no H.264 encoder: 1 render node, vainfo "
+        "shows what each driver can), so this server doesn't offer H.264.",
+        "This graphics card can't encode HEVC (its VA-API driver has no HEVC encoder: 1 render node, vainfo shows "
+        "what each driver can), so HEVC is encoded in software."]),
+    (GPU_FLOOR, []),  # both on the GPU: nothing to say
+    ("", [])])  # an older server, or none: nothing said
+def test_doctor_says_why_the_gpu_takes_no_h264_or_hevc(text, said):
+    """The product owner's words (h264-vaapi-words v1, 1): one line for each codec the GPU didn't take,
+    H.264's first, from the server's own reason."""
+    assert settings.gpu_hints(text, "alice").splitlines() == said
+
+
+def test_the_gpu_reasons_word_for_word():
+    assert settings.gpu_reasons(GPU_FLOOR) == {"H.264": None, "HEVC": None}
+    assert settings.gpu_reasons(floor_text(DENIED)) == {"H.264": DENIED, "HEVC": DENIED}
+    # another errno: the reason, and no group to join
+    assert settings.gpu_hint("H.264", "/dev/dri/renderD129: No such device or address") == (
+        "The server can't open the graphics card (/dev/dri/renderD129: No such device or address), so this server "
+        "doesn't offer H.264.")
+    assert settings.gpu_hint("HEVC", "something new") == (
+        "HEVC isn't encoded on the graphics card (something new), so HEVC is encoded in software.")
+    assert "`sudo usermod -aG render $USER`" in settings.gpu_hint("H.264", DENIED)  # no name known
+
+
+def test_encode_floor_runs_in_a_throwaway_home(monkeypatch, tmp_path):
+    """/encode-floor writes encode-floor.txt into its config folder: never the user's own."""
+    seen = {}
+
+    def fake(cmd, **k):
+        seen.update(cmd=cmd, env=k["env"])
+        return subprocess.CompletedProcess(cmd, 47, GPU_FLOOR, "")
+
+    monkeypatch.setattr(settings, "run", fake)
+    assert settings.encode_floor(tmp_path / "none") == ""  # no server: not asked
+    assert seen == {}
+    cli = tmp_path / "freerdp-shadow-cli"
+    cli.write_text("", encoding="utf-8")
+    assert settings.h264_on_gpu(cli) is True
+    assert seen["cmd"] == [str(cli), "/encode-floor"]
+    home = seen["env"]["HOME"]
+    assert seen["env"]["XDG_CONFIG_HOME"].startswith(home) and not __import__("os").path.exists(home)  # gone after
+
+
+@linux_only
+def test_linux_doctor_puts_the_reasons_under_the_encoder_line(monkeypatch, tmp_path):
+    from rdp_kit_server import linux
+
+    cli_path = tmp_path / "freerdp-shadow-cli"
+    cli_path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(linux, "run", lambda cmd, **k: subprocess.CompletedProcess(
+        cmd, 47, "no hardware video encoder\n", ""))
+    monkeypatch.setattr(settings, "run", lambda cmd, **k: subprocess.CompletedProcess(
+        cmd, 47, floor_text("no GPU render node (/dev/dri/renderD*)"), ""))
+    check = linux._encoder(cli_path, "alice")
+    assert check.text == "video encoders: HEVC in software, AV1 in software, AV2 in software"
+    assert check.note.splitlines()[0].endswith("so this server doesn't offer H.264. On a virtual machine this is "
+                                               "expected.")
+    assert linux.h264_here(types.SimpleNamespace(mode="sesman")) is not True  # its own folder, not this one
 
 
 # TX (RTX 5070 Laptop + AMD 610M), rdp-kit-server 20261204.3: its /codec-list and its log, word for word

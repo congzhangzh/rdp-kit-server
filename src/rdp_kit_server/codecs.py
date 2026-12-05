@@ -28,6 +28,7 @@ from __future__ import annotations
 import re
 from dataclasses import asdict, dataclass
 
+from rdp_kit_server import TOOL
 from rdp_kit_server.util import Stop
 
 CODECS = ("hevc", "av1", "av2", "h264")
@@ -41,8 +42,10 @@ NONE_LEFT = "at least one of HEVC, AV1, AV2, H.264 stays enabled"
 # the product owner's words (codec switches v2): what --disable-h264 costs
 H264_OFF = ("Windows' own Remote Desktop and other standard clients use H.264; without it they get "
             "slower codecs.")
-# the product owner's words (switches release v1): Linux, instead of that warning
-H264_NONE_HERE = "This Linux server has no H.264 encoder, so --enable-h264 and --disable-h264 change nothing here."
+# the product owner's words (h264-vaapi-words v1, 2): Linux, instead of that warning, when the bundled
+# server can't do H.264 here (its only H.264 encoder is the GPU's, VA-API)
+H264_NONE_HERE = (f"This Linux server sends H.264 only from a graphics card that can encode it (VA-API), and this one "
+                  f"can't (see `{TOOL} doctor`), so --enable-h264 and --disable-h264 change nothing here.")
 # the product owner's words (codec-switch-words v1, 3w and 3m): H.264 4:4:4 asked for on Windows or
 # macOS; only Windows' was measured blocky, the Mac's was never checked
 H264_444 = {"windows": "Windows' H.264 encoder makes 4:4:4 blocky (FreeRDP's 4:4:4 needs an encoder that looks two "
@@ -52,7 +55,7 @@ H264_444 = {"windows": "Windows' H.264 encoder makes 4:4:4 blocky (FreeRDP's 4:4
 # doctor's piece for H.264 left at its default there (codec-switch-words v1, 4)
 H264_DEFAULT = {"windows": "H.264 4:2:0 only (Windows' encoder makes 4:4:4 blocky)",
                 "macos": "H.264 4:2:0 only (4:4:4 not checked on the Mac)"}
-H264_ALREADY = " (H.264 is 4:2:0 already)"  # Windows and macOS only: Linux has no H.264 encoder
+H264_ALREADY = " (H.264 is 4:2:0 already)"  # every system: Linux's H.264 is the GPU's 4:2:0 (VA-API)
 
 # a codec option in a server command line, in any form the kit's units and plists have it
 OPTION = re.compile(r"(?<!\S)[/+-]gfx-(?:av1|av2|hevc|avc420|avc444)(?::\S*)?(?!\S)"
@@ -176,11 +179,11 @@ def asked(switches: dict) -> dict:
 
 def per_codec(max_chroma: int | None, max_bit_depth: int | None, system: str) -> str:
     """The per-codec switches that mean what --max-chroma / --max-bit-depth meant ("" for the
-    defaults); the H.264 bracket on Windows and macOS only (Linux has no H.264 encoder)."""
+    defaults); the H.264 bracket on every system (Linux's H.264 is the GPU's, VA-API, 4:2:0)."""
     low, shallow = max_chroma == 420, max_bit_depth == 8
     hevc = ":".join(v for v, on in (("8", shallow), ("420", low)) if on)
     same = ([f"--enable-hevc={hevc}"] if hevc else []) + (["--enable-av1=420", "--enable-av2=420"] if low else [])
-    return " ".join(same) + (H264_ALREADY if low and system != "linux" else "")
+    return " ".join(same) + (H264_ALREADY if low else "")
 
 
 def gone_switch(max_chroma: int | None, max_bit_depth: int | None, system: str) -> Stop | None:
@@ -261,8 +264,8 @@ def _form(c: int) -> str:
 def summary(video: Video, system: str, udp: bool | None = None) -> str:
     """doctor's line, each codec in words (the product owner's example, codec switches v2):
     "Video: HEVC up to 4:4:4, 10-bit; AV1 up to 4:4:4 (8-bit only); AV2 off; H.264 4:2:0 only
-    (Windows' encoder makes 4:4:4 blocky); UDP on". Linux leaves H.264 out: its server has no H.264
-    encoder (its FFmpeg has H.264's decoder only, for the camera), so it never sends it."""
+    (Windows' encoder makes 4:4:4 blocky); UDP on". Linux leaves H.264 out: its only H.264 encoder is
+    the GPU's (VA-API), and whether it has one, the encoder line's hint says."""
     parts = []
     for codec in CODECS:
         name = NAMES[codec]

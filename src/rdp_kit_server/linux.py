@@ -1835,7 +1835,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     checks.append(usbhost.check(list(record.usb) if record else [], me, drive.distro()))
     if sesman:  # each user who connected needs the group too (the product owner's D5)
         checks.extend(usbhost.others_missing(list(record.usb), shadow_users(), me))
-    checks.append(_encoder(opt / "bin" / "freerdp-shadow-cli"))
+    checks.append(_encoder(opt / "bin" / "freerdp-shadow-cli", me))
     checks.extend(render_checks(me, sesman))
     checks.extend(drive.checks(opt, Path.home()))  # the shadow server runs as this user
     kde = _udmabuf(Path.home(), me)
@@ -1866,13 +1866,32 @@ def udp_checks(record: rec.Record, unit_text: str | None) -> list[Check]:
     return lis.udp_checks(lis.of(record), on)
 
 
-def _encoder(cli: Path) -> Check:
+def _encoder(cli: Path, me: str = "") -> Check:
+    """The encoder line from /codec-list, and under it why the GPU takes no H.264 or HEVC 4:2:0
+    (the product owner's words, h264-vaapi-words v1, 1), from the server's own reasons."""
     if not cli.exists():
         return Check("encoder", OFF, "no server to ask")
     out = run([str(cli), "/codec-list"], check=False, quiet=True, timeout=20)
     text = (out.stdout + out.stderr).strip()
     return Check("encoder", OK, settings.encoders(av1=settings.codec_list_name(text),
-                                                  hevc=settings.hevc_words(settings.codec_list_hevc(text))))
+                                                  hevc=settings.hevc_words(settings.codec_list_hevc(text))),
+                 note=settings.gpu_hints(_floor(cli), me))
+
+
+_FLOORS: dict[str, str] = {}  # one /encode-floor a run: doctor's settings line and encoder line share it
+
+
+def _floor(cli: Path) -> str:
+    if str(cli) not in _FLOORS:
+        _FLOORS[str(cli)] = settings.encode_floor(cli)
+    return _FLOORS[str(cli)]
+
+
+def h264_here(record: rec.Record) -> bool | None:
+    """Does the installed server encode H.264 here (the GPU's, VA-API)? None: it said nothing."""
+    opt = OPT if record.mode == "sesman" else user_opt()
+    reasons = settings.gpu_reasons(_floor(opt / "bin" / "freerdp-shadow-cli"))
+    return reasons["H.264"] is None if "H.264" in reasons else None
 
 
 def _ssh() -> Check:

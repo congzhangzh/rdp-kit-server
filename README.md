@@ -158,17 +158,17 @@ It removes exactly what install added (it kept a record), nothing else.
 - **A locked desktop:** if your GNOME desktop is locked, logging in over RDP with your account's password unlocks it, so
   you type your password only once. The computer's own screen then shows the unlocked desktop too: anyone sitting at it
   can see and use it. It locks again when you disconnect.
-- **Video codecs:** the server offers HEVC, AV1 and AV2, and on Windows and macOS also H.264 (which Windows' own Remote
-  Desktop uses; a Linux server has no H.264 encoder). Each codec has its own switch: `--disable-hevc` turns it off,
-  `--enable-hevc` back on, and a value sets a ceiling, bit depth first, then colour: `--enable-hevc=10:420`,
-  `--enable-hevc=420` or `--enable-hevc=8`. Your client chooses colour (4:4:4 for sharp text, 4:2:0 smaller) and bit
-  depth for each codec, up to that ceiling. By default HEVC goes up to 4:4:4 and 10-bit on every system, the Mac
-  included; when the client leaves the colour open, the server chooses, hardware first. AV1, AV2 and H.264 are 8-bit.
-  H.264 is 4:2:0 by default (on Windows its 4:4:4 is blocky); `--enable-h264=444` turns 4:4:4 on. UDP: `--enable-udp` /
-  `--disable-udp` (off by default). On Linux, HEVC 4:2:0 8-bit is encoded on the GPU when it can (VA-API), with far less
-  CPU; its other forms stay in software. The session manager's install adds you and each headless
-  user to the GPU's group (`render`) for that, and uninstall takes out only those it added; `doctor` names anyone who
-  can't use the GPU.
+- **Video codecs:** the server offers HEVC, AV1 and AV2, and also H.264 4:2:0 (which Windows' own Remote Desktop uses):
+  on Windows and macOS always, on Linux when the graphics card can encode it (VA-API; `doctor` says why not). Each codec
+  has its own switch: `--disable-hevc` turns it off, `--enable-hevc` back on, and a value sets a ceiling, bit depth
+  first, then colour: `--enable-hevc=10:420`, `--enable-hevc=420` or `--enable-hevc=8`. Your client chooses colour
+  (4:4:4 for sharp text, 4:2:0 smaller) and bit depth for each codec, up to that ceiling. By default HEVC goes up to
+  4:4:4 and 10-bit on every system, the Mac included; when the client leaves the colour open, the server chooses,
+  hardware first. AV1, AV2 and H.264 are 8-bit. H.264 is 4:2:0 by default (on Windows its 4:4:4 is blocky);
+  `--enable-h264=444` turns 4:4:4 on. UDP: `--enable-udp` / `--disable-udp` (off by default). On Linux, HEVC 4:2:0 8-bit
+  is encoded on the GPU when it can (VA-API), with far less CPU; its other forms stay in software. The session manager's
+  install adds you and each headless user to the GPU's group (`render`) for that, and uninstall takes out only those it
+  added; `doctor` names anyone who can't use the GPU.
 - **Another address or port:** `--bind <address> --port <n>` (by default 127.0.0.1 and 3388). An address other than
   127.0.0.1 or ::1 lets other computers reach this server directly, without SSH; the password is then the only lock;
   `doctor` warns about it. The same on Windows and macOS, with `--enable-udp` for RDP's UDP. Bind your mesh or VPN
@@ -298,7 +298,7 @@ uvx rdp-kit-server uninstall
 - **客户端 USB（Linux，预览）：** `uvx rdp-kit-server install --enable-usb=0781:5581,046d:c52b`：每个设备写成 vid:pid（在 Linux 客户端用 `lsusb`、在 Windows 客户端用 `usbipd list` 查看）。之后注销再登录一次。`--disable-usb` 可以撤销。
 - **共享驱动器（Linux，预览）：** 客户端共享的文件夹或驱动器在连接期间会出现在 `~/RemoteDrives/<名字>`，断开后就消失。它是你自己的挂载，这台电脑上的其他人看不到。要共享，可以用 RDP Kit Client 的“设备”页 → “共享文件夹”；或者 FreeRDP 的 `/drive:<名字>,<文件夹>`；或者 Windows 远程桌面的“本地资源 → 详细信息… → 驱动器”。它需要软件包 `fuse3`；缺少时 `doctor` 会告诉你。
 - **已锁定的桌面：** 如果你的 GNOME 桌面已锁定，用你账户的密码通过 RDP 登录会把它解锁，你只需要输入一次密码。这时这台电脑自己的屏幕也会显示解锁后的桌面：坐在它前面的任何人都能看到并使用它。断开连接后它会重新锁定。
-- **视频编解码器：** 服务器提供 HEVC、AV1 和 AV2，在 Windows 和 macOS 上还提供 H.264（Windows 自带的远程桌面用它；Linux 服务器没有 H.264 编码器）。每个编解码器有自己的开关：`--disable-hevc` 关闭，`--enable-hevc` 重新打开，加上值就是上限，先写位深，再写色彩：`--enable-hevc=10:420`、`--enable-hevc=420` 或 `--enable-hevc=8`。你的客户端为每个编解码器选择色彩（4:4:4 文字清晰，4:2:0 更小）和位深，最高到这个上限。默认情况下，HEVC 在所有系统上（包括 Mac）最高到 4:4:4 和 10 位；客户端不指定色彩时由服务器选择，硬件优先。AV1、AV2 和 H.264 都是 8 位。H.264 默认是 4:2:0（在 Windows 上它的 4:4:4 有块状）；`--enable-h264=444` 可打开 4:4:4。UDP：`--enable-udp` / `--disable-udp`（默认关闭）。在 Linux 上，HEVC 4:2:0 8 位能用 GPU 时就在 GPU 上编码（VA-API），CPU 用得少得多；它的其他形式仍用软件。会话管理器的安装为此把你和每个无头会话的用户加入 GPU 的用户组（`render`），卸载只移除它加入的那些人；`doctor` 会指出不能使用 GPU 的用户。
+- **视频编解码器：** 服务器提供 HEVC、AV1 和 AV2，还提供 H.264 4:2:0（Windows 自带的远程桌面用它）：在 Windows 和 macOS 上始终提供，在 Linux 上由能编码它的显卡提供（VA-API；不能时 `doctor` 会说明原因）。每个编解码器有自己的开关：`--disable-hevc` 关闭，`--enable-hevc` 重新打开，加上值就是上限，先写位深，再写色彩：`--enable-hevc=10:420`、`--enable-hevc=420` 或 `--enable-hevc=8`。你的客户端为每个编解码器选择色彩（4:4:4 文字清晰，4:2:0 更小）和位深，最高到这个上限。默认情况下，HEVC 在所有系统上（包括 Mac）最高到 4:4:4 和 10 位；客户端不指定色彩时由服务器选择，硬件优先。AV1、AV2 和 H.264 都是 8 位。H.264 默认是 4:2:0（在 Windows 上它的 4:4:4 有块状）；`--enable-h264=444` 可打开 4:4:4。UDP：`--enable-udp` / `--disable-udp`（默认关闭）。在 Linux 上，HEVC 4:2:0 8 位能用 GPU 时就在 GPU 上编码（VA-API），CPU 用得少得多；它的其他形式仍用软件。会话管理器的安装为此把你和每个无头会话的用户加入 GPU 的用户组（`render`），卸载只移除它加入的那些人；`doctor` 会指出不能使用 GPU 的用户。
 - **其他地址或端口：** `--bind <地址> --port <端口>`（默认 127.0.0.1 和 3388）。如果地址不是 127.0.0.1 或 ::1，其他电脑可以不经 SSH 直接连到这台服务器；这时密码是唯一的锁；`doctor` 会对此发出警告。Windows 和 macOS 上也一样，加 `--enable-udp` 可使用 RDP 的 UDP。请绑定你的组网或 VPN 地址，而不是 `0.0.0.0`：那会在这台电脑所在的每个网络上打开它，包括咖啡馆的 Wi-Fi。除非你加上 `--open-firewall`，否则不会改动防火墙（Windows：为这个地址加一条规则，只用于专用网络和域网络；macOS：让应用程序防火墙放行服务器），uninstall 会再把它删掉。在 Linux 上，`--open-firewall` 会在正在运行的防火墙（firewalld 或 ufw）里放行这个端口。
 - **多个地址：** `uvx rdp-kit-server install --bind 127.0.0.1,192.0.2.20` 同时在两个地址上监听（最多 5 个），TCP 和 UDP 都有。如果服务器启动时某个地址还不存在（比如之后才连上的 VPN 或 mesh 网络），服务器会先服务其他地址，并每 5 秒重试一次；加 `--missing-address error` 则改为拒绝启动。
 - **BBR（Linux，会话管理器）：** 客户端的连接默认使用 BBR，这是一种拥塞控制，在有丢包的线路上（Wi-Fi、移动网络、远距离）能让画面保持流畅（我们的测试中，1% 丢包时每秒 27-30 帧，而不是 13 帧）。在与别人的下载共用的慢速线路上，它会占去大部分带宽（我们的测试中，当路由器缓冲区较小时，其他下载只剩下不到三分之一的带宽）：这时用 `uvx rdp-kit-server install --tcp-congestion cubic` 给它们留出空间；`system` 使用这台电脑自己的设置（大多数 Linux 上是 CUBIC；`sysctl net.ipv4.tcp_congestion_control` 可以查看），`bbr` 改回来。共享你自己桌面的服务器（`--mode user-unit`）不能为每个连接单独选择它：在那里 `--tcp-congestion bbr` 会打印为整台电脑设置它的命令。
@@ -408,7 +408,7 @@ uvx rdp-kit-server uninstall
 - **クライアントからの USB（Linux、プレビュー）：** `uvx rdp-kit-server install --enable-usb=0781:5581,046d:c52b`：各機器を vid:pid で指定します（Linux クライアントでは `lsusb`、Windows クライアントでは `usbipd list` で表示されます）。その後、一度サインアウトしてサインインし直してください。`--disable-usb` で元に戻ります。
 - **共有ドライブ（Linux、プレビュー）：** クライアントが共有したフォルダーやドライブは、接続中は `~/RemoteDrives/<名前>` に現れ、切断すると消えます。あなた自身のマウントなので、このコンピューターのほかの人には見えません。共有するには、RDP Kit Client の「デバイス」タブ →「共有フォルダー」、FreeRDP の `/drive:<名前>,<フォルダー>`、または Windows のリモート デスクトップの「ローカル リソース → 詳細 → ドライブ」を使います。パッケージ `fuse3` が必要で、ないときは `doctor` が教えてくれます。
 - **ロックされたデスクトップ：** GNOME のデスクトップがロックされていても、自分のアカウントのパスワードで RDP からログインするとロックが解除されるので、パスワードは一度だけ入力すれば済みます。このとき、このコンピューター自体の画面にもロック解除されたデスクトップが表示されます。その前にいる人は誰でも見たり操作したりできます。切断すると再びロックされます。
-- **映像コーデック：** サーバーは HEVC、AV1、AV2 を提供し、Windows と macOS では H.264 も提供します（Windows 自身のリモートデスクトップが使います。Linux サーバーには H.264 エンコーダーがありません）。コーデックごとにスイッチがあります。`--disable-hevc` でオフ、`--enable-hevc` で再びオン、値を付けると上限になり、ビット深度、次に色形式の順です：`--enable-hevc=10:420`、`--enable-hevc=420`、`--enable-hevc=8`。クライアントがコーデックごとに色形式（4:4:4 は文字がくっきり、4:2:0 は小さい）とビット深度を、その上限まで選びます。既定では、HEVC は Mac を含むすべてのシステムで 4:4:4・10 ビットまでです。クライアントが色形式を指定しないときはサーバーが選び、ハードウェアが優先です。AV1、AV2、H.264 は 8 ビットです。H.264 の既定は 4:2:0 です（Windows では 4:4:4 がブロック状になります）。`--enable-h264=444` で 4:4:4 を有効にできます。UDP：`--enable-udp` / `--disable-udp`（既定はオフ）。Linux では、HEVC 4:2:0・8 ビットは GPU が使えるときは GPU で符号化し（VA-API）、CPU をずっと少なく使います。ほかの形式はソフトウェアのままです。そのため、セッションマネージャーのインストールはあなたと各ヘッドレスのユーザーを GPU のグループ（`render`）に加え、アンインストールは自分が加えた人だけを外します。`doctor` は GPU を使えないユーザーを示します。
+- **映像コーデック：** サーバーは HEVC、AV1、AV2 に加えて H.264 4:2:0 も提供します（Windows 自身のリモートデスクトップが使います）。Windows と macOS では常に、Linux ではグラフィックカードがエンコードできるときに提供します（VA-API。できない場合は `doctor` が理由を表示します）。コーデックごとにスイッチがあります。`--disable-hevc` でオフ、`--enable-hevc` で再びオン、値を付けると上限になり、ビット深度、次に色形式の順です：`--enable-hevc=10:420`、`--enable-hevc=420`、`--enable-hevc=8`。クライアントがコーデックごとに色形式（4:4:4 は文字がくっきり、4:2:0 は小さい）とビット深度を、その上限まで選びます。既定では、HEVC は Mac を含むすべてのシステムで 4:4:4・10 ビットまでです。クライアントが色形式を指定しないときはサーバーが選び、ハードウェアが優先です。AV1、AV2、H.264 は 8 ビットです。H.264 の既定は 4:2:0 です（Windows では 4:4:4 がブロック状になります）。`--enable-h264=444` で 4:4:4 を有効にできます。UDP：`--enable-udp` / `--disable-udp`（既定はオフ）。Linux では、HEVC 4:2:0・8 ビットは GPU が使えるときは GPU で符号化し（VA-API）、CPU をずっと少なく使います。ほかの形式はソフトウェアのままです。そのため、セッションマネージャーのインストールはあなたと各ヘッドレスのユーザーを GPU のグループ（`render`）に加え、アンインストールは自分が加えた人だけを外します。`doctor` は GPU を使えないユーザーを示します。
 - **別のアドレスやポート：** `--bind <アドレス> --port <番号>`（既定は 127.0.0.1 と 3388）。127.0.0.1 や ::1 以外のアドレスにすると、他のコンピューターが SSH を通さずに直接このサーバーに接続できます。その場合、パスワードが唯一の鍵です。`doctor` が警告します。Windows と macOS でも同じで、`--enable-udp` で RDP の UDP を使えます。`0.0.0.0` ではなく、メッシュや VPN のアドレスを指定してください。`0.0.0.0` だと、カフェの Wi-Fi も含め、このコンピューターがつながっているすべてのネットワークに開きます。ファイアウォールは `--open-firewall` を付けない限り変更しません（Windows：そのアドレスに規則を1つ、プライベートとドメインのネットワークだけ。macOS：アプリケーションファイアウォールがサーバーを通します）。uninstall でまた取り除かれます。Linux では、`--open-firewall` が、動いているファイアウォール（firewalld か ufw）でポートを開けます。
 - **複数のアドレス：** `uvx rdp-kit-server install --bind 127.0.0.1,192.0.2.20` で両方のアドレス（最大 5 つ）で、TCP と UDP の両方を待ち受けます。サーバーの起動時にまだないアドレス（後からつながる VPN やメッシュなど）があれば、ほかのアドレスで先に動き、そのアドレスを 5 秒ごとに再試行します。`--missing-address error` を付けると、代わりに起動を拒否します。
 - **BBR（Linux、セッションマネージャー）：** クライアントの接続は既定で BBR を使います。BBR は、損失のある回線（Wi-Fi、モバイル、長距離）でも画面をなめらかに保つ輻輳制御です（私たちのテストでは、1% の損失で毎秒 13 フレームではなく 27〜30 フレーム）。ほかの人のダウンロードと共有する遅い回線では、帯域の大半を使います（私たちのテストでは、ルーターのバッファーが小さい回線で、ほかのダウンロードに残ったのは帯域の 3 分の 1 未満でした）。そこでは `uvx rdp-kit-server install --tcp-congestion cubic` で、ほかのダウンロードに帯域を残せます。`system` はコンピューター自身の設定を使います（たいていの Linux では CUBIC で、`sysctl net.ipv4.tcp_congestion_control` で確認できます）。`bbr` で戻せます。自分のデスクトップのサーバー（`--mode user-unit`）は接続ごとには選べないので、そこで `--tcp-congestion bbr` を指定すると、install がコンピューター全体に設定するコマンドを表示します。
@@ -588,18 +588,19 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
 - **Un bureau verrouillé :** si votre bureau GNOME est verrouillé, la connexion RDP avec le mot de passe de votre compte
   le déverrouille : vous ne tapez votre mot de passe qu’une fois. L’écran de l’ordinateur lui-même affiche alors aussi
   le bureau déverrouillé : toute personne devant lui peut le voir et s’en servir. Il se reverrouille à la déconnexion.
-- **Codecs vidéo :** le serveur propose HEVC, AV1 et AV2, et sous Windows et macOS aussi le H.264 (qu’utilise le Bureau
-  à distance de Windows ; un serveur Linux n’a pas d’encodeur H.264). Chaque codec a son option : `--disable-hevc` le
-  désactive, `--enable-hevc` le réactive, et une valeur fixe un plafond, la profondeur de bits d’abord, puis la
-  couleur : `--enable-hevc=10:420`, `--enable-hevc=420` ou `--enable-hevc=8`. Votre client choisit la couleur (4:4:4
-  pour un texte net, 4:2:0 plus léger) et la profondeur de bits de chaque codec, jusqu’à ce plafond. Par défaut, le HEVC
-  va jusqu’au 4:4:4 et 10 bits sur tous les systèmes, Mac compris ; quand le client laisse la couleur ouverte, le
-  serveur choisit, le matériel d’abord. AV1, AV2 et H.264 sont en 8 bits. Le H.264 est en 4:2:0 par défaut (sous Windows
-  son 4:4:4 sort en blocs) ; `--enable-h264=444` active le 4:4:4. UDP : `--enable-udp` / `--disable-udp` (désactivé par
-  défaut). Sous Linux, le HEVC 4:2:0 8 bits est encodé sur le GPU quand il le peut (VA-API), avec bien moins
-  de CPU ; ses autres formes restent en logiciel. L’installation du gestionnaire de sessions vous ajoute, vous et
-  chaque utilisateur sans écran, au groupe du GPU (`render`) pour cela, et la désinstallation ne retire que ceux qu’elle
-  a ajoutés ; `doctor` nomme quiconque ne peut pas utiliser le GPU.
+- **Codecs vidéo :** le serveur propose HEVC, AV1 et AV2, et aussi le H.264 4:2:0 (qu’utilise le Bureau à distance de
+  Windows) : sous Windows et macOS toujours, sous Linux quand la carte graphique sait l’encoder (VA-API ; sinon,
+  `doctor` en donne la raison). Chaque codec a son option : `--disable-hevc` le désactive, `--enable-hevc` le réactive,
+  et une valeur fixe un plafond, la profondeur de bits d’abord, puis la couleur : `--enable-hevc=10:420`,
+  `--enable-hevc=420` ou `--enable-hevc=8`. Votre client choisit la couleur (4:4:4 pour un texte net, 4:2:0 plus léger)
+  et la profondeur de bits de chaque codec, jusqu’à ce plafond. Par défaut, le HEVC va jusqu’au 4:4:4 et 10 bits sur
+  tous les systèmes, Mac compris ; quand le client laisse la couleur ouverte, le serveur choisit, le matériel d’abord.
+  AV1, AV2 et H.264 sont en 8 bits. Le H.264 est en 4:2:0 par défaut (sous Windows son 4:4:4 sort en blocs) ;
+  `--enable-h264=444` active le 4:4:4. UDP : `--enable-udp` / `--disable-udp` (désactivé par défaut). Sous Linux, le
+  HEVC 4:2:0 8 bits est encodé sur le GPU quand il le peut (VA-API), avec bien moins de CPU ; ses autres formes restent
+  en logiciel. L’installation du gestionnaire de sessions vous ajoute, vous et chaque utilisateur sans écran, au groupe
+  du GPU (`render`) pour cela, et la désinstallation ne retire que ceux qu’elle a ajoutés ; `doctor` nomme quiconque ne
+  peut pas utiliser le GPU.
 - **Une autre adresse ou un autre port :** `--bind <adresse> --port <n>` (par défaut 127.0.0.1 et 3388). Une adresse
   autre que 127.0.0.1 ou ::1 permet à d’autres ordinateurs de joindre ce serveur directement, sans SSH ; le mot de passe
   est alors le seul verrou ; `doctor` le signale. Pareil sous Windows et macOS, avec `--enable-udp` pour l’UDP de RDP.

@@ -22,10 +22,14 @@ What the options mean (FreeRDP release-20261202.9):
 
 from __future__ import annotations
 
+import os
 import re
+import tempfile
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from rdp_kit_server import listen as lis
+from rdp_kit_server.util import run
 
 OPTION = re.compile(r"([/+-])([A-Za-z0-9-]+)(?::(.*))?")
 # the session manager's options that take a value, and the ones doctor says elsewhere or that
@@ -173,12 +177,14 @@ def open_without_login(s: Start) -> bool:
     return s.no_login and not s.socket and (s.bind is None or any(b not in HERE for b in _binds(s)))
 
 
-def words(s: Start, system: str = "") -> str:
+def words(s: Start, system: str = "", h264_here: bool | None = None) -> str:
     """`settings: listens on …, port …[ (TCP and UDP)]; video: <on>[; <codec>: off …][; security: …]
-    [; login: …][; other options: …]`. system linux: H.264 is said with its missing encoder."""
+    [; login: …][; other options: …]`. system linux: H.264 is said with its missing encoder when
+    h264_here is False (its only H.264 encoder is the GPU's, VA-API, since kit 20261205.3; None:
+    not asked, nothing said)."""
     on = [_codec(k, f, s.hevc_bits) for k, f in s.codecs.items() if f != "off"]
     h264 = [i for i, (k, f) in enumerate((k, f) for k, f in s.codecs.items() if f != "off") if k.startswith("avc")]
-    if system == "linux" and h264:  # the Linux server has no H.264 encoder (the product owner: say the truth)
+    if system == "linux" and h264 and h264_here is False:  # the product owner: say the truth
         on[h264[-1]] += NO_H264
     off = [k for k, f in s.codecs.items() if f == "off"]
     if "avc420" in off and "avc444" in off:  # both halves of H.264 off: H.264 is off
@@ -201,9 +207,9 @@ def words(s: Start, system: str = "") -> str:
     return text
 
 
-def line(argv: list[str] | None, system: str = "") -> str | None:
+def line(argv: list[str] | None, system: str = "", h264_here: bool | None = None) -> str | None:
     """The settings line for this start line, or None when there is none to read."""
-    return words(parse(argv), system) if argv else None
+    return words(parse(argv), system, h264_here) if argv else None
 
 
 def system_name(platform: str) -> str:
@@ -291,3 +297,101 @@ def from_log(line: str, hevc: str = "in software") -> str | None:
     if LOG_SOFTWARE.search(line):
         return encoders(hevc=hevc)
     return None
+
+
+# --- why the GPU doesn't encode H.264 or HEVC 4:2:0 (Linux, VA-API): the server's own reasons ----
+# FreeRDP 20261205.2 (kit 20261205.3) says them where it opens an encoder, as /encode-floor does,
+# never in /codec-list. Its lines, word for word (h264_ffmpeg.c, hevc_vaapi_enc.c):
+#   "H.264 encoder order: VA-API (FFmpeg)"  (the GPU encodes it)
+#   "H.264 encoder order: no encoder takes it; passed: VA-API (FFmpeg) (<why>), libavcodec (…)"
+#   "HEVC 4:2:0 8-bit encoder order: VA-API" / "… Kvazaar; passed: VA-API (<why>)"
+# <why>: "no libva.so.2 / libva-drm.so.2", "/dev/dri/renderD128: Permission denied (is the user in
+# the group render?)", "no GPU render node (/dev/dri/renderD*)", "no GPU with a VA-API H.264
+# encoder (1 render node, vainfo shows what each driver can)" (HEVC: "… VA-API HEVC Main encoder …").
+ORDER = re.compile(r"(H\.264|HEVC 4:2:0 8-bit) encoder order: (.*)$", re.M)
+NOT_ASKED = "hardware not asked for this stream"  # the floor's own software run: not a reason
+GPU_CODECS = ("H.264", "HEVC")
+# the product owner's words (h264-vaapi-words v1, 1): how each codec's line ends
+GPU_END = {"H.264": "so this server doesn't offer H.264", "HEVC": "so HEVC is encoded in software"}
+
+
+def encode_floor(cli: Path) -> str:
+    """The server's /encode-floor output (it opens each encoder, so it says why the GPU took none),
+    run in a throwaway home: it writes encode-floor.txt into its config folder, and doctor writes
+    nothing. "" when there is no server to ask."""
+    if not cli.exists():
+        return ""
+    with tempfile.TemporaryDirectory(prefix="rdp-kit-server-") as home:
+        try:
+            out = run([str(cli), "/encode-floor"], check=False, quiet=True, timeout=30,
+                      env={"HOME": home, "XDG_CONFIG_HOME": os.path.join(home, ".config")})
+        except OSError:  # there but not runnable: nothing said
+            return ""
+    return out.stdout + out.stderr
+
+
+def _passed(text: str) -> list[tuple[str, str]]:
+    """`VA-API (FFmpeg) (why), libavcodec (why (more))` as [(name, why)]: an entry's last bracket at
+    its own level is its reason; brackets nest."""
+    out, depth, start, opened = [], 0, 0, -1
+    for i, ch in enumerate(text + ","):
+        if ch == "(":
+            if depth == 0:
+                opened = i
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            entry = text[start:i].strip()
+            if opened > start and entry.endswith(")"):
+                out.append((text[start:opened].strip(), text[opened + 1:i].strip()[:-1]))
+            start = i + 1
+    return out
+
+
+def gpu_reasons(text: str) -> dict[str, str | None]:
+    """{"H.264": None when the GPU encodes it, else the server's reason; "HEVC": the same for HEVC
+    4:2:0 8-bit}; a codec is left out when the server said nothing about it."""
+    out: dict[str, str | None] = {}
+    for m in ORDER.finditer(text):
+        codec = "H.264" if m[1] == "H.264" else "HEVC"
+        taker, _, passed = m[2].strip().partition("; passed: ")
+        if taker.startswith("VA-API"):
+            out[codec] = None
+            continue
+        for name, why in _passed(passed):
+            if name.startswith("VA-API") and why != NOT_ASKED and out.get(codec, "") is not None:
+                out[codec] = why
+    return out
+
+
+def gpu_hint(codec: str, why: str, user: str = "") -> str:
+    """The product owner's line for a codec the GPU didn't take (h264-vaapi-words v1, 1: R1-R4)."""
+    end = GPU_END[codec]
+    if why.startswith("no libva.so.2"):
+        return (f"{codec} on the graphics card needs the VA-API library, which this computer doesn't have, {end}. "
+                "Install it: `sudo apt install libva2 libva-drm2` (Fedora: `sudo dnf install libva`), then restart "
+                "the server.")
+    if m := re.fullmatch(r"(/dev/dri/renderD\d+): (.+?)( \(is the user in the group render\?\))?", why):
+        text = f"The server can't open the graphics card ({m[1]}: {m[2]}), {end}."
+        if m[3]:
+            text += (f" Add the user to the render group: `sudo usermod -aG render {user or '$USER'}`, then sign "
+                     "out and in again.")
+        return text
+    if why.startswith("no GPU render node"):
+        return (f"No graphics card was found that programs can use (nothing in /dev/dri/renderD*), {end}. On a "
+                "virtual machine this is expected.")
+    if m := re.fullmatch(r"no GPU with a VA-API .+? encoder \((.+)\)", why):
+        return f"This graphics card can't encode {codec} (its VA-API driver has no {codec} encoder: {m[1]}), {end}."
+    return f"{codec} isn't encoded on the graphics card ({why}), {end}."
+
+
+def gpu_hints(text: str, user: str = "") -> str:
+    """doctor's lines under the encoder line, H.264's first: one for each codec the GPU didn't take."""
+    reasons = gpu_reasons(text)
+    return "\n".join(gpu_hint(c, why, user) for c in GPU_CODECS if (why := reasons.get(c)))
+
+
+def h264_on_gpu(cli: Path) -> bool:
+    """Does this Linux server encode H.264 here? Its only H.264 encoder is the GPU's (VA-API)."""
+    return gpu_reasons(encode_floor(cli)).get("H.264", "") is None
