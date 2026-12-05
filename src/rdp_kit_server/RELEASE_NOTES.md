@@ -6,6 +6,18 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261205.1
+
+- The server of rdp-release-kit 20261205.1 (FreeRDP 20261204.4). The first connection no longer waits: when the session
+  manager has no session to answer a fast (QUIC) connection yet, it refuses it at once, so the viewer goes on over TCP
+  in about 0.06 s instead of 5 to 20 s.
+- Stuck mouse buttons fixed on GNOME: the server lets go of every pressed button when the viewer leaves and before the
+  desktop changes its monitors, so a click no longer stays down after the viewer sends its screen layout.
+- Windows: `doctor` now names the graphics card that encodes HEVC. Since 20261204.3 it said "HEVC in software"
+  although the server encoded HEVC on the graphics card; only the words were wrong. Before the first session it says
+  4:4:4 8-bit is on the card "where the driver can"; the server's log says after the first session.
+  <!-- on update: the first connection no longer waits 5 to 20 s, and a click no longer stays down after a monitor change. -->
+
 ## 20261204.3
 
 - The server of rdp-release-kit 20261204.4 (FreeRDP 20261204.2). On Windows, HEVC is encoded on the GPU: through
