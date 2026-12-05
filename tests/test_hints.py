@@ -52,7 +52,8 @@ def test_install_hints_pick_what_isnt_ready(linux, tmp_path, monkeypatch):
         Check("drive", OK, "fine"), Check("drive", INFO, "no /dev/fuse", "sudo modprobe fuse"),
         Check("drive", INFO, "built without them")])
     monkeypatch.setattr(linux.Path, "home", staticmethod(lambda: tmp_path))
-    monkeypatch.setattr(linux.cam, "check", lambda me, tool: Check("camera", INFO, "closed", "sudo usermod -aG video"))
+    monkeypatch.setattr(linux.cam, "check",
+                        lambda me, tool, kit="": Check("camera", INFO, "closed", "sudo usermod -aG video"))
     assert [c.fix for c in linux.install_hints(record)] == ["sudo modprobe fuse"]
     record.camera = True
     _choose(tmp_path, "plasma")

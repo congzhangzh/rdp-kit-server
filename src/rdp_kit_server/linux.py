@@ -22,7 +22,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from rdp_kit_server import TOOL, codecs, drive, previous, settings
+from rdp_kit_server import TOOL, bundle, codecs, drive, previous, settings
 from rdp_kit_server import camera as cam
 from rdp_kit_server import congestion as cc
 from rdp_kit_server import firewall as fw
@@ -693,7 +693,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     unchanged = bool(old) and not hand and not dropins and previous.same_server(old, server, opt, server.path) \
         and unit_now == text.encode("utf-8") and lis.of(old) == listen and old.udp == udp and old.quic == quic_on \
         and codecs.of(old) == chosen and old.camera == camera_on and (mode != "sesman" or cc.had(old) == cc_on) \
-        and (not camera_on or mode != "sesman" or cam.WP_DROPIN.exists()) \
+        and (not camera_on or mode != "sesman" or cam.up_to_date(server.kit_release)) \
         and list(old.usb) == usb_on \
         and not (firewall and not any(i["kind"] == fw.KIND for i in old.items)) \
         and (not headless_user or headless_user in _group_members(HEADLESS)) \
@@ -838,7 +838,7 @@ def apply(p: Plan) -> rec.Record:
     # before the server starts: it opens "FreeRDP Camera" at its start
     # the user unit's camera is set up by its own step with root rights (camera_step), before this
     if p.camera_on and mode == "sesman":
-        cam.enable(record, p.for_user, drive.distro())
+        cam.enable(record, p.for_user, drive.distro(), p.server.kit_release)
     elif record.camera and mode == "sesman":
         cam.disable(record, undo)
     if record.camera != p.camera_on:
@@ -1262,7 +1262,7 @@ def reapply(b: Back) -> None:
         user = next((i["user"] for i in scratch.items if i["kind"] == "member" and i.get("group") == cam.GROUP),
                     None)
         say("== Putting back what the update had turned off: the camera")
-        cam.enable(scratch, user, drive.distro())
+        cam.enable(scratch, user, drive.distro(), scratch.kit_release)
     if any(usbhost.is_ours(i) for i in b.removed):
         user = next((i["user"] for i in scratch.items if i["kind"] == "member" and i.get("group") == usbhost.GROUP),
                     None)
@@ -1831,7 +1831,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
         else:
             checks.append(Check("session", OK, "your desktop session starts it"))
 
-    checks.append(cam.check(me, drive.distro()))
+    checks.append(cam.check(me, drive.distro(), record.kit_release if record else ""))
     checks.append(usbhost.check(list(record.usb) if record else [], me, drive.distro()))
     if sesman:  # each user who connected needs the group too (the product owner's D5)
         checks.extend(usbhost.others_missing(list(record.usb), shadow_users(), me))
@@ -1897,7 +1897,8 @@ def camera_step(enable: bool, for_user: str | None) -> None:
     if enable:
         cam.precheck(record.items, drive.distro())  # a refusal writes nothing, not even the record
         record.save()
-        cam.enable(record, for_user, drive.distro())
+        server = bundle.bundled()  # the server this kit brings (the user unit's)
+        cam.enable(record, for_user, drive.distro(), server.kit_release if server else "")
         record.camera = True
         record.save()
     elif had:
@@ -1983,7 +1984,7 @@ def install_hints(record: rec.Record) -> list[Check]:
     if kde:
         hints.append(kde)
     if record.camera:
-        camera = cam.check(me, drive.distro())
+        camera = cam.check(me, drive.distro(), record.kit_release)
         if camera.status != OK:
             hints.append(camera)
     if record.usb:

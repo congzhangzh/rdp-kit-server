@@ -523,7 +523,7 @@ def test_doctor_believes_the_unit_and_falls_back_on_the_record(tmp_path):
 def test_linux_doctor_reads_the_installed_unit(box, monkeypatch):
     linux = box.linux
     record = linux.install("user-unit", None, box.server, listen=lis.Listen("192.0.2.5"), udp=True)
-    monkeypatch.setattr(linux.cam, "check", lambda me, tool: None)
+    monkeypatch.setattr(linux.cam, "check", lambda me, tool, kit="": None)
     monkeypatch.setattr(linux, "_encoder", lambda cli: None)
     monkeypatch.setattr(linux, "_ssh", lambda: None)
     monkeypatch.setattr(linux, "_xrdp", lambda: None)

@@ -18,14 +18,23 @@ calls a user with no active seat "online"). A session of the session manager has
 camera at all showed up there, the server never saw an app read "FreeRDP Camera", and never asked
 a client for a frame (his host, 2026-12-05: "0 client frames"). With the monitor on without a
 seat, the same host read 84 frames from a Windows client's camera through PipeWire.
+
+Why it is primed (a udev rule and camera_prime.py): with exclusive_caps=1 the device offers capture
+only while a writer (the server) is attached, and PipeWire looks at a camera once, when it appears.
+After a restart, WirePlumber (started at boot with lingering, or at sign-in) looks before the server
+starts, sees an output, and no PipeWire app ever shows the camera. Primed (the server's format and
+v4l2loopback's keep_format) it offers capture from the start; Chrome, which reads the device itself,
+sees it as before. A server from before kit FIRST_KIT_WITH_PRIMED_SINK refuses a primed device, so
+the camera is primed only with a kit from then on, and un-primed when an older one comes back.
 """
 
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
-from rdp_kit_server import TOOL
+from rdp_kit_server import TOOL, camera_prime
 from rdp_kit_server.checks import INFO, OK, Check
 from rdp_kit_server.util import Stop, run, say
 
@@ -47,6 +56,51 @@ VIDEO4LINUX = Path("/sys/class/video4linux")
 PROC = Path("/proc")
 GROUP = "video"
 LOAD_NOW = f"sudo modprobe v4l2loopback {OPTIONS}"
+# the first kit whose server takes a primed camera (FreeRDP 88fba028e, "take a v4l2loopback device
+# primed with keep_format"); None until a kit carries it: never primed. The release manager sets it.
+FIRST_KIT_WITH_PRIMED_SINK: str | None = None
+PRIME_SIZE = (1280, 720, 30)  # the server's camera by default (FreeRDP shadow_camera.c:69-71)
+PRIME_SCRIPT = Path("/usr/local/lib/rdp-kit-server/camera-prime.py")
+PRIME_RULE = Path("/etc/udev/rules.d/72-freerdp-camera.rules")
+PYTHON = "/usr/bin/python3"  # udev runs the primer with the system's python3 (standard library only)
+
+
+PRIME_RULE_TEXT = ("# rdp-kit-server install --enable-camera: \"FreeRDP Camera\" is a camera from the start,\n"
+                   "# before the server writes to it, so that PipeWire apps see it after a restart too\n")
+
+
+def prime_rule_text(python: str) -> str:
+    """Short and failure-safe: udev runs it after the device exists; a failure is only logged."""
+    w, h, fps = PRIME_SIZE
+    return (PRIME_RULE_TEXT +
+            f'ACTION=="add", SUBSYSTEM=="video4linux", ATTR{{name}}=="{LABEL}", '
+            f'RUN+="{python} -I {PRIME_SCRIPT} $devnode {w} {h} {fps}"\n')
+
+
+def _release(text: str) -> tuple[int, int] | None:
+    """YYYYMMDD.N as numbers, None for anything else."""
+    day, _, n = text.strip().partition(".")
+    return (int(day), int(n)) if day.isdigit() and n.isdigit() else None
+
+
+def primes(kit: str) -> bool:
+    """Whether the server of this kit takes a primed camera."""
+    first = _release(FIRST_KIT_WITH_PRIMED_SINK) if FIRST_KIT_WITH_PRIMED_SINK else None
+    mine = _release(kit or "")
+    return bool(first and mine and mine >= first)
+
+
+def _prime_now(*args: str) -> None:
+    """The device as it is now (the rule acts only when it appears); never stops install."""
+    dev = ours()
+    if not dev:
+        return
+    try:
+        line = (camera_prime.unprime(f"/dev/{dev}") if args == ("off",)
+                else camera_prime.prime(f"/dev/{dev}", *PRIME_SIZE))
+        say(f"   {line}")
+    except OSError as e:
+        say(f"   /dev/{dev}: {e.strerror}: it is {'un' if args == ('off',) else ''}primed at the next restart")
 
 
 def install_command(tool: str) -> str:
@@ -119,15 +173,16 @@ def precheck(items: list[dict], tool: str) -> None:
     if others:
         raise Stop(f"{', '.join(map(str, others))} already sets options for v4l2loopback; two sets would "
                    f"fight. Add card_label=\"{LABEL}\" there by hand, or remove it, then run install again")
-    for path in (LOAD_FILE, OPTIONS_FILE, WP_DROPIN):
+    for path in (LOAD_FILE, OPTIONS_FILE, WP_DROPIN, PRIME_SCRIPT, PRIME_RULE):
         mine = any(i["kind"] == "camera-file" and i["path"] == str(path) for i in items)
         if path.exists() and not mine:
             raise Stop(f"{path} is there, but rdp-kit-server did not write it: remove it first, or leave "
                        "--enable-camera out")
 
 
-def enable(record, user: str | None, tool: str) -> None:
-    """--enable-camera, as root (precheck again: nothing is written when it stops)."""
+def enable(record, user: str | None, tool: str, kit: str = "") -> None:
+    """--enable-camera, as root (precheck again: nothing is written when it stops). kit: the kit
+    release of the server it is for (primed only when that server takes it)."""
     precheck(record.items, tool)
     say("== the camera (v4l2loopback as \"FreeRDP Camera\")")
     wireplumber_new = not WP_DROPIN.exists()
@@ -149,6 +204,41 @@ def enable(record, user: str | None, tool: str) -> None:
         run(["usermod", "-aG", GROUP, user])
         _done(record, "member", user=user, group=GROUP)
         say(f"== added {user} to the group {GROUP}: sign out completely (or restart) for it to count")
+    _prime(record, kit)
+
+
+def up_to_date(kit: str) -> bool:
+    """Its files are as --enable-camera writes them for this kit's server (a no-op install)."""
+    return WP_DROPIN.exists() and PRIME_RULE.exists() == primes(kit)
+
+
+def _prime(record, kit: str) -> None:
+    """The primer and its udev rule for a server that takes a primed camera; taken back (and the
+    device un-primed) for one that doesn't, an older one coming back."""
+    files = [i for i in record.items if i["kind"] == "camera-file" and i["path"] in (str(PRIME_SCRIPT),
+                                                                                     str(PRIME_RULE))]
+    if not primes(kit):
+        for item in reversed(files):
+            undo_file(Path(item["path"]))
+            record.items.remove(item)
+        if files:
+            record.save()
+        return
+    python = shutil.which("python3", path="/usr/bin:/bin") or ""
+    if not python:
+        say(f"   no {PYTHON}: the camera isn't primed, so after a restart PipeWire apps show it only once "
+            "WirePlumber restarts (systemctl --user restart wireplumber)")
+        return
+    new = not PRIME_RULE.exists()
+    for path, text in ((PRIME_SCRIPT, Path(camera_prime.__file__).read_text(encoding="utf-8")),
+                       (PRIME_RULE, prime_rule_text(python))):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        os.chmod(path, 0o644)
+        _done(record, "camera-file", path=str(path))
+    run(["udevadm", "control", "--reload"], check=False)
+    if new:
+        _prime_now()
 
 
 def disable(record, undo) -> None:
@@ -165,6 +255,9 @@ def undo_file(path: Path) -> None:
     if path.exists():
         say(f"== removing {path}")
         path.unlink()
+    if path == PRIME_RULE:  # an older server refuses a primed camera (it stays primed until a restart)
+        run(["udevadm", "control", "--reload"], check=False)
+        _prime_now("off")
     if path == LOAD_FILE and loaded():
         say("   v4l2loopback stays loaded until the next restart (or: sudo modprobe -r v4l2loopback)")
 
@@ -193,8 +286,27 @@ def wireplumber_watches_cameras() -> bool | None:
     return found
 
 
-def check(me: str, tool: str) -> Check:
-    """doctor's camera line: optional, so info at most."""
+def _primed_check(path: Path, kit: str) -> Check:
+    """After a restart: is it a camera before the server writes to it (primed)?"""
+    if not primes(kit):
+        first = FIRST_KIT_WITH_PRIMED_SINK or "(not yet released)"
+        return Check("camera", OK, f"{path} is \"{LABEL}\" (after a restart, PipeWire apps that start before "
+                     f"the server show it from kit {first} on; until then: {WP_RESTART})")
+    w, h, fps = PRIME_SIZE
+    now = f"sudo {PYTHON} -I {PRIME_SCRIPT} {path} {w} {h} {fps}"
+    if not PRIME_RULE.exists():
+        return Check("camera", INFO, f"{path} is \"{LABEL}\", but it isn't primed when it appears: after a "
+                     "restart, PipeWire apps that start before the server won't show it (optional)",
+                     f"{TOOL} install --enable-camera (it writes {PRIME_RULE})")
+    if camera_prime.primed(str(path)) is False:
+        return Check("camera", INFO, f"{path} is \"{LABEL}\", but it isn't primed now (it was there before "
+                     "the rule, or the rule failed: journalctl -b -u systemd-udevd): PipeWire apps that look "
+                     "before the server starts won't show it (optional)", now)
+    return Check("camera", OK, f"{path} is \"{LABEL}\", a camera from the start (primed)")
+
+
+def check(me: str, tool: str, kit: str = "") -> Check:
+    """doctor's camera line: optional, so info at most. kit: the installed server's kit release."""
     dev = ours()
     if dev:
         path = Path("/dev") / dev
@@ -210,7 +322,7 @@ def check(me: str, tool: str) -> Check:
         if wireplumber_watches_cameras() is False:
             return Check("camera", INFO, f"{path} is \"{LABEL}\", but your WirePlumber started before its camera "
                          "setting: PipeWire apps won't show it until it restarts (optional)", WP_RESTART)
-        return Check("camera", OK, f"{path} is \"{LABEL}\"")
+        return _primed_check(path, kit)
     enable_hint = f"; at every boot: {TOOL} install --enable-camera"
     if loaded():
         return Check("camera", INFO, f"v4l2loopback is loaded, but no device is named \"{LABEL}\" "

@@ -28,7 +28,26 @@ def host(monkeypatch, tmp_path):
     monkeypatch.setattr(cam, "MODPROBE_D", etc / "modprobe.d")
     monkeypatch.setattr(cam, "SYS_MODULE", tmp_path / "sys" / "module" / "v4l2loopback")
     monkeypatch.setattr(cam, "VIDEO4LINUX", tmp_path / "sys" / "class" / "video4linux")
-    state = {"installed": True, "label": "FreeRDP Camera", "busy": False, "members": set(), "ran": []}
+    monkeypatch.setattr(cam, "PRIME_SCRIPT", tmp_path / "usr" / "local" / "lib" / "rdp-kit-server" / "camera-prime.py")
+    monkeypatch.setattr(cam, "PRIME_RULE", etc / "udev" / "rules.d" / "72-freerdp-camera.rules")
+    monkeypatch.setattr(cam, "FIRST_KIT_WITH_PRIMED_SINK", None)
+    monkeypatch.setattr(cam.shutil, "which", lambda name, path=None: "/usr/bin/python3")
+    state = {"installed": True, "label": "FreeRDP Camera", "busy": False, "members": set(), "ran": [],
+             "primer": [], "primed": None}
+
+    def prime(device, width, height, fps):
+        state["primer"].append(("prime", device, width, height, fps))
+        state["primed"] = True
+        return f"{device}: primed"
+
+    def unprime(device):
+        state["primer"].append(("off", device))
+        state["primed"] = False
+        return f"{device}: keep_format off"
+
+    monkeypatch.setattr(cam.camera_prime, "prime", prime)
+    monkeypatch.setattr(cam.camera_prime, "unprime", unprime)
+    monkeypatch.setattr(cam.camera_prime, "primed", lambda device: state["primed"])
 
     def load(label):
         cam.SYS_MODULE.mkdir(parents=True, exist_ok=True)
@@ -57,6 +76,10 @@ def host(monkeypatch, tmp_path):
     monkeypatch.setattr(cam, "in_group", lambda user: user in state["members"])
     state["load"] = load
     return state
+
+
+NOT_YET = ('/dev/video0 is "FreeRDP Camera" (after a restart, PipeWire apps that start before the server show it '
+           "from kit (not yet released) on; until then: systemctl --user restart wireplumber)")
 
 
 def _record(tmp_path):
@@ -148,7 +171,7 @@ def test_doctor_names_each_state(host, monkeypatch):
     assert "your user can't open /dev/video0 (\"FreeRDP Camera\")" in c.text
     monkeypatch.setattr(cam.os, "access", lambda path, mode: True)
     monkeypatch.setattr(cam, "wireplumber_watches_cameras", lambda: True)
-    assert cam.check("alice", "apt") == cam.Check("camera", OK, '/dev/video0 is "FreeRDP Camera"')
+    assert cam.check("alice", "apt") == cam.Check("camera", OK, NOT_YET)
 
 
 def test_install_with_and_without_the_camera(box, host, capsys):
@@ -300,6 +323,117 @@ def test_doctor_says_when_pipewire_apps_cannot_see_it(host, monkeypatch):
     (cam.PROC / "4242" / "maps").write_text("7f00 r-xp /usr/lib/x86_64-linux-gnu/spa-0.2/v4l2/libspa-v4l2.so\n",
                                             encoding="utf-8")
     assert cam.wireplumber_watches_cameras() is True
-    assert cam.check("alice", "apt") == cam.Check("camera", OK, '/dev/video0 is "FreeRDP Camera"')
+    assert cam.check("alice", "apt") == cam.Check("camera", OK, NOT_YET)
     cam.WP_DROPIN.unlink()  # a user's own setting (his host): the running monitor is what counts
     assert cam.check("alice", "apt").status == OK
+
+
+# ---- primed: "FreeRDP Camera" is a camera before the server writes to it (risk 7, camera-g5) ----
+
+def test_only_a_kit_whose_server_takes_a_primed_camera_primes_it(monkeypatch):
+    assert not cam.primes("20261205.1")  # no kit yet: never
+    monkeypatch.setattr(cam, "FIRST_KIT_WITH_PRIMED_SINK", "20261206.2")
+    assert not cam.primes("20261206.1") and not cam.primes("20261130.9")  # below
+    assert cam.primes("20261206.2")  # equal
+    assert cam.primes("20261206.3") and cam.primes("20261207.1")  # above
+    assert not cam.primes("") and not cam.primes("?") and not cam.primes("next")
+
+
+def test_enable_primes_it_with_such_a_kit_once(host, tmp_path, monkeypatch, capsys):
+    host["load"]("FreeRDP Camera")
+    record = _record(tmp_path)
+    cam.enable(record, None, "apt", "20261206.2")  # no kit takes it yet: nothing of it
+    assert not cam.PRIME_RULE.exists() and not cam.PRIME_SCRIPT.exists() and host["primer"] == []
+    monkeypatch.setattr(cam, "FIRST_KIT_WITH_PRIMED_SINK", "20261206.2")
+    cam.enable(record, None, "apt", "20261206.2")
+    assert cam.PRIME_SCRIPT.read_text(encoding="utf-8") == \
+        cam.Path(cam.camera_prime.__file__).read_text(encoding="utf-8")
+    assert cam.PRIME_RULE.read_text(encoding="utf-8").endswith(
+        'ACTION=="add", SUBSYSTEM=="video4linux", ATTR{name}=="FreeRDP Camera", '
+        f'RUN+="/usr/bin/python3 -I {cam.PRIME_SCRIPT} $devnode 1280 720 30"\n')
+    assert ["udevadm", "control", "--reload"] in host["ran"]
+    assert host["primer"] == [("prime", "/dev/video0", 1280, 720, 30)]  # now, not only at the next boot
+    assert "/dev/video0: primed" in capsys.readouterr().out
+    paths = [i["path"] for i in rec.load(tmp_path / "system").items if i["kind"] == "camera-file"]
+    assert paths[-2:] == [str(cam.PRIME_SCRIPT), str(cam.PRIME_RULE)]
+    assert cam.up_to_date("20261206.2") and not cam.up_to_date("20261206.1")
+    cam.enable(record, None, "apt", "20261206.2")  # an update: the rule is there, no second prime
+    assert len(host["primer"]) == 1
+
+
+def test_an_older_kit_takes_it_back_and_unprimes_the_device(host, tmp_path, monkeypatch):
+    """A server from before the first such kit refuses a primed camera (it wants OUTPUT)."""
+    monkeypatch.setattr(cam, "FIRST_KIT_WITH_PRIMED_SINK", "20261206.2")
+    host["load"]("FreeRDP Camera")
+    record = _record(tmp_path)
+    cam.enable(record, None, "apt", "20261206.2")
+    cam.enable(record, None, "apt", "20261205.1")  # an older kit
+    assert not cam.PRIME_RULE.exists() and not cam.PRIME_SCRIPT.exists()
+    assert host["primer"][-1] == ("off", "/dev/video0") and host["primed"] is False
+    assert not any(i.get("path") in (str(cam.PRIME_RULE), str(cam.PRIME_SCRIPT))
+                   for i in rec.load(tmp_path / "system").items)
+    assert cam.WP_DROPIN.exists() and cam.OPTIONS_FILE.exists()  # the rest stays
+
+
+def test_disable_and_uninstall_unprime_it(host, tmp_path, monkeypatch):
+    from rdp_kit_server import linux
+
+    monkeypatch.setattr(cam, "FIRST_KIT_WITH_PRIMED_SINK", "20261206.2")
+    host["load"]("FreeRDP Camera")
+    record = _record(tmp_path)
+    cam.enable(record, None, "apt", "20261206.3")
+    monkeypatch.setattr(linux, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, "", ""))
+    cam.disable(record, linux.undo)
+    assert not cam.PRIME_RULE.exists() and not cam.PRIME_SCRIPT.exists()
+    assert host["primer"][-1] == ("off", "/dev/video0")
+
+
+def test_a_device_that_cant_be_primed_now_never_stops_install(host, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cam, "FIRST_KIT_WITH_PRIMED_SINK", "20261206.2")
+    host["load"]("FreeRDP Camera")
+
+    def busy(*args):
+        raise OSError(16, "Device or resource busy")
+
+    monkeypatch.setattr(cam.camera_prime, "prime", busy)
+    cam.enable(_record(tmp_path), None, "apt", "20261206.2")
+    assert cam.PRIME_RULE.exists()
+    assert "/dev/video0: Device or resource busy: it is primed at the next restart" in capsys.readouterr().out
+
+
+def test_no_python3_no_primer(host, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cam, "FIRST_KIT_WITH_PRIMED_SINK", "20261206.2")
+    monkeypatch.setattr(cam.shutil, "which", lambda name, path=None: None)
+    host["load"]("FreeRDP Camera")
+    cam.enable(_record(tmp_path), None, "apt", "20261206.2")
+    assert not cam.PRIME_RULE.exists() and host["primer"] == []
+    assert "no /usr/bin/python3: the camera isn't primed" in capsys.readouterr().out
+
+
+def test_a_prime_rule_that_is_not_ours_stops_before_changing_anything(host, tmp_path):
+    cam.PRIME_RULE.parent.mkdir(parents=True)
+    cam.PRIME_RULE.write_text("# a person's own\n", encoding="utf-8")
+    with pytest.raises(Stop, match="rdp-kit-server did not write it"):
+        cam.enable(_record(tmp_path), "alice", "apt", "20261206.2")
+    assert not cam.LOAD_FILE.exists()
+
+
+def test_doctor_says_whether_it_is_a_camera_after_a_restart(host, monkeypatch, tmp_path):
+    host["load"]("FreeRDP Camera")
+    monkeypatch.setattr(cam.os, "access", lambda path, mode: True)
+    monkeypatch.setattr(cam, "wireplumber_watches_cameras", lambda: True)
+    assert cam.check("alice", "apt", "20261206.2") == cam.Check("camera", OK, NOT_YET)
+    monkeypatch.setattr(cam, "FIRST_KIT_WITH_PRIMED_SINK", "20261206.2")
+    c = cam.check("alice", "apt", "20261206.1")  # an older kit: the first one's number
+    assert c.status == OK and "from kit 20261206.2 on" in c.text
+    c = cam.check("alice", "apt", "20261206.2")  # such a kit, installed before the rule
+    assert c.status == INFO and "isn't primed when it appears" in c.text
+    assert c.fix == f"uvx rdp-kit-server install --enable-camera (it writes {cam.PRIME_RULE})"
+    cam.enable(_record(tmp_path), None, "apt", "20261206.2")
+    host["primed"] = False  # the rule failed, or the device came before it
+    c = cam.check("alice", "apt", "20261206.2")
+    assert c.status == INFO and "isn't primed now" in c.text
+    assert c.fix == f"sudo /usr/bin/python3 -I {cam.PRIME_SCRIPT} /dev/video0 1280 720 30"
+    host["primed"] = True
+    assert cam.check("alice", "apt", "20261206.2") == cam.Check(
+        "camera", OK, '/dev/video0 is "FreeRDP Camera", a camera from the start (primed)')
