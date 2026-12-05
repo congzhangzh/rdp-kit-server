@@ -12,6 +12,7 @@ instead.
 from __future__ import annotations
 
 from rdp_kit_server import listen as lis
+from rdp_kit_server import quic as qc
 from rdp_kit_server.util import run, say
 
 KIND = "firewall-linux"
@@ -39,6 +40,9 @@ def commands(kind: str, listen: lis.Listen, udp: bool, zone: str = "",
     (install --enable-quic); firewalld's in the zone named (its default zone, so uninstall closes it
     in the same one)."""
     ports = [("tcp", listen.port)] + ([("udp", listen.port)] if udp else []) + ([("udp", quic)] if quic else [])
+    if quic and quic == listen.port:  # the one port (quic.py): older clients still dial OLD_PORT
+        ports.append(("udp", qc.OLD_PORT))
+    ports = list(dict.fromkeys(ports))  # RDP's UDP and QUIC on one port: once
     return _port_commands(kind, listen, ports, zone)
 
 
@@ -76,8 +80,19 @@ def quic_hint(listen: lis.Listen, port: int, kind: str | None = None) -> str | N
     kind = kind or active()
     if not kind or listen.local():
         return None
-    opens, _ = _port_commands(kind, listen, [("udp", port)], default_zone() if kind == "firewalld" else "")
+    ports = [("udp", port)] + ([("udp", qc.OLD_PORT)] if port == listen.port else [])  # older clients
+    opens, _ = _port_commands(kind, listen, ports, default_zone() if kind == "firewalld" else "")
     return " && ".join("sudo " + " ".join(c) for c in opens)
+
+
+def quic_words(listen: lis.Listen, udp: bool, quic: int) -> str:
+    """What the firewall lets in for QUIC, after the port's own words."""
+    if not quic:
+        return ""
+    if quic != listen.port:
+        return f", and UDP {quic} for QUIC"
+    return (", QUIC on that UDP too" if udp else f", and UDP {quic} for QUIC") + \
+        f", and UDP {qc.OLD_PORT} for older clients' QUIC"
 
 
 def open_port(record, listen: lis.Listen, udp: bool, quic: int = 0) -> None:
@@ -95,7 +110,7 @@ def open_port(record, listen: lis.Listen, udp: bool, quic: int = 0) -> None:
     opens, closes = commands(kind, listen, udp, zone, quic)
     where = f" in its zone {zone}" if zone else ""
     say(f"== {kind}: letting port {listen.port} in{where} ({'TCP and UDP' if udp else 'TCP'})"
-        + (f", and UDP {quic} for QUIC" if quic else ""))
+        + quic_words(listen, udp, quic))
     record.add(KIND, tool=kind, zone=zone, close=closes)
     for cmd in opens:
         run(cmd)
