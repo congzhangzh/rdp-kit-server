@@ -35,8 +35,13 @@ def test_it_says_how_to_use_it_and_never_raises(tmp_path, capsys):
 
 def test_the_package_imports_where_there_is_no_fcntl():
     """Windows has no fcntl: the camera module (and what imports it) must load there all the same."""
+    # rdp_kit_server.linux (and camera, which it uses) are Linux-only by design (grp, pwd):
+    # elsewhere only what the package itself imports there
+    mods = "rdp_kit_server.camera_prime, rdp_kit_server.cli"
+    if sys.platform.startswith("linux"):
+        mods += ", rdp_kit_server.camera, rdp_kit_server.linux"
     code = ("import sys; sys.modules['fcntl'] = None\n"
-            "import rdp_kit_server.camera_prime, rdp_kit_server.camera, rdp_kit_server.linux, rdp_kit_server.cli\n"
+            f"import {mods}\n"
             "from rdp_kit_server import camera_prime as cp\n"
             "assert cp.main(['camera-prime.py', '/nonexistent/video9', 'off']) == 1\n")
     r = subprocess.run([sys.executable, "-X", "utf8", "-c", code], capture_output=True, encoding="utf-8",
