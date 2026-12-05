@@ -6,8 +6,16 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
-## next
+## 20261205.7
 
+- The server of rdp-release-kit 20261205.7 (FreeRDP 20261205.8).
+- Camera over a long link: the server keeps enough frame requests in flight for the link's round trip and the camera's
+  frame rate, so a camera from far away no longer crawls (a 236 ms link: from about 6 to about 15 frames a second).
+- Camera after a reconnect: when your client reconnects while the old session still holds the camera, the new session
+  gets it as soon as the old one lets go, or after 10 seconds when the old one sends no picture.
+  <!-- on update: a camera that stayed with a dead session after a reconnect now comes back by itself. -->
+- AV1 10-bit, 4:2:0 and 4:4:4, between this server and the kit's clients: a client asks for it with `/gfx:AV1:i420:10`
+  or `/gfx:AV1:i444:10`; the server stays on 8-bit unless a client asks. Older clients are not affected.
 - One port for all, Linux: with `--enable-quic` the server takes RDP over QUIC on the UDP of its TCP port (3388), beside
   RDP's own UDP, so forwarding TCP and UDP of that one port is enough. The server tells the two apart by each sender's
   first datagram. The kit's clients' "Use QUIC" now tries the connection's own port. UDP 3387, QUIC's port until now,
