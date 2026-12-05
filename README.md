@@ -76,8 +76,9 @@ uvx rdp-kit-server install --bind <this computer's address on that network> --en
 
 One port for all: the server takes QUIC on the UDP of its TCP port (3388), beside RDP's own UDP, on the addresses it
 listens on for TCP, so forwarding TCP and UDP of that one port is enough. An update moves an install that had UDP
-3387, QUIC's port before, to the one port by itself; older clients that still dial 3387 connect over TCP, so update
-them too (`--enable-quic=<port>` puts QUIC on another port). Tick **Use QUIC when the server offers it** in RDP Kit Client
+3387, QUIC's port before, to the one port by itself. Update the server first, then the clients: older clients that
+still dial 3387 connect over TCP, and a new client against an older server waits about 5 s, then connects over TCP
+(`--enable-quic=<port>` puts QUIC on another port). Tick **Use QUIC when the server offers it** in RDP Kit Client
 (Advanced tab); the client tries QUIC on the connection's own port, and when nothing answers there it connects over
 TCP as before. With the session manager, a user's first connection after their server starts goes over TCP (it starts
 the server), the next ones over QUIC. `doctor` shows "QUIC on UDP 3388, ..., the one port with TCP" and, when a
