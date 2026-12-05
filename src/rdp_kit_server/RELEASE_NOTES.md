@@ -11,9 +11,9 @@ release page doesn't show it.
 - One port for all, Linux: with `--enable-quic` the server takes RDP over QUIC on the UDP of its TCP port (3388), beside
   RDP's own UDP, so forwarding TCP and UDP of that one port is enough. The server tells the two apart by each sender's
   first datagram. The kit's clients' "Use QUIC" now tries the connection's own port. UDP 3387, QUIC's port until now,
-  still answers older clients for a while, and `--open-firewall` keeps it open for them; `--enable-quic=<port>` still
-  puts QUIC on a port of its own. `doctor` says "the one port with TCP".
-  <!-- on update linux: QUIC moves from UDP 3387 to the one port, the UDP of your TCP port (3388): forward TCP and UDP of that port; 3387 still answers older clients for a while. -->
+  is no longer used: update the clients too (an older client's QUIC finds nothing there and connects over TCP).
+  `--enable-quic=<port>` still puts QUIC on a port of its own. `doctor` says "the one port with TCP".
+  <!-- on update linux: QUIC moves from UDP 3387 to the one port, the UDP of your TCP port (3388): forward TCP and UDP of that port, and update your clients; 3387 is no longer used. -->
 
 ## 20261205.5
 

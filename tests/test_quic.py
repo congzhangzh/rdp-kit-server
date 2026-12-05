@@ -1,9 +1,9 @@
 """install --enable-quic[=<port>|off] (quic.py): RDP over QUIC, our own transport, off by default. One
 port for all: without a port it is the TCP port's UDP, the bare form (the session manager's --quic, the
-user unit's /quic), and the server still answers older clients on 3387; =<port> puts it on that port
-alone. Kept by an update, which moves the old default 3387 to the one port; taken back with =off;
+user unit's /quic), no other port; =<port> puts it on that port instead. Kept by an update, which
+moves the old default 3387 to the one port; taken back with =off;
 refused with --socket and on a host without it, before anything changes; doctor says the UDP port and
-the firewall's commands; --open-firewall lets that UDP port in too (and 3387 for older clients)."""
+the firewall's commands; --open-firewall lets that UDP port in too."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def test_the_user_unit_takes_quic_after_its_listener():
     assert exec_line(qc.with_quic(text, 4444)).count("/quic:") == 1 and qc.port_of(qc.with_quic(text, 4444)) == 4444
     assert qc.with_quic(text, 0) == with_listen(USER_UNIT, lis.Listen("192.0.2.5", 4000))
     assert qc.port_of(USER_UNIT) == 0
-    # the one port: the bare form, which the server reads as its TCP port's UDP (and 3387 for older clients)
+    # the one port: the bare form, which the server reads as its TCP port's UDP
     one = qc.with_quic(with_listen(USER_UNIT, lis.Listen("192.0.2.5", 4000)), 4000)
     assert "/bind-address:192.0.2.5 /port:4000 /quic /sec:tls" in exec_line(one) and qc.port_of(one) == 4000
     assert qc.with_quic(with_listen(USER_UNIT, lis.Listen("192.0.2.5", 4000)), qc.ONE_PORT) == one
@@ -144,8 +144,8 @@ def test_quic_install_update_and_off(box, monkeypatch, capsys):
 @linux_only
 def test_an_update_moves_the_old_default_to_the_one_port(box, monkeypatch, capsys):
     """An install before one port has /quic:3387 (the default then): an update without --enable-quic
-    makes it bare /quic, the TCP port's UDP, so new clients' /quic finds it; the server still answers
-    3387 for older ones. 3387 asked for again by name stays."""
+    makes it bare /quic, the TCP port's UDP, so the clients' /quic finds it. 3387 asked for again by
+    name stays."""
     linux = box.linux
     monkeypatch.setattr(linux, "server_has_quic", lambda path, sesman: True)
     linux.install("user-unit", None, box.server, listen=lis.Listen("192.0.2.5"), quic=3387)
@@ -153,8 +153,7 @@ def test_an_update_moves_the_old_default_to_the_one_port(box, monkeypatch, capsy
     capsys.readouterr()
     record = linux.install("user-unit", None, box.server, listen=None)
     assert "/port:3388 /quic " in exec_line(box.unit.read_text(encoding="utf-8")) and record.quic == 3388
-    assert "== QUIC: on UDP 3388 now, the one port with TCP (UDP 3387 still answers older clients)" in \
-        capsys.readouterr().out
+    assert "== QUIC: on UDP 3388 now, the one port with TCP\n" in capsys.readouterr().out
     record = linux.install("user-unit", None, box.server, listen=None, quic=3387)
     assert "/port:3388 /quic:3387 " in exec_line(box.unit.read_text(encoding="utf-8")) and record.quic == 3387
     # another port of one's own is kept
@@ -274,7 +273,7 @@ def test_doctor_says_the_port_and_where():
     assert two[0].text.startswith("QUIC on UDP 3387, on 192.0.2.5 and 192.0.2.6, ")
     one = qc.doctor_checks(mesh, 3388)  # the one port
     assert one[0].text.startswith("QUIC on UDP 3388, on 192.0.2.5, the one port with TCP: forward TCP and UDP "
-                                  "3388; UDP 3387 still answers older clients (")
+                                  "3388 (")
     local = qc.doctor_checks(lis.Listen(), 3387)
     assert [(c.id, c.status) for c in local] == [("quic", OK), ("quic-tunnel", WARN)] and local[0].note == ""
 
@@ -292,12 +291,11 @@ def test_the_firewall_lets_quics_udp_port_in():
     assert fw.commands("ufw", mesh, False) == fw.commands("ufw", mesh, False, quic=0)  # without QUIC: as before
     assert fw.quic_hint(mesh, 3387, kind="ufw") == "sudo ufw allow proto udp to 192.0.2.5 port 3387"
     assert fw.quic_hint(lis.Listen(), 3387, kind="ufw") is None  # loopback: nothing to open
-    # the one port: its UDP once (with --enable-udp's own), and 3387 for older clients
+    # the one port: its UDP once (with --enable-udp's own), nothing else
     opens, closes = fw.commands("ufw", mesh, True, quic=3388)
     udp = [c for c in opens if "udp" in c]
-    assert udp == [["ufw", "allow", "proto", "udp", "to", "192.0.2.5", "port", "3388"],
-                   ["ufw", "allow", "proto", "udp", "to", "192.0.2.5", "port", "3387"]]
-    assert fw.quic_hint(mesh, 3388, kind="ufw") == ("sudo ufw allow proto udp to 192.0.2.5 port 3388 && "
-                                                    "sudo ufw allow proto udp to 192.0.2.5 port 3387")
-    assert fw.quic_words(mesh, True, 3388) == ", QUIC on that UDP too, and UDP 3387 for older clients' QUIC"
+    assert udp == [["ufw", "allow", "proto", "udp", "to", "192.0.2.5", "port", "3388"]]
+    assert fw.quic_hint(mesh, 3388, kind="ufw") == "sudo ufw allow proto udp to 192.0.2.5 port 3388"
+    assert fw.quic_words(mesh, True, 3388) == ", QUIC on that UDP too"
+    assert fw.quic_words(mesh, False, 3388) == ", and UDP 3388 for QUIC"
     assert fw.quic_words(mesh, False, 4000) == ", and UDP 4000 for QUIC" and fw.quic_words(mesh, True, 0) == ""
