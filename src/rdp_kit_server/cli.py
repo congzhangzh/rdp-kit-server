@@ -207,7 +207,9 @@ def cmd_install(args) -> int:
             say("UDP can't cross an SSH tunnel (ssh -L), so clients on the tunnel stay on TCP. For UDP, bind an "
                 f"address they reach directly (your mesh): {TOOL} install --bind <mesh address>")
     if record and getattr(record, "quic", 0):
-        say(f"It takes RDP over QUIC on UDP {record.quic} too, on {where.addresses()}, "
+        one = (f", the one port with TCP (forward TCP and UDP {record.quic}; UDP {qc.OLD_PORT} still answers "
+               "older clients)") if record.quic == where.port else ""
+        say(f"It takes RDP over QUIC on UDP {record.quic} too, on {where.addresses()}{one}, "
             'for clients that tick "Use QUIC" (the first connection after the server starts may be TCP).')
         if where.local():
             say("QUIC can't cross an SSH tunnel (ssh -L), so clients on the tunnel stay on TCP. For QUIC, bind an "
@@ -424,13 +426,19 @@ def quic_asked(args) -> int | None:
     return None if args.quic is None else qc.parse(args.quic)
 
 
+def fw_words(listen: lis.Listen, udp: bool, quic: int) -> str:
+    from rdp_kit_server import firewall as fw
+
+    return fw.quic_words(listen, udp, quic)
+
+
 def _user_firewall(p, listen: lis.Listen, udp: bool, quic: int = 0) -> int:
     """--open-firewall for a user-unit install: one sudo for the firewall only; on a refusal, the
     exact commands, and nothing else changed."""
     step = ["_do", "firewall", "--mode", "firewall", *listen.inner_args(), *(["--enable-udp"] if udp else []),
             *([qc.inner_arg(quic)] if quic else [])]
     why = [f"let port {listen.port} in through the firewall that runs here (firewalld or ufw)"
-           + (f", and UDP {quic} for QUIC" if quic else ""),
+           + fw_words(listen, udp, quic),
            "keep a record of it (so uninstall removes exactly that)"]
     code = run_as_admin(step, why) if not is_admin() else _do(_inner_parser().parse_args(step[1:]))
     if code != 0:
@@ -708,8 +716,8 @@ def _do(args) -> int:
             (p.allow if args.action == "allow" else p.deny)(record, args.who)
             return 0
         if args.action == "firewall":  # Linux, a user-unit install's --open-firewall
-            p.firewall_step(lis.from_options(args.bind, args.port, None) or lis.Listen(), bool(args.udp),
-                            quic_asked(args) or 0)
+            where = lis.from_options(args.bind, args.port, None) or lis.Listen()
+            p.firewall_step(where, bool(args.udp), qc.resolve(quic_asked(args) or 0, where.port))
             return 0
         if args.action == "install":
             server = need_server()

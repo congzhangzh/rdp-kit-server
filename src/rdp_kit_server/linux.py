@@ -663,6 +663,9 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     if udp and not shadow_has_udp(server.path):
         raise Stop(UDP_MISSING)
     quic_on = (old.quic if old else 0) if quic is None else quic
+    if quic is None and old and quic_on in (qc.OLD_PORT, old.port):
+        quic_on = qc.ONE_PORT  # the one port follows the TCP port; the old default moves to it (quic.py)
+    quic_on = qc.resolve(quic_on, listen.port)
     if quic_on and listen.socket:
         raise Stop(qc.SOCKET)
     if quic_on and not server_has_quic(server.path, mode == "sesman"):
@@ -760,7 +763,9 @@ def apply(p: Plan) -> rec.Record:
         if old.udp != udp:
             say("== UDP: offered now" if udp else "== UDP: off now")
         if old.quic != p.quic:
-            say(f"== QUIC: on UDP {p.quic} now" if p.quic else "== QUIC: off now")
+            say((f"== QUIC: on UDP {p.quic} now, the one port with TCP (UDP {qc.OLD_PORT} still answers "
+                 "older clients)" if p.quic == listen.port else f"== QUIC: on UDP {p.quic} now")
+                if p.quic else "== QUIC: off now")
         if codecs.of(old) != chosen:
             say(f"== {codecs.summary(chosen, 'linux')} now")
         if codecs.migrated_line(old, "linux"):  # 20261130.14's --max-chroma / --max-bit-depth, once

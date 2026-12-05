@@ -347,38 +347,39 @@ check "several addresses: back on 127.0.0.1 alone, the unit's line as before" \
 # the group was this test's own (install never adds it): out again, or the snapshots see it as left behind
 gpasswd -d tester systemd-journal > /dev/null 2>&1
 
-# RDP over QUIC (install --enable-quic; a kit whose session manager has --quic, 20261203.8 on): the
-# session manager starts each user's shadow server with /quic:3387 /quic-address:<its --bind>; a first
-# TCP connection starts that server, then a client given only QUIC (nothing listens on TCP 3399) logs
-# in and holds a session; --enable-quic=off takes it back
-udp_on() { awk '$2 ~ /:0D3B$/ { print $2 }' /proc/net/udp /proc/net/udp6; }  # who holds UDP 3387
+# RDP over QUIC (install --enable-quic; a kit whose session manager has --quic, 20261203.8 on), one port
+# for all: bare --quic, the TCP port's UDP; without --enable-udp the session manager starts each user's
+# shadow server with /quic:3388 /quic-address:<its --bind>; a first TCP connection starts that server,
+# then a client given only QUIC (nothing listens on TCP 3399) logs in and holds a session;
+# --enable-quic=off takes it back
+udp_on() { awk '$2 ~ /:0D3C$/ { print $2 }' /proc/net/udp /proc/net/udp6; }  # who holds UDP 3388
 if /opt/freerdp-host/bin/freerdp-shadow-sesman --help 2>&1 | grep -q -- "--quic"; then
     as "$TOOL install --mode sesman --enable-quic" > "$OUT/install-quic.log" 2>&1
     code=$?
     as "$TOOL doctor" > "$OUT/doctor-quic.log" 2>&1
     as "$TOOL doctor --json" > "$OUT/doctor-quic.json" 2> /dev/null
-    check "quic: install puts --quic=3387 in the session manager's line and says so; the record keeps 3387" \
-        '[ $code = 0 ] && grep -q "^ExecStart=.*freerdp-shadow-sesman .*--quic=3387 " $UNIT &&
-         grep -q "It takes RDP over QUIC on UDP 3387 too, on 127.0.0.1, for clients" "$OUT/install-quic.log" &&
-         grep -q "\"quic\": 3387" /var/lib/rdp-kit-server/install.json' \
+    check "quic: install puts bare --quic (the one port) in the session manager's line and says so; the record keeps 3388" \
+        '[ $code = 0 ] && grep -q "^ExecStart=.*freerdp-shadow-sesman --quic " $UNIT &&
+         grep -q "It takes RDP over QUIC on UDP 3388 too, on 127.0.0.1, the one port with TCP" "$OUT/install-quic.log" &&
+         grep -q "\"quic\": 3388" /var/lib/rdp-kit-server/install.json' \
         "exit $code; $(grep -o "freerdp-shadow-sesman .*" $UNIT | cut -c1-90)"
-    check "quic: doctor says QUIC on UDP 3387 on 127.0.0.1, and warns that an SSH tunnel can't carry it" \
+    check "quic: doctor says QUIC on UDP 3388 on 127.0.0.1, the one port, and warns that an SSH tunnel can't carry it" \
         '[ "$(status quic "$OUT/doctor-quic.json")" = ok ] && [ "$(status quic-tunnel "$OUT/doctor-quic.json")" = warn ] &&
-         grep -q "QUIC on UDP 3387, on 127.0.0.1" "$OUT/doctor-quic.log"'
+         grep -q "QUIC on UDP 3388, on 127.0.0.1, the one port with TCP" "$OUT/doctor-quic.log"'
     # the user's server takes --quic when it starts again (the update stops an idle one, C8)
     systemctl --user -M tester@ stop freerdp-sesman-shadow 2> /dev/null
     DISPLAY=:99 timeout 30 "$CLIENT" /v:127.0.0.1:3388 /u:tester /p:"$PW" /cert:ignore /sec:tls /auth-only \
         > "$OUT/quic-first.out" 2>&1
     for _ in $(seq 30); do [ -n "$(udp_on)" ] && break; sleep 1; done
     qpid=$(systemctl --user -M tester@ show -p MainPID --value freerdp-sesman-shadow 2> /dev/null)
-    check "quic: a first TCP connection starts tester's server with /quic:3387 /quic-address:127.0.0.1; it holds UDP 127.0.0.1:3387 only" \
-        'tr "\0" " " < /proc/$qpid/cmdline | grep -q -- "/quic:3387 /quic-address:127.0.0.1" &&
-         [ "$(udp_on | sort -u | tr "\n" " ")" = "0100007F:0D3B " ]' \
+    check "quic: a first TCP connection starts tester's server with /quic:3388 /quic-address:127.0.0.1; it holds UDP 127.0.0.1:3388 only" \
+        'tr "\0" " " < /proc/$qpid/cmdline | grep -q -- "/quic:3388 /quic-address:127.0.0.1" &&
+         [ "$(udp_on | sort -u | tr "\n" " ")" = "0100007F:0D3C " ]' \
         "pid $qpid; $(udp_on | tr '\n' ' ')"
     as "WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=$RUN/bus nohup foot sh -c 'while :; do date +%T.%N; sleep 0.2; done' > /tmp/foot-quic.log 2>&1 &"
     WLOG_LEVEL=DEBUG WLOG_APPENDER=FILE WLOG_FILEAPPENDER_OUTPUT_FILE_PATH="$OUT" \
         WLOG_FILEAPPENDER_OUTPUT_FILE_NAME=session-quic.wlog DISPLAY=:99 \
-        "$CLIENT" /v:127.0.0.1:3399 /quic:3387 /u:tester /p:"$PW" /cert:ignore /sec:tls /size:1280x800 /gfx:AV2:off \
+        "$CLIENT" /v:127.0.0.1:3399 /quic:3388 /u:tester /p:"$PW" /cert:ignore /sec:tls /size:1280x800 /gfx:AV2:off \
         > "$OUT/session-quic.out" 2>&1 &
     QPID=$!
     sleep 25
@@ -386,8 +387,8 @@ if /opt/freerdp-host/bin/freerdp-shadow-sesman --help 2>&1 | grep -q -- "--quic"
     shadow > "$OUT/shadow-quic.log"
     check "quic: a client with QUIC alone (TCP 3399 dead) logs in and holds, at least 20 HEVC frames; the server logs RDP over QUIC" \
         'kill -0 $QPID && [ "${qframes:-0}" -ge 20 ] && grep -q "RDP over QUIC from 127.0.0.1" "$OUT/shadow-quic.log" &&
-         grep -q "QUIC connection to 127.0.0.1:3387" "$OUT/session-quic.wlog"' \
-        "$qframes frames; $(grep -o "QUIC connection to 127.0.0.1:3387[^,]*" "$OUT/session-quic.wlog" 2> /dev/null | head -1)"
+         grep -q "QUIC connection to 127.0.0.1:3388" "$OUT/session-quic.wlog"' \
+        "$qframes frames; $(grep -o "QUIC connection to 127.0.0.1:3388[^,]*" "$OUT/session-quic.wlog" 2> /dev/null | head -1)"
     kill $QPID 2> /dev/null
     pkill -u tester -x foot 2> /dev/null
     sleep 5
@@ -395,7 +396,7 @@ if /opt/freerdp-host/bin/freerdp-shadow-sesman --help 2>&1 | grep -q -- "--quic"
     code=$?
     as "$TOOL doctor" > "$OUT/doctor-quic-off.log" 2>&1
     for _ in $(seq 10); do [ -z "$(udp_on)" ] && break; sleep 1; done
-    check "quic: --enable-quic=off takes it out of the line and says so; doctor says QUIC: off; UDP 3387 is free once the idle server stopped" \
+    check "quic: --enable-quic=off takes it out of the line and says so; doctor says QUIC: off; UDP 3388 is free once the idle server stopped" \
         '[ $code = 0 ] && ! grep -q -- "--quic" $UNIT && grep -q "== QUIC: off now" "$OUT/install-quic-off.log" &&
          grep -q "QUIC: off" "$OUT/doctor-quic-off.log" && [ -z "$(udp_on)" ]' \
         "exit $code; $(udp_on | tr '\n' ' ')"

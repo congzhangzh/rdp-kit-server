@@ -51,8 +51,9 @@ class Record:
     # before it has none: off
     udp: bool = False
     # Linux: the UDP port the server takes RDP over QUIC on (quic.py: the session manager's --quic,
-    # the user unit's /quic), asked for by install --enable-quic and kept by an update; 0 = off, by
-    # default and in older records
+    # the user unit's /quic), asked for by install --enable-quic and kept by an update; the TCP port
+    # = the one port (the bare form), 3387 in an older record = the old default, which an update moves
+    # to the one port; 0 = off, by default and in older records
     quic: int = 0
     # the video codecs offered and the ceiling for colour and bit depth (codecs.Video, as a dict),
     # asked for by install --enable-<codec>[=<bits>:<colour>] / --disable-<codec> and kept by an
