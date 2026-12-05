@@ -6,12 +6,12 @@ Client's "Use QUIC" tick); Windows' own Remote Desktop has none. One port for al
 2026-12-05: "one port to fit all, /quic just for enable quic on the udp"): the server takes QUIC on
 the UDP of its TCP port, with RDP's UDP, so forwarding TCP and UDP of one port is enough, and a
 client's /quic dials the connection's own port. The server tells the two apart by each sender's first
-datagram. It also answers UDP 3387, QUIC's port before, for a while, for older clients. Both modes:
+datagram. No other port (Boss Cong: "no need care about old clients"). Both modes:
 - the session manager: bare --quic (the UDP of its --port, relayed to the user's shadow server with
-  --udp, and 3387). A TCP connection starts that server, so a client's first connection is TCP (/quic
-  falls back to it), the next ones may be QUIC. One user at a time holds QUIC.
-- the user unit: bare /quic on its own shadow server (the UDP of its /port, and 3387).
---enable-quic=<port> still puts QUIC on another UDP port alone (no 3387 then). Not with --socket (a
+  --udp). A TCP connection starts that server, so a client's first connection is TCP (/quic falls
+  back to it), the next ones may be QUIC. One user at a time holds QUIC.
+- the user unit: bare /quic on its own shadow server (the UDP of its /port).
+--enable-quic=<port> still puts QUIC on another UDP port. Not with --socket (a
 Unix socket has no address). Off by default; the choice is recorded and kept by an update, which moves
 the old default, 3387, to the one port. Like RDP's UDP, it can't cross an SSH tunnel.
 """
@@ -28,8 +28,7 @@ from rdp_kit_server.util import Stop
 
 # --enable-quic without a port: the TCP port's UDP (plan() resolves it with resolve())
 ONE_PORT = -1
-# QUIC's port before one port served all: the old default, which an update moves to the one port, and
-# where the server still answers older clients for a while
+# QUIC's port before one port served all: the old default, which an update moves to the one port
 OLD_PORT = 3387
 OFF_WORD = "off"
 # the session manager's own option, before its "--" (what follows is the shadow server's)
@@ -51,7 +50,7 @@ ELSEWHERE = ("--enable-quic: only the Linux server takes QUIC for now; the kit's
 NOTHING_ELSEWHERE = "--enable-quic=off: nothing to turn off: only the Linux server takes QUIC"
 HELP = ("Linux: also take RDP over QUIC, our own transport, from FreeRDP clients that tick Use QUIC "
         "(/quic), on the UDP of the TCP port, one port for all, and the addresses TCP listens on (not with "
-        f"--socket); UDP {OLD_PORT} still answers older clients. =<port>: on that UDP port alone; ={OFF_WORD} "
+        f"--socket). =<port>: on that UDP port instead; ={OFF_WORD} "
         "takes it back. Off by default; an update without it keeps what it has. QUIC can't cross an SSH "
         "tunnel: bind a mesh address with --bind")
 
@@ -85,8 +84,7 @@ def _tcp_port(line: str, sesman: bool) -> int:
 def with_quic(text: str, port: int) -> str:
     """The kit's unit taking QUIC on port (0: not at all), any earlier form taken out first: the
     session manager's --quic=<port> just after its path, the user unit's /quic:<port> just after
-    where it listens. On the TCP port it is the bare form (--quic, /quic): the one port, and the
-    server's answer to older clients on OLD_PORT."""
+    where it listens. On the TCP port it is the bare form (--quic, /quic): the one port."""
     lines = text.split("\n")
     # with_listen ran first: one ExecStart= line, with one listener in it
     start = next(i for i, line in enumerate(lines) if line.startswith("ExecStart="))
@@ -143,7 +141,7 @@ def doctor_checks(where: lis.Listen, port: int, firewall_hint: str | None = None
         return [Check("quic", OFF, "QUIC: off", note=f"to take it: {TOOL} install --enable-quic")]
     note = f"if a firewall runs, let UDP {port} in: {firewall_hint}" if firewall_hint else ""
     one = port == where.port
-    how = (f"the one port with TCP: forward TCP and UDP {port}; UDP {OLD_PORT} still answers older clients"
+    how = (f"the one port with TCP: forward TCP and UDP {port}"
            if one else f"its own port, not the TCP one: clients ask with /quic:{port}")
     checks = [Check("quic", OK, f'QUIC on UDP {port}, on {where.addresses()}, {how} (for clients that tick '
                     f'"Use QUIC"; the first connection after a start may be TCP)', note=note)]

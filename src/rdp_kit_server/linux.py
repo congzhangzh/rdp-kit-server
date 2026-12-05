@@ -763,8 +763,8 @@ def apply(p: Plan) -> rec.Record:
         if old.udp != udp:
             say("== UDP: offered now" if udp else "== UDP: off now")
         if old.quic != p.quic:
-            say((f"== QUIC: on UDP {p.quic} now, the one port with TCP (UDP {qc.OLD_PORT} still answers "
-                 "older clients)" if p.quic == listen.port else f"== QUIC: on UDP {p.quic} now")
+            say((f"== QUIC: on UDP {p.quic} now, the one port with TCP" if p.quic == listen.port
+                 else f"== QUIC: on UDP {p.quic} now")
                 if p.quic else "== QUIC: off now")
         if codecs.of(old) != chosen:
             say(f"== {codecs.summary(chosen, 'linux')} now")
