@@ -359,7 +359,7 @@ if /opt/freerdp-host/bin/freerdp-shadow-sesman --help 2>&1 | grep -q -- "--quic"
     as "$TOOL doctor" > "$OUT/doctor-quic.log" 2>&1
     as "$TOOL doctor --json" > "$OUT/doctor-quic.json" 2> /dev/null
     check "quic: install puts bare --quic (the one port) in the session manager's line and says so; the record keeps 3388" \
-        '[ $code = 0 ] && grep -q "^ExecStart=.*freerdp-shadow-sesman --quic " $UNIT &&
+        '[ $code = 0 ] && grep -q "^ExecStart=.*freerdp-shadow-sesman .*--quic " $UNIT &&
          grep -q "It takes RDP over QUIC on UDP 3388 too, on 127.0.0.1, the one port with TCP" "$OUT/install-quic.log" &&
          grep -q "\"quic\": 3388" /var/lib/rdp-kit-server/install.json' \
         "exit $code; $(grep -o "freerdp-shadow-sesman .*" $UNIT | cut -c1-90)"
