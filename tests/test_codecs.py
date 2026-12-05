@@ -18,9 +18,10 @@ V = codecs.Video
 LOW = {"hevc_chroma": 420, "av1_chroma": 420, "av2_chroma": 420, "h264_chroma": 420}
 
 
-def test_the_defaults_offer_everything_up_to_444_and_hevc_is_plain_everywhere():
+def test_the_defaults_offer_everything_up_to_444_but_h264_and_hevc_is_plain_everywhere():
+    # H.264 stays 4:2:0 on Linux too (product plan, 2026-12-05): the GPU's VA-API encoder is 4:2:0
     assert codecs.args(V(), "linux") == ["/gfx-av1:profile:high", "/gfx-av2:profile:high", "/gfx-hevc:on",
-                                         "/gfx-avc420", "/gfx-avc444"]
+                                         "/gfx-avc420", "-gfx-avc444"]
 
 
 def test_windows_and_macos_keep_h264_at_420_and_macos_hevc_is_plain_too():
@@ -35,12 +36,12 @@ def test_each_codec_has_its_own_ceiling():
         "/codec:hevc:bit-depth:8"]
     assert codecs.args(V(av1_chroma=420), "linux")[:3] == [
         "/gfx-av1:profile:low", "/gfx-av2:profile:high", "/gfx-hevc:on"]
-    assert codecs.args(V(hevc_bits=8), "linux")[2:] == ["/gfx-hevc:on", "/gfx-avc420", "/gfx-avc444",
+    assert codecs.args(V(hevc_bits=8), "linux")[2:] == ["/gfx-hevc:on", "/gfx-avc420", "-gfx-avc444",
                                                         "/codec:hevc:bit-depth:8"]
 
 
-def test_h264_444_on_windows_and_macos_only_when_asked():
-    for system in ("windows", "macos"):
+def test_h264_444_only_when_asked_on_every_system():
+    for system in ("linux", "windows", "macos"):
         assert codecs.args(V(h264_chroma=444), system)[3:] == ["/gfx-avc420", "/gfx-avc444"]
 
 
@@ -55,14 +56,14 @@ def test_the_kits_options_are_replaced_in_place():
     line = exec_line(SESMAN_UNIT)
     assert codecs.replace_in(line, V(), "linux").endswith(
         "--shadow /opt/freerdp-host/bin/freerdp-shadow-cli -- /gfx-av1:profile:high /gfx-av2:profile:high "
-        "/gfx-hevc:on /gfx-avc420 /gfx-avc444")
+        "/gfx-hevc:on /gfx-avc420 -gfx-avc444")
     user = exec_line(USER_UNIT).replace("/sec:tls", "/sec:tls /multitransport")
     new = codecs.replace_in(user, V(av2=False), "linux")
     assert "/port:3388 /sec:tls /multitransport /gfx-av1:profile:high /gfx-av2:off /gfx-hevc:on" in new
     # a line that had them in any form (a hand edit, a macOS plist's, 20261201's :i444) has each once, ours
     odd = "x /gfx-av1:profile:low  -gfx-avc444 /gfx-hevc:i444 /codec:hevc:bit-depth:8 /gfx-hevc /sec:tls"
     assert codecs.replace_in(odd, V(), "linux") == (
-        "x /gfx-av1:profile:high /gfx-av2:profile:high /gfx-hevc:on /gfx-avc420 /gfx-avc444 /sec:tls")
+        "x /gfx-av1:profile:high /gfx-av2:profile:high /gfx-hevc:on /gfx-avc420 -gfx-avc444 /sec:tls")
     # and replacing twice changes nothing more
     assert codecs.replace_in(codecs.replace_in(line, V(), "linux"), V(), "linux") == \
         codecs.replace_in(line, V(), "linux")
@@ -223,12 +224,12 @@ def test_install_writes_the_choice_and_an_update_keeps_it(box, capsys):
     linux = box.linux
     record = linux.install("sesman", None, box.server, video={"hevc": None})
     assert exec_line(box.sesman_unit.read_text(encoding="utf-8")).endswith(
-        "-- /gfx-av1:profile:high /gfx-av2:profile:high /gfx-hevc:on /gfx-avc420 /gfx-avc444")
+        "-- /gfx-av1:profile:high /gfx-av2:profile:high /gfx-hevc:on /gfx-avc420 -gfx-avc444")
     assert codecs.of(record) == V()
 
     record = linux.install("sesman", None, box.server, video={"av2": False, "hevc_chroma": 420, "av1_chroma": 420})
     line = exec_line(box.sesman_unit.read_text(encoding="utf-8"))
-    assert line.endswith("-- /gfx-av1:profile:low /gfx-av2:off /gfx-hevc:i420 /gfx-avc420 /gfx-avc444")
+    assert line.endswith("-- /gfx-av1:profile:low /gfx-av2:off /gfx-hevc:i420 /gfx-avc420 -gfx-avc444")
     assert ("== Video: HEVC up to 4:2:0, 10-bit; AV1 up to 4:2:0 (8-bit only); AV2 off now"
             in capsys.readouterr().out)
 
@@ -247,7 +248,7 @@ def test_udp_and_codecs_together_in_the_user_unit(box):
                       video={"hevc_bits": 8})
     assert exec_line(box.unit.read_text(encoding="utf-8")).endswith(
         "/bind-address:192.0.2.5 /port:3388 /multitransport /sec:tls /gfx-av1:profile:high "
-        "/gfx-av2:profile:high /gfx-hevc:on /gfx-avc420 /gfx-avc444 /codec:hevc:bit-depth:8")
+        "/gfx-av2:profile:high /gfx-hevc:on /gfx-avc420 -gfx-avc444 /codec:hevc:bit-depth:8")
 
 
 @linux_only

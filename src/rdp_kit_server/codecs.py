@@ -78,9 +78,11 @@ class Video:
 
 
 def default_chroma(codec: str, system: str) -> int:
-    """The kit's choice: the most the build can do, except H.264 on Windows and macOS, which stays
-    4:2:0 (their encoders make 4:4:4 blocky: the kit's CHANGELOG, 2026-11-01)."""
-    return 420 if codec == "h264" and system in ("windows", "macos") else 444
+    """The kit's choice: the most the build can do, except H.264, which stays 4:2:0 on every system:
+    on Windows and macOS their encoders make 4:4:4 blocky (the kit's CHANGELOG, 2026-11-01); on Linux
+    the host's H.264 is the GPU's 4:2:0 encoder (VA-API), and 4:4:4 waits for its own decision with
+    numbers (product plan, 2026-12-05). --enable-h264=444 still asks for it."""
+    return 420 if codec == "h264" else 444
 
 
 def chroma(video: Video, codec: str, system: str) -> int:
