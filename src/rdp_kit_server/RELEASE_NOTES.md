@@ -6,6 +6,24 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261205.5
+
+- The server of rdp-release-kit 20261205.5 (FreeRDP 20261205.4). Linux with GNOME: clicks no longer stop working during a
+  session. When the server asked GNOME for a whole new picture while a mouse button was down, GNOME 51 swapped the
+  server's pointer and kept that button pressed, and then ignored every later click until the server restarted. The
+  server now waits for the button to come up first.
+  <!-- on update linux: clicks no longer stop working on GNOME during a session; if they had, this update fixes it. -->
+- Windows client over QUIC (the clients of kit 20261205.5): the connection no longer ends about half an hour in.
+  The client's clock ran backward once every 30.7 minutes of the computer's uptime, and the QUIC library stopped the
+  client when it saw time go back.
+- Camera after an update, Linux with a systemd user unit: an update now turns the camera's system part back on by
+  itself when you had turned the camera on (it asks for your password once, as `install --enable-camera` does). The
+  last release asked you to run `install --enable-camera` once after the update; you no longer need to. The same
+  release again changes nothing.
+  <!-- on update linux: with a systemd user unit and the camera on, this update turns the camera's system part on again by itself (one sudo). -->
+- Camera: the README now says that an app which starts by itself when you sign in may open the camera before it is
+  ready and show no picture; close it and open it again. Browsers find the camera by themselves.
+
 ## 20261205.3
 
 - The server of rdp-release-kit 20261205.3 (FreeRDP 20261205.2). Windows: H.264 and AV1 are encoded on the graphics
