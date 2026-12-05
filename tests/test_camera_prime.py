@@ -1,15 +1,16 @@
-"""camera_prime: the ioctls the udev rule's primer sends (no device needed)."""
+"""camera_prime: the ioctls the udev rule's primer sends (no device needed). These run on every
+system: the package must import where there is no fcntl (Windows; server CI run 47483728702)."""
 
 from __future__ import annotations
 
+import os
 import struct
+import subprocess
+import sys
 
 import pytest
-from test_udp import linux_only
 
 from rdp_kit_server import camera_prime as cp
-
-pytestmark = linux_only
 
 
 @pytest.mark.skipif(struct.calcsize("P") != 8, reason="the numbers of a 64-bit kernel ABI")
@@ -30,3 +31,14 @@ def test_it_says_how_to_use_it_and_never_raises(tmp_path, capsys):
     assert cp.main(["camera-prime.py", missing, "wide", "720", "30"]) == 1
     assert capsys.readouterr().err.count(f"camera-prime: {missing}: ") == 3
     assert cp.primed(missing) is None
+
+
+def test_the_package_imports_where_there_is_no_fcntl():
+    """Windows has no fcntl: the camera module (and what imports it) must load there all the same."""
+    code = ("import sys; sys.modules['fcntl'] = None\n"
+            "import rdp_kit_server.camera_prime, rdp_kit_server.camera, rdp_kit_server.linux, rdp_kit_server.cli\n"
+            "from rdp_kit_server import camera_prime as cp\n"
+            "assert cp.main(['camera-prime.py', '/nonexistent/video9', 'off']) == 1\n")
+    r = subprocess.run([sys.executable, "-X", "utf8", "-c", code], capture_output=True, encoding="utf-8",
+                       errors="replace", env={**os.environ, "PYTHONUTF8": "1"}, check=False)
+    assert r.returncode == 0, r.stderr

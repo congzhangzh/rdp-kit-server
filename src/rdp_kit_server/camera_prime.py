@@ -18,7 +18,6 @@ It never stops the device from working: on any failure it says why and exits 1 (
 
 from __future__ import annotations
 
-import fcntl
 import os
 import struct
 import sys
@@ -43,19 +42,30 @@ YUYV = int.from_bytes(b"YUYV", "little")
 CID_KEEP_FORMAT = 0x00980900 | 0xF000  # V4L2_CID_USER_BASE | 0xf000: v4l2loopback's first control
 
 
+OPEN = os.O_RDWR | getattr(os, "O_NONBLOCK", 0)  # O_NONBLOCK: POSIX only
+
+
+def _ioctl(fd: int, request: int, arg: bytes | bytearray) -> None:
+    """fcntl is POSIX only: imported where an ioctl runs (Linux), so that the package imports on
+    Windows and macOS too (rdp-kit-server's camera module imports this one there)."""
+    import fcntl
+
+    fcntl.ioctl(fd, request, arg)
+
+
 def keep_format(fd: int, on: bool) -> None:
-    fcntl.ioctl(fd, VIDIOC_S_CTRL, struct.pack("<Ii", CID_KEEP_FORMAT, 1 if on else 0))
+    _ioctl(fd, VIDIOC_S_CTRL, struct.pack("<Ii", CID_KEEP_FORMAT, 1 if on else 0))
 
 
 def primed(device: str) -> bool | None:
     """Whether keep_format is on; None when the device can't tell (not v4l2loopback, no access)."""
     try:
-        fd = os.open(device, os.O_RDWR | os.O_NONBLOCK)
+        fd = os.open(device, OPEN)
     except OSError:
         return None
     try:
         ctrl = bytearray(struct.pack("<Ii", CID_KEEP_FORMAT, 0))
-        fcntl.ioctl(fd, VIDIOC_G_CTRL, ctrl)
+        _ioctl(fd, VIDIOC_G_CTRL, ctrl)
         return struct.unpack("<Ii", ctrl)[1] != 0
     except OSError:
         return None
@@ -65,13 +75,13 @@ def primed(device: str) -> bool | None:
 
 def prime(device: str, width: int, height: int, fps: int) -> str:
     """The format, then keep_format on; what happened, in one line. OSError when it can't."""
-    fd = os.open(device, os.O_RDWR | os.O_NONBLOCK)
+    fd = os.open(device, OPEN)
     try:
         fmt = bytearray(FMT_SIZE)
         struct.pack_into("<I", fmt, 0, BUF_TYPE_VIDEO_OUTPUT)
         struct.pack_into("<6I", fmt, FMT_PIX, width, height, YUYV, FIELD_NONE, width * 2, width * height * 2)
         try:
-            fcntl.ioctl(fd, VIDIOC_S_FMT, fmt)
+            _ioctl(fd, VIDIOC_S_FMT, fmt)
         except OSError as e:  # a writer (the server) holds it: its format counts, keep it
             keep_format(fd, True)
             return f"{device}: in use ({e.strerror}): keep_format on, with the format it has"
@@ -83,7 +93,7 @@ def prime(device: str, width: int, height: int, fps: int) -> str:
         struct.pack_into("<I", parm, 0, BUF_TYPE_VIDEO_OUTPUT)
         struct.pack_into("<2I", parm, 12, 1, fps)  # parm.output.timeperframe
         try:
-            fcntl.ioctl(fd, VIDIOC_S_PARM, parm)
+            _ioctl(fd, VIDIOC_S_PARM, parm)
         except OSError:
             pass  # only the rate readers are told
         keep_format(fd, True)
@@ -93,7 +103,7 @@ def prime(device: str, width: int, height: int, fps: int) -> str:
 
 
 def unprime(device: str) -> str:
-    fd = os.open(device, os.O_RDWR | os.O_NONBLOCK)
+    fd = os.open(device, OPEN)
     try:
         keep_format(fd, False)
     finally:
