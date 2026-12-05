@@ -159,19 +159,20 @@ def cmd_install(args) -> int:
         say(f"--enable-h264={args.h264}: {codecs.H264_444[system_name()]}")
     if args.dry_run:
         return dry_run(p, args, mode, server, asked, who, headless_user)
-    if before and nothing_changes(p, args, mode, server, asked, who, headless_user):
+    camera = camera_switch(p, args, mode, server, before)
+    if before and camera is None and nothing_changes(p, args, mode, server, asked, who, headless_user):
         # the same server and settings, running: no administrator rights asked, no restart (his "update
         # fear": the product owner's live check of 20261202.1, where a no-op install dropped the clients)
         from rdp_kit_server import previous
 
         say(previous.nothing_to_change(before))
         return 0
-    if mode == "user-unit" and args.camera is not None:
+    if camera is not None:
         # the user unit runs without root; the camera's system part takes one sudo of its own, first,
         # so a refusal there changes nothing else
         step = ["_do", "camera", "--mode", "camera", "--for-user", who,
-                "--enable-camera" if args.camera else "--disable-camera"]
-        code = run_as_admin(step, camera_why(args.camera, who)) if not is_admin() else \
+                "--enable-camera" if camera else "--disable-camera"]
+        code = run_as_admin(step, camera_why(camera, who)) if not is_admin() else \
             _do(_inner_parser().parse_args(step[1:]))
         if code != 0:
             return code
@@ -261,6 +262,23 @@ def plan_of(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None,
                   firewall=args.open_firewall)
 
 
+def camera_switch(p, args, mode: str, server: bundle.Server, before) -> bool | None:
+    """What a user-unit install's camera step does (it needs root, so it is a step of its own):
+    the asked switch; on an update with the camera on in the saved settings, the same as
+    --enable-camera when its files aren't this kit's (the primer comes or goes with the server: an
+    update must not leave a feature the user turned on switched off, the product owner's row of
+    2026-12-05); None: no step."""
+    if mode != "user-unit":
+        return None
+    if args.camera is not None:
+        return args.camera
+    from rdp_kit_server import camera as cam
+
+    if before and getattr(before, "camera", False) and not cam.up_to_date(server.kit_release):
+        return True
+    return None
+
+
 def nothing_changes(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None, who: str,
                     headless_user: str | None) -> bool:
     """An install here would change nothing (the platform's plan says so). Only a skip is decided
@@ -286,8 +304,9 @@ def dry_run(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None,
         return 2
     lines = p.describe(plan)
     extra = []
-    if mode == "user-unit" and args.camera is not None:
-        extra.append("   the camera, with one sudo of its own: " + "; ".join(camera_why(args.camera, who)))
+    camera = camera_switch(p, args, mode, server, rec.load(p.record_dir(mode)))
+    if camera is not None:
+        extra.append("   the camera, with one sudo of its own: " + "; ".join(camera_why(camera, who)))
     if mode == "user-unit" and args.open_firewall:
         extra.append("   the firewall, with one sudo of its own: let the port in (firewalld or ufw)")
     usb = usb_asked(args)

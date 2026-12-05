@@ -243,6 +243,68 @@ def test_install_runs_the_camera_step_first_and_uninstall_takes_it_back(box, hos
 
 
 
+def test_an_update_of_a_user_unit_runs_the_camera_step_when_its_files_are_not_this_kits(box, host, monkeypatch,
+                                                                                         tmp_path):
+    """The product owner's row (2026-12-05, server 20261205.3): a plain update of a user unit with the camera
+    on left it unprimed until `install --enable-camera` (the step ran only with a camera switch). Now an
+    update runs the step itself when the saved settings have the camera on and its files aren't this kit's."""
+    from test_safe_update import newer
+
+    from rdp_kit_server import bundle, cli
+
+    monkeypatch.setattr(cam, "FIRST_KIT_WITH_PRIMED_SINK", "20261205.3")
+    monkeypatch.setattr(cli, "is_admin", lambda: False)
+    monkeypatch.setattr(cli, "pick_mode", lambda asked: ("user-unit", False, ""))
+    asked = []
+
+    def run_as_admin(inner, why):
+        asked.append((inner, why))
+        return cli._do(cli._inner_parser().parse_args(inner[1:]))
+
+    monkeypatch.setattr(cli, "run_as_admin", run_as_admin)
+    monkeypatch.setattr(box.linux, "connect_lines", lambda record: [])
+    monkeypatch.setattr(box.linux, "install_hints", lambda record: [])
+
+    def kit(version, release):
+        server = newer(box, version, release)
+        (server.path / "KIT_RELEASE").write_text(release + "\n", encoding="utf-8")
+        monkeypatch.setattr(bundle, "SERVER", server.path)
+
+    def camera_steps():
+        return [inner for inner, _ in asked if inner[:2] == ["_do", "camera"]]
+
+    kit("20261205.1", "20261205.2")  # a server that refuses a primed camera: no primer
+    assert cli.main(["install", "--enable-camera"]) == 0
+    assert rec.load(tmp_path / "user").camera and not cam.PRIME_RULE.exists()
+    asked.clear()
+    kit("20261205.2", "20261205.3")  # the plain update: the step again, now with the primer
+    assert cli.main(["install"]) == 0
+    assert [s[-1] for s in camera_steps()] == ["--enable-camera"]
+    assert cam.PRIME_RULE.exists() and cam.up_to_date("20261205.3")
+    assert rec.load(tmp_path / "user").camera
+    asked.clear()
+    assert cli.main(["install"]) == 0  # the same kit again: its files are this kit's, no step, no sudo
+    assert camera_steps() == []
+    asked.clear()
+    kit("20261205.0", "20261205.1")  # an older kit coming back: the step takes the primer back
+    assert cli.main(["install"]) == 0
+    assert [s[-1] for s in camera_steps()] == ["--enable-camera"] and not cam.PRIME_RULE.exists()
+
+
+def test_an_update_of_a_user_unit_with_the_camera_off_runs_no_camera_step(box, host, monkeypatch, tmp_path):
+    from rdp_kit_server import bundle, cli
+
+    monkeypatch.setattr(bundle, "SERVER", box.server.path)
+    monkeypatch.setattr(cli, "is_admin", lambda: False)
+    monkeypatch.setattr(cli, "pick_mode", lambda asked: ("user-unit", False, ""))
+    monkeypatch.setattr(cli, "run_as_admin", lambda inner, why: pytest.fail(f"no sudo: {inner}"))
+    monkeypatch.setattr(box.linux, "connect_lines", lambda record: [])
+    monkeypatch.setattr(box.linux, "install_hints", lambda record: [])
+    assert cli.main(["install"]) == 0
+    assert cli.main(["install"]) == 0
+    assert not rec.load(tmp_path / "user").camera and not cam.LOAD_FILE.exists()
+
+
 def test_an_update_asking_for_a_missing_module_stops_before_the_server_does(box, host):
     linux = box.linux
     linux.install("sesman", None, box.server, for_user="alice")
