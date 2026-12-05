@@ -56,9 +56,11 @@ VIDEO4LINUX = Path("/sys/class/video4linux")
 PROC = Path("/proc")
 GROUP = "video"
 LOAD_NOW = f"sudo modprobe v4l2loopback {OPTIONS}"
-# the first kit whose server takes a primed camera (FreeRDP 88fba028e, "take a v4l2loopback device
-# primed with keep_format"); None until a kit carries it: never primed. The release manager sets it.
-FIRST_KIT_WITH_PRIMED_SINK: str | None = None
+# the first kit whose server takes a primed camera: kit 20261205.3, whose server is FreeRDP
+# release-20261205.2 (b156e51b, with 9c7f5db47 "camera: take a v4l2loopback device primed with
+# keep_format", the pick of 88fba028e); an older kit's server refuses a primed device. None would
+# mean: no kit yet, never primed. The release manager sets it.
+FIRST_KIT_WITH_PRIMED_SINK: str | None = "20261205.3"
 PRIME_SIZE = (1280, 720, 30)  # the server's camera by default (FreeRDP shadow_camera.c:69-71)
 PRIME_SCRIPT = Path("/usr/local/lib/rdp-kit-server/camera-prime.py")
 PRIME_RULE = Path("/etc/udev/rules.d/72-freerdp-camera.rules")

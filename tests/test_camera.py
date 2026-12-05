@@ -418,6 +418,15 @@ def test_a_prime_rule_that_is_not_ours_stops_before_changing_anything(host, tmp_
     assert not cam.LOAD_FILE.exists()
 
 
+def test_kit_20261205_3_is_the_first_whose_server_takes_a_primed_camera(monkeypatch):
+    """The gate as shipped (the host fixture sets it to None): kit 20261205.3 carries FreeRDP
+    release-20261205.2, the first server that takes a primed device; older kits get no prime."""
+    assert cam.FIRST_KIT_WITH_PRIMED_SINK == "20261205.3"
+    assert not cam.primes("20261205.2") and not cam.primes("20261204.9") and not cam.primes("")
+    assert not cam.primes("a kit") and cam.primes("20261205.3") and cam.primes("20261205.10")
+    assert cam.primes("20261206.1")
+
+
 def test_doctor_says_whether_it_is_a_camera_after_a_restart(host, monkeypatch, tmp_path):
     host["load"]("FreeRDP Camera")
     monkeypatch.setattr(cam.os, "access", lambda path, mode: True)
