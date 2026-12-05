@@ -6,6 +6,21 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261205.3
+
+- The server of rdp-release-kit 20261205.3 (FreeRDP 20261205.2). Windows: H.264 and AV1 are encoded on the graphics
+  card first (Media Foundation's hardware H.264; AV1 through D3D12), each checked once against a software reference.
+- Linux: H.264 4:2:0 from the graphics card through VA-API, so Windows' own Remote Desktop and Windows App, which take
+  H.264 but not AV1, get video from a Linux server with such a card. Without one the server offers no H.264, as before,
+  and `doctor` now says why and what to do (install libva, join the render group, no graphics card on a virtual
+  machine, a card without an H.264 encoder); it says the same for HEVC. `--enable-h264` and `--disable-h264` now
+  matter on Linux when the card can encode H.264.
+  <!-- on update linux: H.264 now comes from the graphics card where VA-API can encode it; run doctor to see whether this computer can, and why not. -->
+- Camera after a restart, now on: with `--enable-camera`, "FreeRDP Camera" is a camera from the moment it appears, so
+  PipeWire apps that start before the server (after a restart, at sign-in) see it too. An update turns it on by itself
+  with the session manager; with a systemd user unit, run `install --enable-camera` once (`doctor` says so).
+  <!-- on update linux: the RDP camera is now a camera from the start, also after a restart; if this server runs as a systemd user unit, run install --enable-camera once. -->
+
 ## 20261205.2
 
 - The server of rdp-release-kit 20261205.2 (FreeRDP 20261205.1). Linux: with AV1 and AV2 the server now tells the
