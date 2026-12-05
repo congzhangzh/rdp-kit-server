@@ -182,10 +182,13 @@ def state_items(base: Path, state: Path) -> list[tuple[str, str]]:
     return [*items, ("state", str(state))]
 
 
-# what the server makes in its folder on its first start: its TLS certificate (FreeRDP's
-# shadow_server.c, CertificateFile and PrivateKeyFile). Anything else there is not ours:
-# shadow.conf is its administrator's own settings (the USB switch, the camera, PipeWire).
-SERVER_MADE = ("shadow.crt", "shadow.key")
+# what the server makes in its folder: its TLS certificate on its first start (FreeRDP's
+# shadow_server.c, CertificateFile and PrivateKeyFile), and since FreeRDP release-20261205.2 (kit
+# 20261205.3) the quality floor's verdicts on the GPU's encoders (shadow_encode_floor.c,
+# floor_saved_path: <config>/shadow/encode-floor.txt, the same folder on Linux, Windows and macOS).
+# Anything else there is not ours: shadow.conf is its administrator's own settings (the USB switch,
+# the camera, PipeWire).
+SERVER_MADE = ("shadow.crt", "shadow.key", "encode-floor.txt")
 
 
 def remove_state(kind: str, path: Path) -> bool:
