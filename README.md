@@ -145,9 +145,11 @@ It removes exactly what install added (it kept a record), nothing else.
 - **Camera:** clients can share their camera into this desktop: Windows 11 and Windows Server 2025, and Linux with
   v4l2loopback. On Linux, `uvx rdp-kit-server install --enable-camera` sets it up (off by default): it loads
   v4l2loopback as "FreeRDP Camera", now and at every start, and adds you to the group `video`; then sign out completely
-  (or restart) once. `--disable-camera` takes it back, and uninstall removes it. It changes the system, so install asks
-  for your password once (sudo) for that part, in every mode. If the v4l2loopback package isn't installed, install
-  prints the command for your distribution. On macOS: not yet (it needs two Apple profiles and a test on a real Mac).
+  (or restart) once. An app that starts by itself when you sign in may open the camera before it is ready and show no
+  picture; close it and open it again. Browsers find the camera by themselves. `--disable-camera` takes it back, and
+  uninstall removes it. It changes the system, so install asks for your password once (sudo) for that part, in every
+  mode. If the v4l2loopback package isn't installed, install prints the command for your distribution. On macOS: not
+  yet (it needs two Apple profiles and a test on a real Mac).
 - **USB from clients (Linux, preview):** `uvx rdp-kit-server install --enable-usb=0781:5581,046d:c52b`: list each device
   as vid:pid (`lsusb` on a Linux client or `usbipd list` on a Windows client shows them). Sign out and back in once.
   `--disable-usb` takes it back.
@@ -294,7 +296,7 @@ uvx rdp-kit-server uninstall
 - **macOS：** FreeRDP Shadow 需要两项权限：“录屏与系统录音”和“辅助功能”。缺少时，如果你就在这台 Mac 前，install 会替你打开“系统设置”里的这两处，在那里允许 FreeRDP Shadow 即可。尚未允许时 `doctor` 会提示。已使用 Developer ID 签名：之后的更新应当会保留权限。从较早的未签名版本第一次更新时会再询问一次：先删除旧的 FreeRDP Shadow 条目（−），再允许新的。
 - **更新：** 再次运行 install 会就地更新，并保留你的选择。使用会话管理器时，更新会让已连接的客户端短暂断开；会话本身还在，可以马上重新连接。有客户端连接时，install 会先问你。新设置会在用户的服务器下次启动时生效：没有客户端连接的用户在下次连接时生效，其他用户在注销之后生效。如果你以前的某个设置文件会让新选项不起作用，install 会先问你，再把它移到一边；uninstall 会把它放回去。
 - **安全地更新。** 想先看看更新会改什么、又不做任何改动：`uvx rdp-kit-server install --dry-run`（不需要管理员权限）。在 Linux 和 Windows 上，每次更新都会保留之前的版本；macOS 上暂时还不会：在那里 `rollback` 会打印出安装之前版本的命令。`uvx rdp-kit-server rollback` 一条命令就能换回（`rollback --dry-run` 显示它会做什么；再运行一次 `rollback` 就回到较新的版本）。你的桌面选择和会话永远不会被动；已连接的客户端会断开片刻。
-- **摄像头：** 客户端可以把摄像头共享到这个桌面：Windows 11 和 Windows Server 2025，以及装有 v4l2loopback 的 Linux。在 Linux 上，`uvx rdp-kit-server install --enable-camera` 会把它设置好（默认关闭）：以“FreeRDP Camera”的名字加载 v4l2loopback，现在和以后每次开机都会加载，并把你加入 `video` 组；之后请完全注销一次（或重启）。`--disable-camera` 撤销它，uninstall 会把它删掉。它会改动系统，所以在任何模式下，install 都会为这一步向你要一次密码（sudo）。如果没有装 v4l2loopback 软件包，install 会打印适合你的发行版的安装命令。macOS：暂不支持（需要两个 Apple 描述文件，并在真实的 Mac 上测试）。
+- **摄像头：** 客户端可以把摄像头共享到这个桌面：Windows 11 和 Windows Server 2025，以及装有 v4l2loopback 的 Linux。在 Linux 上，`uvx rdp-kit-server install --enable-camera` 会把它设置好（默认关闭）：以“FreeRDP Camera”的名字加载 v4l2loopback，现在和以后每次开机都会加载，并把你加入 `video` 组；之后请完全注销一次（或重启）。登录时自动启动的应用可能在摄像头准备好之前就打开它，结果没有画面；关掉再打开即可。浏览器会自己找到摄像头。`--disable-camera` 撤销它，uninstall 会把它删掉。它会改动系统，所以在任何模式下，install 都会为这一步向你要一次密码（sudo）。如果没有装 v4l2loopback 软件包，install 会打印适合你的发行版的安装命令。macOS：暂不支持（需要两个 Apple 描述文件，并在真实的 Mac 上测试）。
 - **客户端 USB（Linux，预览）：** `uvx rdp-kit-server install --enable-usb=0781:5581,046d:c52b`：每个设备写成 vid:pid（在 Linux 客户端用 `lsusb`、在 Windows 客户端用 `usbipd list` 查看）。之后注销再登录一次。`--disable-usb` 可以撤销。
 - **共享驱动器（Linux，预览）：** 客户端共享的文件夹或驱动器在连接期间会出现在 `~/RemoteDrives/<名字>`，断开后就消失。它是你自己的挂载，这台电脑上的其他人看不到。要共享，可以用 RDP Kit Client 的“设备”页 → “共享文件夹”；或者 FreeRDP 的 `/drive:<名字>,<文件夹>`；或者 Windows 远程桌面的“本地资源 → 详细信息… → 驱动器”。它需要软件包 `fuse3`；缺少时 `doctor` 会告诉你。
 - **已锁定的桌面：** 如果你的 GNOME 桌面已锁定，用你账户的密码通过 RDP 登录会把它解锁，你只需要输入一次密码。这时这台电脑自己的屏幕也会显示解锁后的桌面：坐在它前面的任何人都能看到并使用它。断开连接后它会重新锁定。
@@ -404,7 +406,7 @@ uvx rdp-kit-server uninstall
 - **macOS：** FreeRDP Shadow には二つの許可が必要です：画面収録とシステムオーディオ録音、およびアクセシビリティ。足りないときに Mac の前にいれば、install がシステム設定の両方の画面を開くので、そこで FreeRDP Shadow を許可してください。未許可なら `doctor` が知らせます。Developer ID で署名済み：以降の更新では許可が保持されるはずです。署名のない以前の版からの最初の更新では、もう一度確認されます。古い FreeRDP Shadow の項目を削除し（−）、新しいものを許可してください。
 - **更新：** install をもう一度実行すると、その場で更新され、選んだ設定は保たれます。セッションマネージャーでは、更新すると接続中のクライアントが一瞬切断されます。セッションはそのまま残り、すぐに接続し直せます。クライアントが接続しているときは、install が先に確認します。新しい設定は、そのユーザーのサーバーが次に起動したときに反映されます。クライアントが接続していないユーザーは次の接続で、ほかのユーザーはサインアウトした後です。以前の設定ファイルのせいで新しいオプションが効かない場合、install は確認してからそれを脇へ移し、uninstall で元に戻します。
 - **安全に更新する。** 何も変えずに、更新で何が変わるかを見るには：`uvx rdp-kit-server install --dry-run`（管理者権限は不要）。Linux と Windows では、更新のたびに前のバージョンが保存されます。macOS ではまだです。macOS の `rollback` は、前のバージョンを入れるコマンドを表示します。`uvx rdp-kit-server rollback` の一つのコマンドで戻せます（`rollback --dry-run` で何をするかを表示、もう一度 `rollback` で新しい方に戻ります）。デスクトップの選択とセッションには一切触れません。接続中のクライアントは一瞬切断されます。
-- **カメラ：** クライアントのカメラをこのデスクトップで使えます：Windows 11 と Windows Server 2025、v4l2loopback を入れた Linux。Linux では `uvx rdp-kit-server install --enable-camera` で準備できます（既定はオフ）。v4l2loopback を「FreeRDP Camera」として今すぐと起動のたびに読み込み、あなたをグループ `video` に加えます。そのあと一度、完全にサインアウト（または再起動）してください。`--disable-camera` で元に戻り、uninstall で取り除かれます。システムを変更するので、どのモードでも install はその部分のために一度だけパスワード（sudo）を求めます。v4l2loopback のパッケージが入っていない場合は、install がお使いのディストリビューション用のコマンドを表示します。macOS：まだ未対応です（Apple のプロファイル2つと、実機の Mac でのテストが必要です）。
+- **カメラ：** クライアントのカメラをこのデスクトップで使えます：Windows 11 と Windows Server 2025、v4l2loopback を入れた Linux。Linux では `uvx rdp-kit-server install --enable-camera` で準備できます（既定はオフ）。v4l2loopback を「FreeRDP Camera」として今すぐと起動のたびに読み込み、あなたをグループ `video` に加えます。そのあと一度、完全にサインアウト（または再起動）してください。サインイン時に自動で起動するアプリは、カメラの準備ができる前に開いて映像が出ないことがあります。その場合は閉じて開き直してください。ブラウザーは自分でカメラを見つけます。`--disable-camera` で元に戻り、uninstall で取り除かれます。システムを変更するので、どのモードでも install はその部分のために一度だけパスワード（sudo）を求めます。v4l2loopback のパッケージが入っていない場合は、install がお使いのディストリビューション用のコマンドを表示します。macOS：まだ未対応です（Apple のプロファイル2つと、実機の Mac でのテストが必要です）。
 - **クライアントからの USB（Linux、プレビュー）：** `uvx rdp-kit-server install --enable-usb=0781:5581,046d:c52b`：各機器を vid:pid で指定します（Linux クライアントでは `lsusb`、Windows クライアントでは `usbipd list` で表示されます）。その後、一度サインアウトしてサインインし直してください。`--disable-usb` で元に戻ります。
 - **共有ドライブ（Linux、プレビュー）：** クライアントが共有したフォルダーやドライブは、接続中は `~/RemoteDrives/<名前>` に現れ、切断すると消えます。あなた自身のマウントなので、このコンピューターのほかの人には見えません。共有するには、RDP Kit Client の「デバイス」タブ →「共有フォルダー」、FreeRDP の `/drive:<名前>,<フォルダー>`、または Windows のリモート デスクトップの「ローカル リソース → 詳細 → ドライブ」を使います。パッケージ `fuse3` が必要で、ないときは `doctor` が教えてくれます。
 - **ロックされたデスクトップ：** GNOME のデスクトップがロックされていても、自分のアカウントのパスワードで RDP からログインするとロックが解除されるので、パスワードは一度だけ入力すれば済みます。このとき、このコンピューター自体の画面にもロック解除されたデスクトップが表示されます。その前にいる人は誰でも見たり操作したりできます。切断すると再びロックされます。
@@ -573,10 +575,12 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
 - **Caméra :** les clients peuvent partager leur caméra dans ce bureau : Windows 11 et Windows Server 2025, et Linux
   avec v4l2loopback. Sous Linux, `uvx rdp-kit-server install --enable-camera` la prépare (désactivé par défaut) : il
   charge v4l2loopback sous le nom « FreeRDP Camera », maintenant et à chaque démarrage, et vous ajoute au groupe
-  `video` ; déconnectez-vous ensuite complètement une fois (ou redémarrez). `--disable-camera` l’annule, et uninstall
-  le retire. Comme cela modifie le système, install vous demande une fois votre mot de passe (sudo) pour cette partie,
-  quel que soit le mode. Si le paquet v4l2loopback n’est pas installé, install affiche la commande pour votre
-  distribution. Sous macOS : pas encore (il faut deux profils Apple et un test sur un vrai Mac).
+  `video` ; déconnectez-vous ensuite complètement une fois (ou redémarrez). Une application lancée automatiquement à
+  l’ouverture de session peut ouvrir la caméra avant qu’elle soit prête et n’afficher aucune image. Fermez-la puis
+  rouvrez-la. Les navigateurs retrouvent la caméra d’eux-mêmes. `--disable-camera` l’annule, et uninstall le retire.
+  Comme cela modifie le système, install vous demande une fois votre mot de passe (sudo) pour cette partie, quel que
+  soit le mode. Si le paquet v4l2loopback n’est pas installé, install affiche la commande pour votre distribution.
+  Sous macOS : pas encore (il faut deux profils Apple et un test sur un vrai Mac).
 - **USB des clients (Linux, préversion) :** `uvx rdp-kit-server install --enable-usb=0781:5581,046d:c52b` : indiquez
   chaque périphérique en vid:pid (`lsusb` sur un client Linux ou `usbipd list` sur un client Windows les affiche).
   Déconnectez-vous puis reconnectez-vous une fois. `--disable-usb` annule cela.
