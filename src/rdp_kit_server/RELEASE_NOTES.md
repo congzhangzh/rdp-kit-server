@@ -6,6 +6,22 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261205.2
+
+- The server of rdp-release-kit 20261205.2 (FreeRDP 20261205.1). Linux: with AV1 and AV2 the server now tells the
+  viewer which parts of the screen changed, instead of the whole screen every frame, so the viewer redraws less and a
+  typed letter shows sooner while a video plays.
+- Camera on Linux: apps that use PipeWire (GNOME Snapshot, browsers through the camera portal) now see
+  "FreeRDP Camera" in an RDP session. Before, an RDP session has no seat, so WirePlumber never looked for cameras and
+  the server never got a reader. `--enable-camera` now writes a WirePlumber setting for it, and `doctor` says when
+  PipeWire apps can't see the camera and why.
+  <!-- on update linux: the RDP camera now shows in PipeWire apps; sign out and in once (or run: systemctl --user restart wireplumber) so WirePlumber reads its new setting. -->
+- Camera after a restart (prepared, not on yet): the camera device can be made a camera from the moment it appears,
+  so apps that start before the server see it too. It turns on with a later kit whose server takes such a device;
+  until then `doctor` says which kit brings it.
+- H.264 stays 4:2:0 by default on every system, Linux included (`--enable-h264=444` still turns 4:4:4 on). Nothing
+  changes today: the Linux server has no H.264 encoder yet.
+
 ## 20261205.1
 
 - The server of rdp-release-kit 20261205.1 (FreeRDP 20261204.4). The first connection no longer waits: when the session
