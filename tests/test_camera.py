@@ -23,6 +23,8 @@ def host(monkeypatch, tmp_path):
     etc = tmp_path / "etc"
     monkeypatch.setattr(cam, "LOAD_FILE", etc / "modules-load.d" / "freerdp-camera.conf")
     monkeypatch.setattr(cam, "OPTIONS_FILE", etc / "modprobe.d" / "freerdp-camera.conf")
+    monkeypatch.setattr(cam, "WP_DROPIN", etc / "wireplumber" / "wireplumber.conf.d" / "80-freerdp-camera.conf")
+    monkeypatch.setattr(cam, "PROC", tmp_path / "proc")
     monkeypatch.setattr(cam, "MODPROBE_D", etc / "modprobe.d")
     monkeypatch.setattr(cam, "SYS_MODULE", tmp_path / "sys" / "module" / "v4l2loopback")
     monkeypatch.setattr(cam, "VIDEO4LINUX", tmp_path / "sys" / "class" / "video4linux")
@@ -63,7 +65,7 @@ def _record(tmp_path):
     return record
 
 
-def test_enable_loads_it_writes_both_files_and_adds_the_user(host, tmp_path):
+def test_enable_loads_it_writes_its_files_and_adds_the_user(host, tmp_path):
     record = _record(tmp_path)
     cam.enable(record, "alice", "apt")
     assert cam.LOAD_FILE.read_text(encoding="utf-8").endswith("\nv4l2loopback\n")
@@ -73,10 +75,11 @@ def test_enable_loads_it_writes_both_files_and_adds_the_user(host, tmp_path):
     assert ["usermod", "-aG", "video", "alice"] in host["ran"]
     assert cam.ours() == "video0"
     kinds = [(i["kind"], i.get("path") or i.get("user")) for i in rec.load(tmp_path / "system").items]
-    assert kinds == [("camera-file", str(cam.LOAD_FILE)), ("camera-file", str(cam.OPTIONS_FILE)), ("member", "alice")]
+    assert kinds == [("camera-file", str(cam.LOAD_FILE)), ("camera-file", str(cam.OPTIONS_FILE)),
+                     ("camera-file", str(cam.WP_DROPIN)), ("member", "alice")]
     # again (an update): nothing twice
     cam.enable(record, "alice", "apt")
-    assert len(record.items) == 3 and host["ran"].count(["usermod", "-aG", "video", "alice"]) == 1
+    assert len(record.items) == 4 and host["ran"].count(["usermod", "-aG", "video", "alice"]) == 1
 
 
 def test_a_module_loaded_without_the_name_is_reloaded_or_waits_for_a_restart(host, tmp_path, capsys):
@@ -85,7 +88,8 @@ def test_a_module_loaded_without_the_name_is_reloaded_or_waits_for_a_restart(hos
     assert ["modprobe", "-r", "v4l2loopback"] in host["ran"] and cam.ours() == "video0"
 
     cam.LOAD_FILE.unlink()
-    cam.OPTIONS_FILE.unlink()  # another install, from scratch
+    cam.OPTIONS_FILE.unlink()
+    cam.WP_DROPIN.unlink()  # another install, from scratch
     host["load"]("OBS Virtual Camera")
     host["busy"] = True
     cam.enable(_record(tmp_path / "b"), None, "apt")
@@ -123,7 +127,7 @@ def test_disable_takes_back_only_its_own(host, tmp_path):
         cam.disable(record, linux.undo)
     finally:
         linux.run = monkeypatch_run
-    assert not cam.LOAD_FILE.exists() and not cam.OPTIONS_FILE.exists()
+    assert not cam.LOAD_FILE.exists() and not cam.OPTIONS_FILE.exists() and not cam.WP_DROPIN.exists()
     assert ["gpasswd", "-d", "alice", "video"] in ran
     assert [i["kind"] for i in rec.load(tmp_path / "system").items] == ["dir"]
 
@@ -143,6 +147,7 @@ def test_doctor_names_each_state(host, monkeypatch):
     assert (c.status, c.fix) == (INFO, 'sudo usermod -aG video "$USER", then sign out completely (or restart)')
     assert "your user can't open /dev/video0 (\"FreeRDP Camera\")" in c.text
     monkeypatch.setattr(cam.os, "access", lambda path, mode: True)
+    monkeypatch.setattr(cam, "wireplumber_watches_cameras", lambda: True)
     assert cam.check("alice", "apt") == cam.Check("camera", OK, '/dev/video0 is "FreeRDP Camera"')
 
 
@@ -171,7 +176,7 @@ def test_the_camera_step_has_a_record_of_its_own(box, host, monkeypatch, tmp_pat
     folder = linux.record_dir(linux.CAMERA)
     assert folder == tmp_path / "system" / "camera"
     record = rec.load(folder)
-    assert record.camera and [i["kind"] for i in record.items] == ["camera-file", "camera-file", "member"]
+    assert record.camera and [i["kind"] for i in record.items] == ["camera-file"] * 3 + ["member"]
     assert cam.OPTIONS_FILE.exists() and "alice" in host["members"]
     monkeypatch.setattr(linux, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, "", ""))
     linux.camera_step(False, "alice")
@@ -249,3 +254,52 @@ def test_a_loaded_module_is_installed_without_asking_modinfo(host):
     host["installed"] = False
     host["load"]("FreeRDP Camera")
     assert cam.module_installed() and not any(cmd[0] == "modinfo" for cmd in host["ran"])
+
+
+def _wireplumber(pid, maps):
+    proc = cam.PROC / str(pid)
+    proc.mkdir(parents=True)
+    (proc / "comm").write_text("wireplumber\n", encoding="utf-8")
+    (proc / "maps").write_text(maps, encoding="utf-8")
+
+
+def test_wireplumber_watches_cameras_without_a_seat(host, tmp_path, capsys):
+    """An RDP session of the session manager has no seat, and WirePlumber starts its camera monitor
+    only for a user with an active seat: no PipeWire app saw any camera there (his host, 2026-12-05)."""
+    record = _record(tmp_path)
+    cam.enable(record, None, "apt")
+    assert cam.WP_DROPIN.read_text(encoding="utf-8").endswith(
+        "wireplumber.profiles = {\n  main = {\n    monitor.camera.seat-monitoring = disabled\n  }\n}\n")
+    assert "PipeWire apps see the camera from the next sign-in (or now, as that user: " \
+           "systemctl --user restart wireplumber)" in capsys.readouterr().out
+    cam.enable(record, None, "apt")  # there already (an update): said once
+    assert "next sign-in" not in capsys.readouterr().out
+
+
+def test_a_wireplumber_setting_that_is_not_ours_stops_before_changing_anything(host, tmp_path):
+    cam.WP_DROPIN.parent.mkdir(parents=True)
+    cam.WP_DROPIN.write_text("# a person's own\n", encoding="utf-8")
+    with pytest.raises(Stop, match="rdp-kit-server did not write it"):
+        cam.enable(_record(tmp_path), "alice", "apt")
+    assert not cam.LOAD_FILE.exists() and not cam.OPTIONS_FILE.exists()
+
+
+def test_doctor_says_when_pipewire_apps_cannot_see_it(host, monkeypatch):
+    host["load"]("FreeRDP Camera")
+    monkeypatch.setattr(cam.os, "access", lambda path, mode: True)
+    assert cam.wireplumber_watches_cameras() is None  # no WirePlumber of this user
+    c = cam.check("alice", "apt")
+    assert c.status == INFO and "an RDP session has none" in c.text and "GNOME Snapshot" in c.text
+    assert c.fix.endswith(f"install --enable-camera (it writes {cam.WP_DROPIN})")
+    _wireplumber(4242, "7f00 r-xp /usr/lib/x86_64-linux-gnu/spa-0.2/alsa/libspa-alsa.so\n")
+    assert cam.wireplumber_watches_cameras() is False
+    cam.WP_DROPIN.parent.mkdir(parents=True)
+    cam.WP_DROPIN.write_text(cam.WP_TEXT, encoding="utf-8")
+    c = cam.check("alice", "apt")  # the setting is there, the running one predates it
+    assert (c.status, c.fix) == (INFO, "systemctl --user restart wireplumber") and "started before" in c.text
+    (cam.PROC / "4242" / "maps").write_text("7f00 r-xp /usr/lib/x86_64-linux-gnu/spa-0.2/v4l2/libspa-v4l2.so\n",
+                                            encoding="utf-8")
+    assert cam.wireplumber_watches_cameras() is True
+    assert cam.check("alice", "apt") == cam.Check("camera", OK, '/dev/video0 is "FreeRDP Camera"')
+    cam.WP_DROPIN.unlink()  # a user's own setting (his host): the running monitor is what counts
+    assert cam.check("alice", "apt").status == OK

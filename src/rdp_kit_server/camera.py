@@ -2,13 +2,22 @@
 
 install --enable-camera (off by default: a kernel module, Boss Cong's word 2026-12-01) does what
 README.txt tells a person to do: loads v4l2loopback now with the camera's name, writes the two
-files that load it at every boot, and adds the user to the group "video" (the device is
-root:video 0660, and the shadow server runs as that user). Each is recorded; uninstall and
+files that load it at every boot, a WirePlumber setting that lets PipeWire see it in an RDP
+session, and adds the user to the group "video" (the device is root:video 0660, and the shadow
+server runs as that user). Each is recorded; uninstall and
 --disable-camera take them back. The module itself is the distribution's (never installed
 here), and it stays loaded until the next restart.
 
 Why it doesn't load by itself: v4l2loopback is a virtual device with no hardware, so udev never
 asks for it, and Debian's package builds it but leaves loading it to the user.
+
+Why the WirePlumber setting: apps that find cameras through PipeWire (GNOME Snapshot, browsers
+through the camera portal) see only what WirePlumber's camera monitor adds, and WirePlumber
+starts that monitor only for a user with an active seat ("seat-monitoring"; its logind module
+calls a user with no active seat "online"). A session of the session manager has no seat, so no
+camera at all showed up there, the server never saw an app read "FreeRDP Camera", and never asked
+a client for a frame (his host, 2026-12-05: "0 client frames"). With the monitor on without a
+seat, the same host read 84 frames from a Windows client's camera through PipeWire.
 """
 
 from __future__ import annotations
@@ -27,9 +36,15 @@ OPTIONS_FILE = Path("/etc/modprobe.d/freerdp-camera.conf")
 LOAD_TEXT = "# rdp-kit-server install --enable-camera: a client's camera as \"FreeRDP Camera\"\nv4l2loopback\n"
 OPTIONS_TEXT = (f"# rdp-kit-server install --enable-camera: a client's camera as \"{LABEL}\"\n"
                 f"options v4l2loopback {OPTIONS}\n")
+WP_DROPIN = Path("/etc/wireplumber/wireplumber.conf.d/80-freerdp-camera.conf")
+WP_TEXT = ("# rdp-kit-server install --enable-camera: WirePlumber's camera monitor runs without an active\n"
+           "# seat too, so \"FreeRDP Camera\" shows up in PipeWire apps in an RDP session (which has no seat)\n"
+           "wireplumber.profiles = {\n  main = {\n    monitor.camera.seat-monitoring = disabled\n  }\n}\n")
+WP_RESTART = "systemctl --user restart wireplumber"
 MODPROBE_D = Path("/etc/modprobe.d")
 SYS_MODULE = Path("/sys/module/v4l2loopback")
 VIDEO4LINUX = Path("/sys/class/video4linux")
+PROC = Path("/proc")
 GROUP = "video"
 LOAD_NOW = f"sudo modprobe v4l2loopback {OPTIONS}"
 
@@ -104,7 +119,7 @@ def precheck(items: list[dict], tool: str) -> None:
     if others:
         raise Stop(f"{', '.join(map(str, others))} already sets options for v4l2loopback; two sets would "
                    f"fight. Add card_label=\"{LABEL}\" there by hand, or remove it, then run install again")
-    for path in (LOAD_FILE, OPTIONS_FILE):
+    for path in (LOAD_FILE, OPTIONS_FILE, WP_DROPIN):
         mine = any(i["kind"] == "camera-file" and i["path"] == str(path) for i in items)
         if path.exists() and not mine:
             raise Stop(f"{path} is there, but rdp-kit-server did not write it: remove it first, or leave "
@@ -115,11 +130,14 @@ def enable(record, user: str | None, tool: str) -> None:
     """--enable-camera, as root (precheck again: nothing is written when it stops)."""
     precheck(record.items, tool)
     say("== the camera (v4l2loopback as \"FreeRDP Camera\")")
-    for path, text in ((LOAD_FILE, LOAD_TEXT), (OPTIONS_FILE, OPTIONS_TEXT)):
+    wireplumber_new = not WP_DROPIN.exists()
+    for path, text in ((LOAD_FILE, LOAD_TEXT), (OPTIONS_FILE, OPTIONS_TEXT), (WP_DROPIN, WP_TEXT)):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         os.chmod(path, 0o644)
         _done(record, "camera-file", path=str(path))
+    if wireplumber_new:  # a running WirePlumber reads its settings only when it starts
+        say(f"   PipeWire apps see the camera from the next sign-in (or now, as that user: {WP_RESTART})")
     if not ours():
         if loaded():  # loaded without the name: only a reload gives it one
             if run(["modprobe", "-r", "v4l2loopback"], check=False).returncode != 0:
@@ -156,6 +174,25 @@ def _done(record, kind: str, **what) -> None:
         record.add(kind, **what)
 
 
+def wireplumber_watches_cameras() -> bool | None:
+    """Whether this user's running WirePlumber has its camera monitor (it loads libspa-v4l2 for
+    it); None when no WirePlumber of this user runs or /proc can't tell."""
+    found = None
+    for proc in PROC.glob("[0-9]*"):
+        try:
+            if proc.stat().st_uid != os.getuid():
+                continue
+            if (proc / "comm").read_text(encoding="utf-8").strip() != "wireplumber":
+                continue
+            maps = (proc / "maps").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if "libspa-v4l2" in maps:
+            return True
+        found = False
+    return found
+
+
 def check(me: str, tool: str) -> Check:
     """doctor's camera line: optional, so info at most."""
     dev = ours()
@@ -165,6 +202,14 @@ def check(me: str, tool: str) -> Check:
             return Check("camera", INFO, f"your user can't open {path} (\"{LABEL}\"): a client's camera "
                          "won't show up here (optional)",
                          'sudo usermod -aG video "$USER", then sign out completely (or restart)')
+        if not WP_DROPIN.exists() and wireplumber_watches_cameras() is not True:
+            return Check("camera", INFO, f"{path} is \"{LABEL}\", but WirePlumber watches cameras only for a "
+                         "user with an active seat, and an RDP session has none: apps that find cameras through "
+                         "PipeWire (GNOME Snapshot, browsers through the camera portal) won't show it (optional)",
+                         f"{TOOL} install --enable-camera (it writes {WP_DROPIN})")
+        if wireplumber_watches_cameras() is False:
+            return Check("camera", INFO, f"{path} is \"{LABEL}\", but your WirePlumber started before its camera "
+                         "setting: PipeWire apps won't show it until it restarts (optional)", WP_RESTART)
         return Check("camera", OK, f"{path} is \"{LABEL}\"")
     enable_hint = f"; at every boot: {TOOL} install --enable-camera"
     if loaded():

@@ -693,6 +693,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     unchanged = bool(old) and not hand and not dropins and previous.same_server(old, server, opt, server.path) \
         and unit_now == text.encode("utf-8") and lis.of(old) == listen and old.udp == udp and old.quic == quic_on \
         and codecs.of(old) == chosen and old.camera == camera_on and (mode != "sesman" or cc.had(old) == cc_on) \
+        and (not camera_on or mode != "sesman" or cam.WP_DROPIN.exists()) \
         and list(old.usb) == usb_on \
         and not (firewall and not any(i["kind"] == fw.KIND for i in old.items)) \
         and (not headless_user or headless_user in _group_members(HEADLESS)) \

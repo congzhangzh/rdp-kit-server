@@ -343,6 +343,7 @@ def test_the_camera_the_update_turned_off_is_turned_on_again(box, monkeypatch, c
     load, options = box.tmp / "etc" / "modules-load.d" / "x.conf", box.tmp / "etc" / "modprobe.d" / "x.conf"
     monkeypatch.setattr(cam, "LOAD_FILE", load)
     monkeypatch.setattr(cam, "OPTIONS_FILE", options)
+    monkeypatch.setattr(cam, "WP_DROPIN", box.tmp / "etc" / "wireplumber" / "x.conf")
     monkeypatch.setattr(cam, "module_installed", lambda: True)
     monkeypatch.setattr(cam, "other_options", lambda: [])
     monkeypatch.setattr(cam, "ours", lambda: "video9")
