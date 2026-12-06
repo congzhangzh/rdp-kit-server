@@ -6,7 +6,12 @@ put back by rollback. Only listed devices: there is no "all"."""
 
 from __future__ import annotations
 
+import getpass
+import json
+import os
+import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 from test_safe_update import newer, old_bundle, snapshot
@@ -29,7 +34,10 @@ def host(monkeypatch, tmp_path):
     etc = tmp_path / "etc"
     monkeypatch.setattr(usbhost, "LOAD_FILE", etc / "modules-load.d" / "freerdp-usb.conf")
     monkeypatch.setattr(usbhost, "RULE_FILE", etc / "udev" / "rules.d" / "70-freerdp-usb-host.rules")
-    monkeypatch.setattr(usbhost, "FILES", (usbhost.LOAD_FILE, usbhost.RULE_FILE))
+    monkeypatch.setattr(usbhost, "HELPER_FILE", tmp_path / "usr" / "local" / "libexec" / "rdp-kit-server-usb-owner")
+    monkeypatch.setattr(usbhost, "POLKIT_FILE", etc / "polkit-1" / "rules.d" / "49-rdp-kit-server-usb.rules")
+    monkeypatch.setattr(usbhost, "FILES", (usbhost.LOAD_FILE, usbhost.RULE_FILE, usbhost.HELPER_FILE,
+                                           usbhost.POLKIT_FILE))
     monkeypatch.setattr(usbhost, "SYS_MODULE", tmp_path / "sys" / "module" / "vhci_hcd")
     monkeypatch.setattr(usbhost, "VHCI", tmp_path / "sys" / "devices" / "platform" / "vhci_hcd.0")
     state = {"installed": True, "group": False, "members": set(), "ran": []}
@@ -110,11 +118,17 @@ def test_enable_does_the_readmes_steps_and_records_each(host, tmp_path):
     assert at[("udevadm", "control")] < at[("modprobe", "vhci-hcd")] < at[("udevadm", "trigger")]
     kinds = [(i["kind"], i.get("path") or i.get("user") or i.get("name")) for i in rec.load(tmp_path / "system").items]
     assert kinds == [("group", "freerdp-usb"), ("usb-file", str(usbhost.LOAD_FILE)),
-                     ("usb-file", str(usbhost.RULE_FILE)), ("member", "alice")]
+                     ("usb-file", str(usbhost.RULE_FILE)), ("usb-file", str(usbhost.HELPER_FILE)),
+                     ("usb-file", str(usbhost.POLKIT_FILE)), ("member", "alice")]
+    # the helper runs (as polkitd), the rule names it
+    assert usbhost.HELPER_FILE.stat().st_mode & 0o777 == 0o755
+    assert usbhost.POLKIT_FILE.stat().st_mode & 0o777 == 0o644
+    assert f'polkit.spawn(["{usbhost.HELPER_FILE}", device, subject.user])' in usbhost.POLKIT_FILE.read_text(
+        encoding="utf-8")
     # again (an update): nothing twice, and a loaded module is not loaded again
     host["ran"].clear()
     usbhost.enable(record, "alice", "apt")
-    assert len(record.items) == 4 and not any(cmd[0] in ("groupadd", "usermod", "modprobe") for cmd in host["ran"])
+    assert len(record.items) == 6 and not any(cmd[0] in ("groupadd", "usermod", "modprobe") for cmd in host["ran"])
 
 
 def test_a_module_loaded_already_counts_as_installed(host, tmp_path):
@@ -158,6 +172,7 @@ def test_install_with_usb_then_an_update_keeps_it_and_disable_takes_it_back(usb_
     unit = box.sesman_unit.read_text(encoding="utf-8")
     assert unit.split("[Service]\n", 1)[1].split("\n")[:2] == ENV
     assert record.usb == ["0781:5581", "046d:c52b"] and usbhost.RULE_FILE.exists() and "alice" in host["members"]
+    assert usbhost.POLKIT_FILE.exists() and usbhost.HELPER_FILE.exists()
     # an update keeps it, in the record and the unit
     record = linux.install("sesman", None, box.server, for_user="alice")
     assert record.usb == ["0781:5581", "046d:c52b"] and box.sesman_unit.read_text(encoding="utf-8") == unit
@@ -276,8 +291,8 @@ def test_the_dry_run_says_it_and_changes_nothing(usb_box, host):
     text = "\n".join(linux.describe(linux.plan("sesman", None, box.server, None, "alice", usb=["0781:5581"])))
     assert snapshot(box.tmp) == before and not any(cmd[0] in ("groupadd", "modprobe") for cmd in host["ran"])
     assert "+Environment=FREERDP_SHADOW_USB=on" in text and "USB devices: off → 0781:5581" in text
-    assert f"USB: writes {usbhost.LOAD_FILE} and {usbhost.RULE_FILE}, loads vhci-hcd, creates the group freerdp-usb " \
-           "and adds alice to it" in text
+    assert f"USB: writes {usbhost.LOAD_FILE}, {usbhost.RULE_FILE}, {usbhost.POLKIT_FILE} and {usbhost.HELPER_FILE}, " \
+           "loads vhci-hcd, creates the group freerdp-usb and adds alice to it" in text
 
 
 # --- rollback ---------------------------------------------------------------------------------
@@ -316,6 +331,12 @@ def test_doctor_names_each_state(host, monkeypatch):
     assert "udev rule" in check(["0781:5581"], "alice", "apt").text
     usbhost.RULE_FILE.parent.mkdir(parents=True)
     usbhost.RULE_FILE.write_text(usbhost.RULE_TEXT, encoding="utf-8")
+    c = check(["0781:5581"], "alice", "apt")
+    assert "its polkit rule is gone: a client's USB disk asks for an administrator's password" in c.text
+    assert c.fix == "uvx rdp-kit-server install --enable-usb=0781:5581"
+    for path, text, _mode in usbhost._contents()[2:]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
     c = check(["0781:5581"], "alice", "apt")
     assert "alice isn't in the group freerdp-usb" in c.text
     assert c.fix == "sudo usermod -aG freerdp-usb alice, then sign out completely and back in"
@@ -357,3 +378,139 @@ def test_shadow_users_are_the_ones_with_a_server_socket(usb_box, monkeypatch, tm
     (tmp_path / "run-user" / "999999").mkdir()  # no socket: never connected, or its server stopped
     import pwd
     assert linux.shadow_users() == [pwd.getpwuid(me).pw_name]
+
+
+# --- the polkit rule and its helper: a client's USB disk without an administrator's password ----
+
+ME = getpass.getuser()
+SDB1 = "usb5/5-1/5-1:1.0/host6/target6:0:0/6:0:0:0/block/sdb/sdb1"
+
+
+@pytest.fixture
+def owner_box(tmp_path):
+    """A fake /sys with a stick on vhci port 1 (bus id 5-1, /dev/sdb1), a local disk (sda1), and the
+    session manager's owner records; the helper written as install writes it."""
+    sys = tmp_path / "sys"
+    platform = sys / "devices" / "platform"
+    vhci = platform / "vhci_hcd.0"
+    (vhci / SDB1).mkdir(parents=True)
+    (platform / "ahci.0" / "ata1/host0/target0:0:0/0:0:0:0/block/sda/sda1").mkdir(parents=True)
+    (vhci / "status").write_text(
+        "hub port sta spd dev      sockfd local_busid\n"
+        "hs  0000 004 000 00000000 000000 0-0\n"
+        "hs  0001 006 003 00050002 000007 5-1\n"
+        "ss  0008 004 000 00000000 000000 0-0\n", encoding="utf-8")
+    block = sys / "class" / "block"
+    block.mkdir(parents=True)
+    (block / "sdb1").symlink_to(vhci / SDB1)
+    (block / "sda1").symlink_to(platform / "ahci.0" / "ata1/host0/target0:0:0/0:0:0:0/block/sda/sda1")
+    owners = tmp_path / "usb-owners"
+    owners.mkdir()
+    helper = tmp_path / "rdp-kit-server-usb-owner"
+    helper.write_text(usbhost.HELPER_TEXT, encoding="utf-8")
+    helper.chmod(0o755)
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "RDP_KIT_USB_SYS": str(sys),
+           "RDP_KIT_USB_OWNERS": str(owners), "RDP_KIT_USB_RECORD_UID": str(os.getuid())}
+
+    def ask(device, user=ME):
+        return subprocess.run([str(helper), device, user], env=env, capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=20).returncode
+
+    return {"ask": ask, "owners": owners, "vhci": vhci, "env": env, "block": block}
+
+
+def _own(box, port="1", uid=None):
+    (box["owners"] / f"vhci_hcd.0.{port}").write_text(f"{os.getuid() if uid is None else uid}\n", encoding="utf-8")
+
+
+def test_the_helper_says_yes_only_for_the_users_own_stick(owner_box):
+    ask = owner_box["ask"]
+    assert ask("/dev/sdb1") == 1  # no record: the stock answer (a password)
+    _own(owner_box)
+    assert ask("/dev/sdb1") == 0 and ask("sdb1") == 0
+    assert ask("/dev/sdb1", "root") == 1  # another user: not theirs
+    assert ask("/dev/sda1") == 1  # a local disk: never
+    assert ask("/dev/nosuch") == 1
+    _own(owner_box, uid=0)
+    assert ask("/dev/sdb1") == 1 and ask("/dev/sdb1", "root") == 0
+
+
+@pytest.mark.parametrize("device, user", [("/dev/sdb1/..", ME), ("/dev/.hidden", ME), ("/dev/sdb1", "-u"),
+                                          ("/dev/sdb1", "a b"), ("", ME), ("/dev/sdb1", "")])
+def test_the_helper_refuses_odd_arguments(owner_box, device, user):
+    _own(owner_box)
+    assert owner_box["ask"](device, user) == 1
+
+
+def test_the_helper_needs_the_port_in_use_and_a_plain_record_from_root(owner_box):
+    ask = owner_box["ask"]
+    _own(owner_box)
+    status = owner_box["vhci"] / "status"
+    text = status.read_text(encoding="utf-8")
+    status.write_text(text.replace("hs  0001 006", "hs  0001 004"), encoding="utf-8")
+    assert ask("/dev/sdb1") == 1  # the port is free: an old record
+    status.write_text(text, encoding="utf-8")
+    record = owner_box["owners"] / "vhci_hcd.0.1"
+    record.unlink()
+    elsewhere = owner_box["owners"].parent / "elsewhere"
+    elsewhere.write_text(f"{os.getuid()}\n", encoding="utf-8")
+    record.symlink_to(elsewhere)
+    assert ask("/dev/sdb1") == 1  # a link: never followed
+    record.unlink()
+    _own(owner_box)
+    owner_box["env"]["RDP_KIT_USB_RECORD_UID"] = "0"
+    assert ask("/dev/sdb1") == 1  # a record root did not write
+
+
+def test_the_helper_finds_a_stick_behind_a_hub_and_on_another_vhci(owner_box, tmp_path):
+    ask = owner_box["ask"]
+    vhci = owner_box["vhci"]
+    (vhci / "usb5/5-1/5-1.2/5-1.2:1.0/host7/block/sdc").mkdir(parents=True)
+    (owner_box["block"] / "sdc").symlink_to(vhci / "usb5/5-1/5-1.2/5-1.2:1.0/host7/block/sdc")
+    _own(owner_box)
+    assert ask("/dev/sdc") == 0  # the hub on port 1 is the user's: so is what hangs on it
+    other = vhci.parent / "vhci_hcd.1"
+    (other / "usb9/9-1/9-1:1.0/block/sdd").mkdir(parents=True)
+    (owner_box["block"] / "sdd").symlink_to(other / "usb9/9-1/9-1:1.0/block/sdd")
+    (vhci / "status.1").write_text("hub port sta spd dev      sockfd local_busid\n"
+                                   "hs  0003 006 003 00090002 000007 9-1\n", encoding="utf-8")
+    assert ask("/dev/sdd") == 1
+    (owner_box["owners"] / "vhci_hcd.1.3").write_text(f"{os.getuid()}\n", encoding="utf-8")
+    assert ask("/dev/sdd") == 0
+
+
+NODE = shutil.which("node") or next(iter(sorted(Path.home().glob(".nvm/versions/node/*/bin/node"))), None)
+
+
+@pytest.mark.skipif(not NODE, reason="no node to run the polkit rule")
+@pytest.mark.parametrize("action, device, helper_ok, want", [
+    ("org.freedesktop.udisks2.filesystem-mount-other-seat", "/dev/sdb1", True, "YES"),
+    ("org.freedesktop.udisks2.eject-media-other-seat", "/dev/sdb", True, "YES"),
+    ("org.freedesktop.udisks2.power-off-drive-other-seat", "/dev/sdb", True, "YES"),
+    ("org.freedesktop.udisks2.encrypted-unlock-other-seat", "/dev/sdb1", True, "YES"),
+    ("org.freedesktop.udisks2.filesystem-mount-other-seat", "/dev/sdb1", False, "NOT_HANDLED"),
+    ("org.freedesktop.udisks2.filesystem-mount-other-seat", "", True, "NOT_HANDLED"),
+    ("org.freedesktop.udisks2.filesystem-mount-system", "/dev/sda1", True, "NOT_HANDLED"),
+    ("org.freedesktop.udisks2.modify-device-other-seat", "/dev/sdb1", True, "NOT_HANDLED"),
+    ("org.freedesktop.login1.reboot", "", True, "NOT_HANDLED")])
+def test_the_polkit_rule_only_grants_the_four_actions_for_the_owner(tmp_path, action, device, helper_ok, want):
+    """The rule as polkitd runs it (ES5: polkit's duktape), with a stub polkit object: it grants only the
+    four -other-seat actions, only when the helper agrees, and never says no."""
+    script = tmp_path / "run.js"
+    script.write_text(
+        "var calls = [];\n"
+        "var polkit = { Result: { YES: 'YES', NO: 'NO', NOT_HANDLED: 'NOT_HANDLED' },\n"
+        "  addRule: function (f) { this.rule = f; },\n"
+        "  spawn: function (argv) { calls.push(argv);\n"
+        f"    if (!{json.dumps(helper_ok)}) throw new Error('exit 1'); return ''; }} }};\n"
+        + usbhost.polkit_text(Path("/usr/local/libexec/rdp-kit-server-usb-owner")) +
+        f"var details = {{ device: {json.dumps(device)} }};\n"
+        f"var r = polkit.rule({{ id: {json.dumps(action)}, lookup: function (k) {{ return details[k]; }} }},\n"
+        "                    { user: 'alice', local: false, active: true });\n"
+        "console.log(JSON.stringify({ result: r, calls: calls }));\n", encoding="utf-8")
+    out = subprocess.run([str(NODE), str(script)], capture_output=True, encoding="utf-8", errors="replace",
+                         timeout=60, check=True).stdout
+    got = json.loads(out)
+    assert got["result"] == want
+    if got["calls"]:
+        assert got["calls"] == [["/usr/local/libexec/rdp-kit-server-usb-owner", device, "alice"]]

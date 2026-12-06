@@ -272,6 +272,8 @@ if [ -d /sys/module/vhci_hcd ]; then
         '[ $code = 0 ] && getent group freerdp-usb > /dev/null && id -nG tester | grep -qw freerdp-usb &&
          grep -q "chgrp freerdp-usb /sys%p/attach" /etc/udev/rules.d/70-freerdp-usb-host.rules &&
          grep -qx vhci-hcd /etc/modules-load.d/freerdp-usb.conf &&
+         [ -x /usr/local/libexec/rdp-kit-server-usb-owner ] &&
+         grep -q "rdp-kit-server-usb-owner" /etc/polkit-1/rules.d/49-rdp-kit-server-usb.rules &&
          grep -qx "Environment=FREERDP_SHADOW_USB=on" $UNIT && grep -qx "Environment=FREERDP_SHADOW_USB_ALLOW=1d6b:0104,0781:5581" $UNIT &&
          python3 -c "import json,sys; sys.exit(json.load(open(\"/var/lib/rdp-kit-server/install.json\"))[\"usb\"] != [\"1d6b:0104\", \"0781:5581\"])" &&
          [ "$(listeners)" = "0100007F:0D3C" ]' "exit $code"
@@ -284,8 +286,9 @@ if [ -d /sys/module/vhci_hcd ]; then
          grep -q "Nothing to change" "$OUT/install-usb-keeps.log"' "$(tail -1 "$OUT/install-usb-keeps.log")"
     as "$TOOL install --mode headless --disable-usb" > "$OUT/install-usb-off.log" 2>&1
     code=$?
-    check "usb: --disable-usb takes it all back: rule, boot file, member, group, the unit's environment" \
+    check "usb: --disable-usb takes it all back: rule, boot file, polkit rule + helper, member, group, the unit's environment" \
         '[ $code = 0 ] && [ ! -e /etc/udev/rules.d/70-freerdp-usb-host.rules ] && [ ! -e /etc/modules-load.d/freerdp-usb.conf ] &&
+         [ ! -e /etc/polkit-1/rules.d/49-rdp-kit-server-usb.rules ] && [ ! -e /usr/local/libexec/rdp-kit-server-usb-owner ] &&
          ! getent group freerdp-usb > /dev/null && ! grep -q FREERDP_SHADOW_USB $UNIT && [ "$(listeners)" = "0100007F:0D3C" ]' "exit $code"
 else
     as "$TOOL install --mode headless --enable-usb=1d6b:0104" > "$OUT/install-usb.log" 2>&1

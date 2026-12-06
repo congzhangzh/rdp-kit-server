@@ -504,9 +504,12 @@ def usb_why(usb: list[str], who: str) -> list[str]:
     if usb:
         return ["load vhci-hcd (the kernel's virtual USB host) now and at every start, with a udev rule that "
                 "lets the group freerdp-usb attach devices (two files in /etc)",
+                "add a polkit rule, so a client's USB disk opens without an administrator's password for the user "
+                "whose session lent it (a rule in /etc, its helper in /usr/local/libexec)",
                 f"create the group freerdp-usb if needed and add {who} to it",
                 "keep a record, so uninstall removes exactly this"]
-    return ["take back what --enable-usb added (its two files in /etc and the group freerdp-usb)"]
+    return ["take back what --enable-usb added (its files in /etc and /usr/local/libexec, and the group "
+            "freerdp-usb)"]
 
 
 def camera_why(enable: bool, who: str) -> list[str]:

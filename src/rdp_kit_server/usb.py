@@ -9,6 +9,8 @@ Linux server" tells a person to do, as root:
 - FREERDP_SHADOW_USB=on and FREERDP_SHADOW_USB_ALLOW=<the list> in the unit's environment (linux.py
   with_usb): the session manager passes FREERDP_SHADOW_* on to each user's server (FreeRDP's
   sesman_env.c), and the user unit runs the server itself.
+- a polkit rule and its helper, so a USB disk a client lent opens without an administrator's
+  password for the user whose session lent it (POLKIT_FILE below says why it asked one).
 Only the listed devices are taken: the server has no "all" (FreeRDP server/shadow/usb). Each step is
 recorded; uninstall and --disable-usb take them back. The module is the distribution's (never
 installed here: Ubuntu keeps it in linux-modules-extra), and it stays loaded until the next restart.
@@ -35,9 +37,100 @@ RULE_FILE = Path("/etc/udev/rules.d/70-freerdp-usb-host.rules")
 RULE_TEXT = ("# rdp-kit-server install --enable-usb: the group freerdp-usb may attach a client's USB device\n"
              'ACTION=="add", SUBSYSTEM=="platform", KERNEL=="vhci_hcd.0", RUN+="/bin/sh -c '
              "'chgrp freerdp-usb /sys%p/attach /sys%p/detach && chmod g+w /sys%p/attach /sys%p/detach'\"\n")
+# A session from a client has no seat, and udisks asks for an administrator's password ("-other-seat"
+# actions, allow_active=auth_admin_keep) for every disk not on a seat where the user has an active
+# session: a client's own USB stick too (udisks udiskslinuxfilesystem.c mount, udisksdaemonutil.c
+# on_user_seat = sd_uid_is_on_seat(uid, TRUE, the drive's seat), seat0 for every device).
+# FreeRDP's session manager, which plugs each client device into vhci-hcd, records the port's owner
+# (/run/freerdp-sesman/usb-owners/<vhci>.<port> = uid, root's); the rule asks the helper whether the
+# disk sits on such a port for the asking user, and says yes for those four actions only. It never
+# says no: other users, local disks and other actions keep the system's own answer. No fake seat.
+HELPER_FILE = Path("/usr/local/libexec/rdp-kit-server-usb-owner")
+POLKIT_FILE = Path("/etc/polkit-1/rules.d/49-rdp-kit-server-usb.rules")
+OWNERS = "/run/freerdp-sesman/usb-owners"
+ACTIONS = ("org.freedesktop.udisks2.filesystem-mount-other-seat",
+           "org.freedesktop.udisks2.eject-media-other-seat",
+           "org.freedesktop.udisks2.power-off-drive-other-seat",
+           "org.freedesktop.udisks2.encrypted-unlock-other-seat")
+
+
+def polkit_text(helper: Path) -> str:
+    ids = ",\n               ".join(f'"{a}"' for a in ACTIONS)
+    return f"""// Written by rdp-kit-server's install --enable-usb: a USB disk a client lent opens without an
+// administrator's password for the user whose session lent it. A session from a client has no seat, so udisks asks
+// for one ("-other-seat") for every disk; FreeRDP's session manager records who each device it
+// plugged in belongs to, and the helper checks that record. This rule only grants: every other
+// user and every other disk keeps the system's own answer.
+polkit.addRule(function(action, subject) {{
+    var ids = [{ids}];
+    if (ids.indexOf(action.id) < 0)
+        return polkit.Result.NOT_HANDLED;
+    var device = action.lookup("device");
+    if (!device)
+        return polkit.Result.NOT_HANDLED;
+    try {{
+        polkit.spawn(["{helper}", device, subject.user]);
+        return polkit.Result.YES;
+    }} catch (error) {{
+        return polkit.Result.NOT_HANDLED;
+    }}
+}});
+"""
+
+
+HELPER_TEXT = r"""#!/bin/sh
+# rdp-kit-server install --enable-usb: asked by the polkit rule 49-rdp-kit-server-usb.rules.
+# rdp-kit-server-usb-owner <device> <user>: exit 0 when <device> (/dev/sdb1) is a disk of a client's
+# USB device that FreeRDP's session manager plugged into vhci-hcd for <user>, else 1.
+# Reads only /sys and the session manager's owner records (root's files, "<uid>" each);
+# RDP_KIT_USB_SYS, RDP_KIT_USB_OWNERS and RDP_KIT_USB_RECORD_UID are for tests.
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+sys=${RDP_KIT_USB_SYS:-/sys}
+owners=${RDP_KIT_USB_OWNERS:-@OWNERS@}
+record_uid=${RDP_KIT_USB_RECORD_UID:-0}
+[ $# -eq 2 ] || exit 1
+name=${1##*/}
+case $name in ''|.*|*[!A-Za-z0-9_.-]*) exit 1 ;; esac
+case $2 in ''|-*|*[!A-Za-z0-9_.@-]*) exit 1 ;; esac
+# /sys/devices/platform/vhci_hcd.<n>/usb<b>/<busid>/... : the device plugged into a vhci port
+path=$(readlink -f "$sys/class/block/$name") || exit 1
+rest=${path#"$sys/devices/platform/"}
+[ "$rest" != "$path" ] || exit 1
+vhci=${rest%%/*}
+case $vhci in vhci_hcd.[0-9]|vhci_hcd.[0-9][0-9]) ;; *) exit 1 ;; esac
+rest=${rest#*/}
+case $rest in usb[0-9]*/*) ;; *) exit 1 ;; esac
+rest=${rest#*/}
+busid=${rest%%/*}
+case $busid in [0-9]*-[0-9]*) ;; *) exit 1 ;; esac
+case $busid in *[!0-9.-]*) exit 1 ;; esac
+# every vhci-hcd's status is in vhci_hcd.0: status for .0, status.<n> for the others
+n=${vhci#vhci_hcd.}
+status=$sys/devices/platform/vhci_hcd.0/status
+[ "$n" = 0 ] || status=$status.$n
+# "hs  0001 006 002 00010002 000003 5-1": port, 006 = in use, ..., the device's bus id
+port=$(awk -v b="$busid" '$3 == "006" && $7 == b { print $2 + 0; exit }' "$status") || exit 1
+[ -n "$port" ] || exit 1
+file=$owners/$vhci.$port
+[ -f "$file" ] && [ ! -L "$file" ] || exit 1
+[ "$(stat -c %u "$file")" = "$record_uid" ] || exit 1
+uid=$(head -n 1 "$file")
+case $uid in ''|*[!0-9]*) exit 1 ;; esac
+want=$(id -u -- "$2" 2>/dev/null) || exit 1
+[ "$uid" = "$want" ] || exit 1
+exit 0
+""".replace("@OWNERS@", OWNERS)
 SYS_MODULE = Path("/sys/module/vhci_hcd")
 VHCI = Path("/sys/devices/platform/vhci_hcd.0")
-FILES = (LOAD_FILE, RULE_FILE)
+FILES = (LOAD_FILE, RULE_FILE, HELPER_FILE, POLKIT_FILE)
+
+
+def _contents() -> list[tuple[Path, str, int]]:
+    """What enable writes: each file, its text and its mode (the helper runs as polkitd)."""
+    return [(LOAD_FILE, LOAD_TEXT, 0o644), (RULE_FILE, RULE_TEXT, 0o644), (HELPER_FILE, HELPER_TEXT, 0o755),
+            (POLKIT_FILE, polkit_text(HELPER_FILE), 0o644)]
 DEVICE = re.compile(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{4}")
 
 
@@ -125,10 +218,10 @@ def enable(record, user: str | None, tool: str) -> None:
     if not group_exists():
         run(["groupadd", GROUP])
         _done(record, "group", name=GROUP)
-    for path, text in ((LOAD_FILE, LOAD_TEXT), (RULE_FILE, RULE_TEXT)):
+    for path, text, mode in _contents():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
-        os.chmod(path, 0o644)
+        os.chmod(path, mode)
         _done(record, "usb-file", path=str(path))
     if user and user != "root" and not in_group(user):
         run(["usermod", "-aG", GROUP, user])
@@ -206,6 +299,9 @@ def check(allow: list[str], me: str, tool: str) -> Check:
         return Check("usb", INFO, f"USB from clients is on ({devices}), but the group {GROUP} can't attach "
                      f"devices yet ({VHCI / 'attach'})",
                      "sudo udevadm trigger --subsystem-match=platform --sysname-match=vhci_hcd.0 --action=add")
+    if not (POLKIT_FILE.exists() and HELPER_FILE.exists()):
+        return Check("usb", INFO, f"USB from clients is on ({devices}), but its polkit rule is gone: a client's "
+                     "USB disk asks for an administrator's password", f"{TOOL} install --enable-usb={','.join(allow)}")
     if me and me != "root" and not in_group(me):
         return Check("usb", INFO, f"USB from clients is on ({devices}), but {me} isn't in the group {GROUP}",
                      member_fix(me))

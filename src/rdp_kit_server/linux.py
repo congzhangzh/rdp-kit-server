@@ -1115,12 +1115,14 @@ def other_changes(p: Plan) -> list[str]:
         if p.usb_on and not had_usb:  # the product owner's words (C9)
             made = not usbhost.group_exists()
             joins = bool(who) and not usbhost.in_group(who)
-            out.append(f"   USB: writes {usbhost.LOAD_FILE} and {usbhost.RULE_FILE}, loads vhci-hcd"
+            out.append(f"   USB: writes {usbhost.LOAD_FILE}, {usbhost.RULE_FILE}, {usbhost.POLKIT_FILE} and "
+                       f"{usbhost.HELPER_FILE}, loads vhci-hcd"
                        + (f", creates the group {usbhost.GROUP}" if made else "")
                        + ((f" and adds {who} to it" if made else f", adds {who} to the group {usbhost.GROUP}")
                           if joins else ""))
         elif had_usb and not p.usb_on:
-            out.append(f"   USB: removes {usbhost.LOAD_FILE} and {usbhost.RULE_FILE}"
+            out.append(f"   USB: removes {usbhost.LOAD_FILE}, {usbhost.RULE_FILE}, {usbhost.POLKIT_FILE} and "
+                       f"{usbhost.HELPER_FILE}"
                        + (f"; {who} leaves the group {usbhost.GROUP}" if who else ""))
         had_rule = bool(old) and any(i["kind"] == fw.KIND for i in old.items)
         if p.firewall or had_rule:
