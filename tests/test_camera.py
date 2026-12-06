@@ -412,9 +412,12 @@ def test_a_new_setting_restarts_each_signed_in_users_wireplumber(host, tmp_path,
     session manager's server ends the sessions anyway, a second of no sound on top costs nothing)."""
     import pwd
 
-    monkeypatch.setattr(cam, "wireplumbers", lambda: {120: False, 1000: True, 1001: True})
+    monkeypatch.setattr(cam, "wireplumbers", lambda: {120: False, 1000: True, 1001: True, 1002: True, 60578: True})
     monkeypatch.setattr(cam.os, "geteuid", lambda: 0)  # as install runs
-    monkeypatch.setattr(pwd, "getpwuid", lambda uid: type("P", (), {"pw_name": {1000: "alice", 1001: "bob"}[uid]})())
+    accounts = {120: ("pipewire", "/usr/sbin/nologin"), 1000: ("alice", "/bin/bash"), 1001: ("bob", "/bin/zsh"),
+                1002: ("svc", "/usr/sbin/nologin"), 60578: ("gdm-greeter", "/sbin/nologin")}
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: type("P", (), {"pw_name": accounts[uid][0],
+                                                                    "pw_shell": accounts[uid][1]})())
     failing = {"bob"}
 
     def run(cmd, check=True, quiet=False, timeout=120, env=None):
@@ -427,7 +430,9 @@ def test_a_new_setting_restarts_each_signed_in_users_wireplumber(host, tmp_path,
     cam.enable(record, None, "apt")
     restarts = [cmd for cmd in host["ran"] if cmd[:2] == ["systemctl", "--user"]]
     assert restarts == [["systemctl", "--user", "-M", "alice@", "restart", "wireplumber"],
-                        ["systemctl", "--user", "-M", "bob@", "restart", "wireplumber"]]  # not the greeter's (120)
+                        ["systemctl", "--user", "-M", "bob@", "restart", "wireplumber"]]
+    # not a system account (120), one that can't sign in (svc), nor the login screen's (gdm-greeter, 60578: his
+    # host's .5 install restarted it)
     out = capsys.readouterr().out
     assert "   camera: restarted WirePlumber (alice) so apps see the camera's formats\n" in out
     assert "couldn't restart bob's WirePlumber" in out and "as bob: systemctl --user restart wireplumber" in out
@@ -759,3 +764,11 @@ def test_doctor_says_when_pipewire_missed_the_primed_camera(host, monkeypatch, t
                      f"sudo udevadm trigger --settle --action=add {syspath}")
     monkeypatch.setattr(cam, "pipewire_missed", lambda dev, uid: None)
     assert cam.check("alice", "apt", "20261206.2").status == OK
+
+
+def test_a_person_is_a_login_account_below_uid_max():
+    assert cam.person(1000, "/bin/bash") and cam.person(59999, "/usr/bin/fish")
+    assert not cam.person(60578, "/bin/bash")  # GDM's greeter range, whatever its shell
+    assert not cam.person(999, "/bin/bash") and not cam.person(0, "/bin/bash")
+    assert not cam.person(1001, "/usr/sbin/nologin") and not cam.person(1001, "/bin/false")
+    assert not cam.person(1001, "/sbin/nologin/")

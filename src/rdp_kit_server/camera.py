@@ -240,6 +240,16 @@ def enable(record, user: str | None, tool: str, kit: str = "") -> None:
         restart_wireplumbers()
 
 
+UID_MIN, UID_MAX = 1000, 60000  # people's accounts (login.defs); above: the login screen's (GDM's gdm-greeter,
+# 60578 on his host) and other dynamic system users
+
+
+def person(uid: int, shell: str) -> bool:
+    """A person's account, whose apps may want the camera: not a system one, not the login screen's (his
+    host, 2026-12-06: install restarted gdm-greeter's WirePlumber too), not one that can't sign in."""
+    return UID_MIN <= uid < UID_MAX and not shell.rstrip("/").endswith(("/nologin", "/false"))
+
+
 def restart_wireplumbers() -> None:
     """Restarts each signed-in user's WirePlumber (through that user's own service manager), so the
     new setting counts now, not from the next sign-in: sound stops for about a second, which an
@@ -251,15 +261,18 @@ def restart_wireplumbers() -> None:
     if os.geteuid() != 0:  # install runs as root; anything else (a test, a check) never restarts a user's
         say(f"   PipeWire apps see the camera from the next sign-in (or now, as that user: {WP_RESTART})")
         return
-    users = sorted(uid for uid in wireplumbers() if uid >= 1000)
+    users = []
+    for uid in sorted(wireplumbers()):
+        try:
+            entry = pwd.getpwuid(uid)
+        except KeyError:
+            continue
+        if person(uid, entry.pw_shell):
+            users.append(entry.pw_name)
     if not users:
         say("   PipeWire apps see the camera from the next sign-in")
         return
-    for uid in users:
-        try:
-            name = pwd.getpwuid(uid).pw_name
-        except KeyError:
-            continue
+    for name in users:
         done = run(["systemctl", "--user", "-M", f"{name}@", "restart", "wireplumber"], check=False, quiet=True,
                    timeout=30)
         if done.returncode == 0:
