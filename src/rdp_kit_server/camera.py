@@ -248,6 +248,9 @@ def restart_wireplumbers() -> None:
     command; doctor says it again while PipeWire keeps the camera's formats."""
     import pwd
 
+    if os.geteuid() != 0:  # install runs as root; anything else (a test, a check) never restarts a user's
+        say(f"   PipeWire apps see the camera from the next sign-in (or now, as that user: {WP_RESTART})")
+        return
     users = sorted(uid for uid in wireplumbers() if uid >= 1000)
     if not users:
         say("   PipeWire apps see the camera from the next sign-in")

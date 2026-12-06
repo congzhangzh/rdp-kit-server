@@ -413,6 +413,7 @@ def test_a_new_setting_restarts_each_signed_in_users_wireplumber(host, tmp_path,
     import pwd
 
     monkeypatch.setattr(cam, "wireplumbers", lambda: {120: False, 1000: True, 1001: True})
+    monkeypatch.setattr(cam.os, "geteuid", lambda: 0)  # as install runs
     monkeypatch.setattr(pwd, "getpwuid", lambda uid: type("P", (), {"pw_name": {1000: "alice", 1001: "bob"}[uid]})())
     failing = {"bob"}
 
@@ -431,6 +432,10 @@ def test_a_new_setting_restarts_each_signed_in_users_wireplumber(host, tmp_path,
     assert "   camera: restarted WirePlumber (alice) so apps see the camera's formats\n" in out
     assert "couldn't restart bob's WirePlumber" in out and "as bob: systemctl --user restart wireplumber" in out
     cam.enable(record, None, "apt")  # the setting is there already: no second restart
+    assert len([cmd for cmd in host["ran"] if cmd[:2] == ["systemctl", "--user"]]) == 2
+    monkeypatch.setattr(cam.os, "geteuid", lambda: 1000)  # not root: never a user's WirePlumber
+    cam.WP_DROPIN.write_text(cam.WP_SEAT_TEXT, encoding="utf-8")
+    cam.enable(record, None, "apt")
     assert len([cmd for cmd in host["ran"] if cmd[:2] == ["systemctl", "--user"]]) == 2
 
 
