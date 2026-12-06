@@ -6,6 +6,18 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261206.2
+
+- The server of rdp-release-kit 20261206.2 (FreeRDP 20261206.2).
+- Windows: the server tries every GPU for each video form, the high-performance one first, and `/codec-list` says
+  which GPU takes each form and why the others pass. HEVC 4:4:4 is encoded on the GPU through Media Foundation too
+  where the GPU takes it (NVIDIA), and AV1's GPU encoders (Direct3D 12, Media Foundation) are in the list: on a GPU
+  whose Direct3D 12 refuses AV1, Media Foundation encodes it.
+  <!-- on update windows: the server now picks the best GPU for each video form and says why; on NVIDIA, AV1 and HEVC 4:4:4 are encoded on the GPU through Media Foundation where Direct3D 12 can't. -->
+- AV2 10-bit, 4:2:0 and 4:4:4: a client that asks for it with `/gfx:AV2:<chroma>:10` gets it, and the server sends
+  10-bit AV2 to every client that decodes it when it is set to (`/codec:av2:bit-depth:10`), as for AV1. AV2 is
+  software only (no GPU encodes it).
+
 ## 20261206.1
 
 - The server of rdp-release-kit 20261206.1 (FreeRDP 20261205.10).
