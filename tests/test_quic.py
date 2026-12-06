@@ -239,7 +239,8 @@ def test_install_passes_quic_through_to_the_part_that_does_it(bundled, monkeypat
     class Linux:  # _do on to linux.install, with the port as it was given
         @staticmethod
         def install(mode, port, server, headless_user=None, for_user=None, listen=None, udp=None, video=None,
-                    camera=None, firewall=None, tcp_congestion=None, usb=None, quic=None, web_origins=None):
+                    camera=None, firewall=None, tcp_congestion=None, usb=None, quic=None, web_origins=None,
+                    web_host=None):
             got.append(quic)
 
     monkeypatch.setattr(cli, "plat", lambda: Linux)

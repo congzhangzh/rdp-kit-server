@@ -162,4 +162,73 @@ def test_the_session_manager_unit_gets_the_port(box, monkeypatch):
     monkeypatch.setattr(linux, "shadow_has_web", lambda path: True)
     linux.install("sesman", None, box.server, for_user="alice", listen=lis.Listen("192.0.2.5"), quic=qc.ONE_PORT)
     line = exec_line(box.sesman_unit.read_text(encoding="utf-8"))
-    assert line.endswith(f" /quic-web:{wt.DEFAULT_ORIGINS} /quic-web-port:3388")
+    assert line.endswith(f" /quic-web:{wt.DEFAULT_ORIGINS} /quic-web-port:3388 /quic-web-host:192.0.2.5")
+
+
+# --- the address browsers reach (the product owner, 2026-12-06): the page keeps no address through a loopback
+# gateway (an SSH tunnel), so the kit names one: a --bind address others reach, or --web-host for a NAT/forward
+
+
+def test_web_host_is_checked():
+    assert wt.parse_host("RDP.example.org") == "rdp.example.org"
+    assert wt.parse_host("192.0.2.5") == "192.0.2.5"
+    assert wt.parse_host("2001:db8::1") == wt.parse_host("[2001:DB8::1]") == "[2001:db8::1]"
+    assert wt.parse_host(" Auto ") == wt.AUTO
+    for bad in ("", "a b", "x;rm", "-x", "a" * 64, "rdp.example:3388", "https://rdp.example"):
+        with pytest.raises(Stop, match="--web-host"):
+            wt.parse_host(bad)
+    for argv, want in (([], None), (["--web-host", "rdp.example"], "rdp.example")):
+        assert cli.parser().parse_args(["install", *argv]).web_host == want
+        assert cli._inner_parser().parse_args(["install", "--mode", "user-unit", *argv]).web_host == want
+
+
+def test_the_bind_address_others_reach_is_named():
+    assert wt.bind_host(("127.0.0.1", "192.0.2.5")) == "192.0.2.5"
+    assert wt.bind_host(("::1", "2001:db8::5")) == "[2001:db8::5]"
+    assert wt.bind_host(("127.0.0.1",)) == "" and wt.bind_host(("0.0.0.0",)) == "" and wt.bind_host(("::",)) == ""
+    # first install: the bind; asked: the name; auto: the bind again
+    assert wt.chosen_host(None, None, (), ("127.0.0.1", "192.0.2.5")) == "192.0.2.5"
+    assert wt.chosen_host("jp.example", None, (), ("127.0.0.1", "192.0.2.5")) == "jp.example"
+    named = wt.with_web(qc.with_quic(USER_UNIT, 3388), 3388, "https://a.example", "jp.example")
+    assert wt.chosen_host("auto", named, ("192.0.2.5",), ("192.0.2.5",)) == "192.0.2.5"
+    # an update keeps a name asked for, and follows the binds for one it made itself
+    assert wt.chosen_host(None, named, ("192.0.2.5",), ("192.0.2.9",)) == "jp.example"
+    made = wt.with_web(qc.with_quic(USER_UNIT, 3388), 3388, "https://a.example", "192.0.2.5")
+    assert wt.chosen_host(None, made, ("192.0.2.5",), ("192.0.2.9",)) == "192.0.2.9"
+    assert wt.chosen_host(None, made, ("192.0.2.5",), ("127.0.0.1",)) == ""
+
+
+def test_the_units_name_the_host_once():
+    user = wt.with_web(qc.with_quic(USER_UNIT, 3388), 3388, "https://a.example", "192.0.2.5")
+    assert exec_line(user).endswith(" /quic-web:https://a.example /quic-web-host:192.0.2.5")
+    assert wt.host_of(user) == "192.0.2.5" and wt.host_of(USER_UNIT) == "" and wt.host_of(None) == ""
+    again = wt.with_web(user, 3388, "https://a.example", "[2001:db8::5]")
+    assert exec_line(again).count("/quic-web-host:") == 1 and wt.host_of(again) == "[2001:db8::5]"
+    assert "quic-web-host" not in wt.with_web(user, 3388, "https://a.example", "")
+    sesman = wt.with_web(SESMAN_UNIT, 3388, "https://a.example", "192.0.2.5")
+    assert exec_line(sesman).partition(" -- ")[2] == \
+        "/gfx-av1 /gfx-av2 /quic-web:https://a.example /quic-web-port:3388 /quic-web-host:192.0.2.5"
+
+
+def test_doctor_names_where_browsers_reach():
+    assert "browsers reach 192.0.2.5:3388" in wt.doctor_checks(3388, "https://a.example", [], host="192.0.2.5")[0].text
+    assert "--web-host names one" in wt.doctor_checks(3388, "https://a.example", [])[0].text
+
+
+@linux_only
+def test_install_names_the_mesh_address_and_keeps_an_asked_name(box, monkeypatch):
+    linux = box.linux
+    monkeypatch.setattr(linux, "server_has_quic", lambda path, sesman: True)
+    monkeypatch.setattr(linux, "shadow_has_web", lambda path: True)
+    linux.install("user-unit", None, box.server, listen=lis.Listen("127.0.0.1,192.0.2.5"), quic=qc.ONE_PORT)
+    assert wt.host_of(box.unit.read_text(encoding="utf-8")) == "192.0.2.5"
+    linux.install("user-unit", None, box.server, listen=None, quic=qc.ONE_PORT, web_host="jp.example")
+    assert wt.host_of(box.unit.read_text(encoding="utf-8")) == "jp.example"
+    linux.install("user-unit", None, box.server, listen=None)  # an update keeps it
+    assert wt.host_of(box.unit.read_text(encoding="utf-8")) == "jp.example"
+    linux.install("user-unit", None, box.server, listen=None, web_host=wt.AUTO)
+    assert wt.host_of(box.unit.read_text(encoding="utf-8")) == "192.0.2.5"
+    linux.install("user-unit", None, box.server, listen=lis.Listen("127.0.0.1"))  # tunnel only: none
+    assert wt.host_of(box.unit.read_text(encoding="utf-8")) == ""
+    with pytest.raises(Stop, match="--web-host: WebTransport rides on QUIC"):
+        linux.install("user-unit", None, box.server, listen=None, quic=0, web_host="jp.example")

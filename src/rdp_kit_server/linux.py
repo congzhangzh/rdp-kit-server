@@ -630,7 +630,8 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
          for_user: str | None = None, listen: lis.Listen | None = None,
          udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
          firewall: bool | None = None, tcp_congestion: str | None = None,
-         usb: list[str] | None = None, quic: int | None = None, web_origins: str | None = None) -> Plan:
+         usb: list[str] | None = None, quic: int | None = None, web_origins: str | None = None,
+         web_host: str | None = None) -> Plan:
     """Every check install makes before it changes anything, and what it would write. Read-only.
     listen: what install was asked for; None keeps an update's listener (a first install:
     127.0.0.1:3388); port is the platforms' shared signature, listen says it here.
@@ -642,7 +643,9 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     tcp_congestion: bbr, cubic or system; None keeps an update's explicit choice, else the default.
     quic: --enable-quic's UDP port, 0 for =off; None keeps what an update has (a first install: off).
     web_origins: --web-origins (webtransport.py), checked; None keeps what the unit has (the default
-    page on a first install). WebTransport follows QUIC, on a server that has it."""
+    page on a first install). WebTransport follows QUIC, on a server that has it.
+    web_host: --web-host (webtransport.parse_host), "auto" for the bind address, None keeps
+    (webtransport.chosen_host)."""
     if not _has_systemd():
         raise Stop("this computer does not run systemd; the kit's server needs it on Linux")
     folder = record_dir(mode)
@@ -695,16 +698,22 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
         raise Stop(qc.MISSING)
     if web_origins is not None and not quic_on:
         raise Stop("--web-origins: WebTransport rides on QUIC: add --enable-quic")
+    if web_host is not None and not quic_on:
+        raise Stop("--web-host: WebTransport rides on QUIC: add --enable-quic")
     try:
         unit_had = (units / unit).read_text(encoding="utf-8")
     except OSError:
         unit_had = None
     web_on = (web_origins or wt.origins_of(unit_had) or wt.DEFAULT_ORIGINS) if quic_on else ""
     if web_on and not shadow_has_web(server.path):
-        if web_origins is not None:  # asked for: honoured or refused
-            raise Stop("--web-origins: this host's server has no WebTransport (/quic-web): install a newer "
-                       "kit host, or leave --web-origins out")
+        if web_origins is not None or web_host is not None:  # asked for: honoured or refused
+            flag = "--web-origins" if web_origins is not None else "--web-host"
+            raise Stop(f"{flag}: this host's server has no WebTransport (/quic-web): install a newer "
+                       f"kit host, or leave {flag} out")
         web_on = ""  # an older server: QUIC without it, as before
+    old_listen = lis.of(old) if old else None
+    web_at = wt.chosen_host(web_host, unit_had, old_listen.binds if old_listen and not old_listen.socket else (),
+                            listen.binds if not listen.socket else ()) if web_on else ""
     if not old and not hand:
         why = busy(listen)
         if why:
@@ -715,7 +724,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
         raise Stop(f"{kept} is there, and rdp-kit-server did not put it there: move it away, then "
                    f"run {TOOL} install again")
     text = with_video(wt.with_web(qc.with_quic(with_udp(with_listen((server.path / unit).read_text(encoding="utf-8"),
-                                                                    listen), udp), quic_on), quic_on, web_on),
+                                                                    listen), udp), quic_on), quic_on, web_on, web_at),
                       chosen)
     if mode == "sesman":
         text = cc.with_cc(text, cc_on)
@@ -754,10 +763,10 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
             udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
             firewall: bool | None = None, tcp_congestion: str | None = None,
             usb: list[str] | None = None, quic: int | None = None,
-            web_origins: str | None = None) -> rec.Record:
+            web_origins: str | None = None, web_host: str | None = None) -> rec.Record:
     """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user)."""
     return apply(plan(mode, port, server, headless_user, for_user, listen, udp, video, camera, firewall,
-                      tcp_congestion, usb, quic, web_origins))
+                      tcp_congestion, usb, quic, web_origins, web_host))
 
 
 def apply(p: Plan) -> rec.Record:
@@ -1829,7 +1838,8 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     quic_port = qc.port_of(unit_text) if unit_text is not None else record.quic
     checks.extend(qc.doctor_checks(lis.of(record), quic_port,
                                    fw.quic_hint(lis.of(record), quic_port) if quic_port else None))
-    checks.extend(wt.doctor_checks(quic_port, wt.origins_of(unit_text), wt.stores(web_config_dirs(sesman))))
+    checks.extend(wt.doctor_checks(quic_port, wt.origins_of(unit_text), wt.stores(web_config_dirs(sesman)),
+                                   host=wt.host_of(unit_text)))
     if sesman:
         checks.append(cc.doctor_check(cc.asked(unit_text) if unit_text is not None else cc.had(record),
                                       record.tcp_congestion))

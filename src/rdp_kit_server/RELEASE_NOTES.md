@@ -6,6 +6,14 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## next
+
+- Linux: WebTransport's address. UDP doesn't cross an SSH tunnel, so the web page uses WebTransport only at an
+  address the server names. The kit names the first `--bind` address other computers reach (a mesh or LAN address)
+  by itself; `--web-host <name>` names another (a NAT or a port forward), kept by an update, and `--web-host auto` goes
+  back. With only 127.0.0.1 the page stays on the gateway, with no wait. `doctor` says the address.
+  <!-- on update linux: WebTransport now names a --bind address other computers reach to the web page; --web-host names another. -->
+
 ## 20261206.5
 
 - The server of rdp-release-kit 20261206.5 (FreeRDP 20261206.5).

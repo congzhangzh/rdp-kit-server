@@ -95,6 +95,12 @@ browser's rule. Connect once through the gateway: the server tells the page its 
 connects use WebTransport by themselves (Automatic, in the page's Advanced settings, falls back to the gateway
 and says why). The server keeps a year of certificates and renews them itself; `doctor` says until when.
 
+UDP doesn't cross an SSH tunnel, so the page uses WebTransport only at an address browsers reach over UDP. The kit
+names it to the server by itself: the first `--bind` address other computers reach (a mesh or LAN address).
+`--web-host <name>` names another one, for a path the kit can't see (a NAT or a port forward); an update keeps
+it, and `--web-host auto` goes back to the `--bind` address. With only 127.0.0.1 (the SSH way) the page stays on the
+gateway, with no wait. `doctor` says the address.
+
 ## Moving from xrdp
 
 Our server can run beside xrdp, so you can try it and keep xrdp as the way back.
@@ -275,6 +281,8 @@ uvx rdp-kit-server install --bind <这台电脑在那个网络里的地址> --en
 
 网页客户端也通过 QUIC 连接，用的是 WebTransport，在同一个 UDP 端口上，中间不经过网关。它随 `--enable-quic` 一起打开（没有单独的开关），供网页客户端自己的页面使用；`--web-origins https://rdp.example.org` 可以指定其他页面（用逗号分隔）。只有 https 页面，或这台电脑上的页面（http://localhost），才能使用它：这是浏览器的规定。先通过网关连接一次：服务器会把它的端口和证书告诉页面，之后的连接就会自己使用 WebTransport（页面“高级”设置里的“自动”在失败时退回网关，并说明原因）。服务器保存一年的证书，并自己更新；`doctor` 会显示证书的有效期。
 
+UDP 不能穿过 SSH 隧道，所以网页只在浏览器能通过 UDP 到达的地址上使用 WebTransport。这个地址由工具自己告诉服务器：取 `--bind` 里第一个其他电脑能到达的地址（mesh 或局域网地址）。`--web-host <名称>` 可以指定另一个地址，用于工具看不到的路径（NAT 或端口转发）；更新时会保留它，`--web-host auto` 则改回 `--bind` 的地址。只有 127.0.0.1 时（SSH 的用法），网页一直走网关，不会等待。`doctor` 会显示这个地址。
+
 ## 从 xrdp 迁移
 
 我们的服务器可以和 xrdp 同时运行，你可以先试用，xrdp 留作退路。
@@ -386,6 +394,8 @@ uvx rdp-kit-server install --bind <そのネットワークでのこのコンピ
 ひとつのポートですべて:サーバーはTCPポート(3388)のUDPでQUICを受け、RDP自身のUDPと共有します。アドレスはTCPで待ち受けているものと同じなので、そのひとつのポートのTCPとUDPを転送すれば十分です。以前のQUICのポートUDP 3387で入れていたものは、更新するとひとつのポートに自動で移ります。まだ3387につなぐ古いクライアントはTCPで接続するので、クライアントも更新してください(`--enable-quic=<ポート>`でQUICを別のポートにできます)。RDP Kit Clientで**サーバーが対応していればQUICを使う**にチェックを入れます(「詳細」タブ)。クライアントは接続そのもののポートでQUICを試し、応答がなければこれまでどおりTCPで接続します。セッションマネージャーでは、ユーザーのサーバーが起動して最初の接続はTCPです(その接続がサーバーを起動します)。次の接続からQUICになります。`doctor`は「QUIC on UDP 3388, ..., the one port with TCP」と表示し、ファイアウォールが動いていれば、通すコマンドも示します(`--open-firewall`を付ければ代わりに行います)。セッションマネージャーでは、QUICを使えるのは一度に一人のユーザーだけです。ほかのユーザーのセッションはTCPのままです。QUICはBBRで送ります。パケットが失われる回線でも映像は滑らかですが、ほかの人のダウンロードと共有する遅い回線では帯域の大半を使います。クライアントに`/quic-cc:cubic`を付ければ、ほかの通信に余地を残せます。`--enable-quic=off`で再びオフにできます。`--socket`ではQUICは使えません。
 
 Webクライアントも、WebTransportとして同じUDPポートでQUICでつながります。間にゲートウェイは入りません。`--enable-quic`と一緒に有効になり(専用のスイッチはありません)、Webクライアント自身のページで使えます。`--web-origins https://rdp.example.org`でほかのページを指定できます(カンマ区切り)。使えるのはhttpsのページか、このコンピューター上のページ(http://localhost)だけです。ブラウザーの決まりです。まずゲートウェイ経由で一度接続すると、サーバーがポートと証明書をページに伝え、次の接続からは自動でWebTransportを使います(ページの詳細設定の「自動」は、失敗するとゲートウェイに戻り、理由を表示します)。サーバーは一年分の証明書を持ち、自分で更新します。`doctor`が有効期限を表示します。
+
+UDPはSSHトンネルを通らないので、ページがWebTransportを使うのは、ブラウザーがUDPで届くアドレスだけです。このアドレスはツールが自分でサーバーに伝えます。`--bind`のうち、ほかのコンピューターから届く最初のアドレス(メッシュやLANのアドレス)です。`--web-host <名前>`で別のアドレスを指定できます。ツールから見えない経路(NATやポート転送)のためです。更新しても保たれ、`--web-host auto`で`--bind`のアドレスに戻ります。127.0.0.1だけのとき(SSHの使い方)は、ページはゲートウェイのままで、待ち時間はありません。`doctor`がアドレスを表示します。
 
 ## xrdp からの移行
 
@@ -533,6 +543,13 @@ d’autres pages (séparées par des virgules). Seules les pages https, ou une p
 le serveur donne à la page son port et ses certificats, et les connexions suivantes passent en WebTransport d’elles-mêmes
 (« Automatique », dans les réglages avancés de la page, revient à la passerelle et dit pourquoi). Le serveur garde
 un an de certificats et les renouvelle lui-même ; `doctor` dit jusqu’à quand.
+
+L’UDP ne traverse pas un tunnel SSH : la page n’utilise WebTransport qu’à une adresse que les navigateurs atteignent
+en UDP. L’outil la donne lui-même au serveur : la première adresse de `--bind` que les autres ordinateurs atteignent
+(une adresse du maillage ou du réseau local). `--web-host <nom>` en nomme une autre, pour un chemin que l’outil ne voit
+pas (un NAT ou une redirection de port) ; une mise à jour la garde, et `--web-host auto` revient à l’adresse de
+`--bind`. Avec seulement 127.0.0.1 (la façon SSH), la page reste sur la passerelle, sans attente. `doctor` dit
+l’adresse.
 
 ## Passer de xrdp à notre serveur
 

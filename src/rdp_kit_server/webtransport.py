@@ -10,11 +10,18 @@ know the port the browsers reach, so it is told with /quic-web-port. The server 
 certificates in the user's FreeRDP folder (shadow/webtransport, hashes.json) and tells the page
 their hashes after its first connect through the gateway; the next connects use WebTransport.
 A server without /quic-web (older than FreeRDP 20261206) gets none of it: QUIC still works.
+
+The address browsers reach (the product owner, 2026-12-06): the page keeps no WebTransport address
+when it reached the gateway by a loopback name (an SSH tunnel: UDP doesn't cross it) and the server
+names none, so the kit names one with /quic-web-host: a --bind address other computers reach (a mesh
+or LAN address) by itself, or --web-host <name> for a path it can't know (a NAT or a port forward),
+kept by an update; --web-host auto goes back to the bind address.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import ipaddress
 import json
 import re
 from pathlib import Path
@@ -28,11 +35,18 @@ DEFAULT_ORIGINS = "https://congzhangzh.github.io"
 OPTION = re.compile(r"[ \t]/quic-web(?:-port|-host)?:\S*(?=\s|$)")
 SHADOW_ARGS = re.compile(r"[ \t]--(?=[ \t]|$)")
 ORIGINS = re.compile(r"[ \t]/quic-web:(\S+)(?=\s|$)")
+HOST_OPTION = re.compile(r"[ \t]/quic-web-host:(\S+)(?=\s|$)")
+# a name as the shadow server takes it (shadow_web_host_ok): letters, digits, '-', '.', or [IPv6]; at most 63
+HOST = re.compile(r"^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)$")
+AUTO = "auto"
 # an origin as a browser sends it: scheme://host[:port], no path; host a name or [IPv6]
 ORIGIN = re.compile(r"^(https?)://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::(\d{1,5}))?$")
 LOCAL = re.compile(r"^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$")
 SECURE = ("only https pages, or a page on this computer (http://localhost), can use WebTransport: "
           "a browser's rule")
+HOST_HELP = ("Linux, with --enable-quic: the address browsers reach this server at over UDP, for WebTransport (a name "
+             "or an IP address), when no --bind address is that one (a NAT or a port forward); by default a --bind "
+             f"address other computers reach. '{AUTO}' goes back to that; an update without it keeps what it has")
 HELP = ("Linux, with --enable-quic: the web pages whose browsers may connect over WebTransport, on "
         "QUIC's UDP port (comma separated, https://host[:port]); the web client's own page "
         f"({DEFAULT_ORIGINS}) unless named. An update without it keeps what it has")
@@ -58,6 +72,54 @@ def parse_origins(value: str) -> str:
     return ",".join(out)
 
 
+def parse_host(value: str) -> str:
+    """--web-host's value, checked: a name or an IP address (IPv6 in brackets), or "auto"."""
+    v = value.strip()
+    if v.lower() == AUTO:
+        return AUTO
+    try:
+        a = ipaddress.ip_address(v.removeprefix("[").removesuffix("]"))
+        v = f"[{a}]" if a.version == 6 else str(a)
+    except ValueError:
+        pass
+    if not HOST.match(v) or len(v) > 63 or v.startswith(("-", ".")):
+        raise Stop(f"--web-host: {value!r} is not a name or an IP address (e.g. rdp.example.org or 192.0.2.5)")
+    return v.lower()
+
+
+def bind_host(binds: tuple[str, ...]) -> str:
+    """The first --bind address other computers reach as /quic-web-host takes it ([IPv6]); "" for none.
+    0.0.0.0 and :: are no address a browser can dial: then the page uses the gateway's name."""
+    for b in binds:
+        try:
+            a = ipaddress.ip_address(b)
+        except ValueError:
+            continue
+        if not a.is_loopback and not a.is_unspecified:
+            return f"[{a}]" if a.version == 6 else str(a)
+    return ""
+
+
+def host_of(text: str | None) -> str:
+    """The /quic-web-host the unit on disk gives its server, "" for none."""
+    for line in (text or "").split("\n"):
+        if line.startswith("ExecStart="):
+            found = HOST_OPTION.findall(line)
+            return found[-1] if found else ""
+    return ""
+
+
+def chosen_host(asked: str | None, unit_had: str | None, old_binds: tuple[str, ...], binds: tuple[str, ...]) -> str:
+    """The host to name: --web-host's value; "auto" or none on a first install: the bind address; an
+    update without it keeps a name the kit didn't derive (it was asked for), and follows the binds otherwise."""
+    if asked and asked != AUTO:
+        return asked
+    had = host_of(unit_had)
+    if asked is None and had and had not in {bind_host((b,)) for b in old_binds}:
+        return had
+    return bind_host(binds)
+
+
 def server_has(help_text: str) -> bool:
     """The bundle's shadow server takes WebTransport: its /help lists /quic-web."""
     return re.search(r"/quic-web(?![-\w])", help_text) is not None
@@ -72,23 +134,25 @@ def origins_of(text: str | None) -> str:
     return ""
 
 
-def with_web(text: str, quic_port: int, origins: str) -> str:
+def with_web(text: str, quic_port: int, origins: str, host: str = "") -> str:
     """The kit's unit with WebTransport for origins on QUIC's port (quic_port 0 or origins "": none),
     any earlier form taken out first: after the session manager's "--" with /quic-web-port, the user
-    unit's at the end of its line (its server's own QUIC port is the one browsers reach)."""
+    unit's at the end of its line (its server's own QUIC port is the one browsers reach); host: the
+    address browsers reach (/quic-web-host), "" for none."""
     lines = text.split("\n")
     start = next(i for i, line in enumerate(lines) if line.startswith("ExecStart="))
     line = OPTION.sub("", lines[start])
     on = bool(quic_port and origins)
+    named = f" /quic-web-host:{host}" if host else ""
     if "freerdp-shadow-sesman" in line:
         # the shadow server's options follow the session manager's bare "--"
         m = SHADOW_ARGS.search(line)
         head, tail = (line[:m.start()], line[m.end():].strip()) if m else (line, "")
         if on:
-            tail = " ".join(filter(None, [tail, f"/quic-web:{origins} /quic-web-port:{quic_port}"]))
+            tail = " ".join(filter(None, [tail, f"/quic-web:{origins} /quic-web-port:{quic_port}{named}"]))
         line = f"{head} -- {tail}" if tail else (f"{head} --" if m else head)
     elif on:
-        line = f"{line} /quic-web:{origins}"
+        line = f"{line} /quic-web:{origins}{named}"
     lines[start] = line
     return "\n".join(lines)
 
@@ -108,14 +172,18 @@ def _read(path: Path) -> dict | None:
     return data
 
 
-def doctor_checks(quic_port: int, origins: str, lists: list[Path], now: float | None = None) -> list[Check]:
+def doctor_checks(quic_port: int, origins: str, lists: list[Path], now: float | None = None,
+                  host: str = "") -> list[Check]:
     """doctor's WebTransport lines: off, or its port and pages, and each certificate list it can read:
-    valid until when, how many hashes (the server renews them itself)."""
+    valid until when, how many hashes (the server renews them itself); the address browsers reach."""
     if not quic_port or not origins:
         why = "with QUIC" if not quic_port else "this server has no /quic-web, or none set"
         return [Check("webtransport", OFF, f"WebTransport: off ({why})")]
-    checks = [Check("webtransport", OK, f"WebTransport on UDP {quic_port}, for the pages {origins.replace(',', ', ')}",
-                    note=SECURE)]
+    reach = (f"browsers reach {host}:{quic_port}" if host else
+             "browsers reach the gateway's name; through an SSH tunnel none (UDP doesn't cross it): "
+             "--web-host names one")
+    checks = [Check("webtransport", OK, f"WebTransport on UDP {quic_port} ({reach}), for the pages "
+                    f"{origins.replace(',', ', ')}", note=SECURE)]
     now = dt.datetime.now(dt.timezone.utc).timestamp() if now is None else now
     seen = False
     for path in lists:
