@@ -26,6 +26,16 @@ starts, sees an output, and no PipeWire app ever shows the camera. Primed (the s
 v4l2loopback's keep_format) it offers capture from the start; Chrome, which reads the device itself,
 sees it as before. A server from before kit FIRST_KIT_WITH_PRIMED_SINK refuses a primed device, so
 the camera is primed only with a kit from then on, and un-primed when an older one comes back.
+
+Why the WirePlumber setting also turns off PipeWire's format cache for it: primed, the device is a
+camera, but v4l2loopback (0.15.4, check_buffer_capability) lists its capture formats only while a
+writer streams to it, and PipeWire keeps the first full list of formats it reads from a node
+(impl-node.c, node.cache-params, on by default) until that node goes. So one look while no server
+wrote (after a restart, before the server started; during a server update; pw-dump) left the
+camera with no formats for good, and GNOME Camera, which takes only a camera whose formats it can
+show, said "No Camera Found" (his host, 2026-12-06: the provider's 'FreeRDP Camera' with empty
+caps, while the device itself listed YUYV 1280x720 at 30 fps). Uncached, every look reads the
+device as it is then: with the server running, its formats.
 """
 
 from __future__ import annotations
@@ -47,10 +57,24 @@ LOAD_TEXT = "# rdp-kit-server install --enable-camera: a client's camera as \"Fr
 OPTIONS_TEXT = (f"# rdp-kit-server install --enable-camera: a client's camera as \"{LABEL}\"\n"
                 f"options v4l2loopback {OPTIONS}\n")
 WP_DROPIN = Path("/etc/wireplumber/wireplumber.conf.d/80-freerdp-camera.conf")
-WP_TEXT = ("# rdp-kit-server install --enable-camera: WirePlumber's camera monitor runs without an active\n"
-           "# seat too, so \"FreeRDP Camera\" shows up in PipeWire apps in an RDP session (which has no seat)\n"
-           "wireplumber.profiles = {\n  main = {\n    monitor.camera.seat-monitoring = disabled\n  }\n}\n")
+WP_SEAT_TEXT = ("# rdp-kit-server install --enable-camera: WirePlumber's camera monitor runs without an active\n"
+                "# seat too, so \"FreeRDP Camera\" shows up in PipeWire apps in an RDP session (which has no seat)\n"
+                "wireplumber.profiles = {\n  main = {\n    monitor.camera.seat-monitoring = disabled\n  }\n}\n")
+WP_TEXT = (WP_SEAT_TEXT +  # an older install wrote only this part; an update writes the rest
+           "# and PipeWire reads its formats anew each time: it lists none while no server writes to it (a\n"
+           "# restart, a server update), and a list kept from then left apps with no camera for good\n"
+           "monitor.v4l2.rules = [\n  {\n"
+           f"    matches = [ {{ api.v4l2.cap.card = \"{LABEL}\" }} ]\n"
+           "    actions = { update-props = { node.cache-params = false } }\n  }\n]\n")
 WP_RESTART = "systemctl --user restart wireplumber"
+
+
+def user_wp_dropin() -> Path:
+    """This user's own WirePlumber file of the same name: WirePlumber loads one file of a name, the
+    user's before the system's, so it hides ours (his host, 2026-12-06: a seat-only copy from before
+    the kit wrote one kept the format cache on; rig-cache v3)."""
+    config = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(config) / "wireplumber" / "wireplumber.conf.d" / WP_DROPIN.name
 MODPROBE_D = Path("/etc/modprobe.d")
 SYS_MODULE = Path("/sys/module/v4l2loopback")
 VIDEO4LINUX = Path("/sys/class/video4linux")
@@ -188,7 +212,7 @@ def enable(record, user: str | None, tool: str, kit: str = "") -> None:
     release of the server it is for (primed only when that server takes it)."""
     precheck(record.items, tool)
     say("== the camera (v4l2loopback as \"FreeRDP Camera\")")
-    wireplumber_new = not WP_DROPIN.exists()
+    wireplumber_new = not WP_DROPIN.exists() or WP_DROPIN.read_text(encoding="utf-8") != WP_TEXT
     for path, text in ((LOAD_FILE, LOAD_TEXT), (OPTIONS_FILE, OPTIONS_TEXT), (WP_DROPIN, WP_TEXT)):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
@@ -212,7 +236,8 @@ def enable(record, user: str | None, tool: str, kit: str = "") -> None:
 
 def up_to_date(kit: str) -> bool:
     """Its files are as --enable-camera writes them for this kit's server (a no-op install)."""
-    return WP_DROPIN.exists() and PRIME_RULE.exists() == primes(kit)
+    return WP_DROPIN.exists() and WP_DROPIN.read_text(encoding="utf-8") == WP_TEXT \
+        and PRIME_RULE.exists() == primes(kit)
 
 
 def _prime(record, kit: str) -> None:
@@ -295,15 +320,9 @@ def wireplumber_watches_cameras() -> bool | None:
     return wireplumbers().get(os.getuid())
 
 
-def pipewire_missed(dev: str, uid: int) -> bool | None:
-    """Whether this user's PipeWire has the device but no camera of it. PipeWire decides once, when
-    the device appears, whether it is a camera (spa v4l2-device.c emit_info: a node only when it
-    offers capture), and looks again only when the device goes and comes back, or the user's access
-    to it does: priming it and the server writing to it never count. So a WirePlumber that started
-    while the device was no camera (unprimed, no server writing) shows no camera until it restarts
-    (his host, 2026-12-06: Device "FreeRDP Camera" with no Source from a WirePlumber start 22 hours
-    before, when no server ran and no primer was installed yet). None when it can't tell (no
-    PipeWire of this user, no pw-dump)."""
+def _pipewire_nodes(dev: str, uid: int) -> list[dict] | None:
+    """The props of each node this user's PipeWire has of /dev/<dev> (pw-dump); None when it can't
+    tell (no PipeWire of this user, no pw-dump)."""
     if not shutil.which("pw-dump"):
         return None
     cmd = ["pw-dump"]
@@ -325,12 +344,40 @@ def pipewire_missed(dev: str, uid: int) -> bool | None:
         objects = json.loads(done.stdout)
     except ValueError:
         return None
-    classes = set()
+    nodes = []
     for obj in objects if isinstance(objects, list) else []:
         props = ((obj if isinstance(obj, dict) else {}).get("info") or {}).get("props") or {}
         if props.get("api.v4l2.path") == f"/dev/{dev}":
-            classes.add(props.get("media.class"))
+            nodes.append(props)
+    return nodes
+
+
+def pipewire_missed(dev: str, uid: int) -> bool | None:
+    """Whether this user's PipeWire has the device but no camera of it. PipeWire decides once, when
+    the device appears, whether it is a camera (spa v4l2-device.c emit_info: a node only when it
+    offers capture), and looks again only when the device goes and comes back, or the user's access
+    to it does: priming it and the server writing to it never count. So a WirePlumber that started
+    while the device was no camera (unprimed, no server writing) shows no camera until it restarts
+    (his host, 2026-12-06: Device "FreeRDP Camera" with no Source from a WirePlumber start 22 hours
+    before, when no server ran and no primer was installed yet). None when it can't tell (no
+    PipeWire of this user, no pw-dump)."""
+    nodes = _pipewire_nodes(dev, uid)
+    if nodes is None:
+        return None
+    classes = {props.get("media.class") for props in nodes}
     return "Video/Device" in classes and "Video/Source" not in classes
+
+
+def pipewire_keeps_formats(dev: str, uid: int) -> bool | None:
+    """Whether this user's PipeWire has the camera with its format cache on: it keeps the first list
+    of formats it read, and one read while no server wrote is empty for good (GNOME Camera: "No
+    Camera Found"). The WirePlumber setting turns the cache off, for a camera that appears after
+    WirePlumber read it. None when it can't tell; False when there is no camera of it."""
+    nodes = _pipewire_nodes(dev, uid)
+    if nodes is None:
+        return None
+    sources = [props for props in nodes if props.get("media.class") == "Video/Source"]
+    return bool(sources) and any(props.get("node.cache-params") not in (False, "false") for props in sources)
 
 
 def announce_again(dev: str) -> None:
@@ -399,6 +446,17 @@ def check(me: str, tool: str, kit: str = "") -> Check:
         if wireplumber_watches_cameras() is False:
             return Check("camera", INFO, f"{path} is \"{LABEL}\", but your WirePlumber started before its camera "
                          "setting: PipeWire apps won't show it until it restarts (optional)", WP_RESTART)
+        mine = user_wp_dropin()
+        if WP_DROPIN.exists() and mine.exists() and mine.read_text(encoding="utf-8", errors="replace") != WP_TEXT:
+            return Check("camera", INFO, f"{path} is \"{LABEL}\", but your own {mine} has the name of "
+                         f"{WP_DROPIN} and hides it from WirePlumber: PipeWire apps (GNOME Camera) may find no "
+                         "camera (optional)", f"rm {mine} && {WP_RESTART}")
+        if pipewire_keeps_formats(dev, os.getuid()):
+            ours_now = WP_DROPIN.exists() and WP_DROPIN.read_text(encoding="utf-8") == WP_TEXT
+            return Check("camera", INFO, f"{path} is \"{LABEL}\", but your PipeWire keeps the first list of its "
+                         "formats, empty if it looked while no server wrote to it: GNOME Camera may say \"No "
+                         "Camera Found\" (optional)",
+                         WP_RESTART if ours_now else f"{TOOL} install --enable-camera, then {WP_RESTART}")
         return _primed_check(path, kit)
     enable_hint = f"; at every boot: {TOOL} install --enable-camera"
     if loaded():

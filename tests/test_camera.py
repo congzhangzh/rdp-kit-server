@@ -25,6 +25,7 @@ def host(monkeypatch, tmp_path):
     monkeypatch.setattr(cam, "OPTIONS_FILE", etc / "modprobe.d" / "freerdp-camera.conf")
     monkeypatch.setattr(cam, "WP_DROPIN", etc / "wireplumber" / "wireplumber.conf.d" / "80-freerdp-camera.conf")
     monkeypatch.setattr(cam, "PROC", tmp_path / "proc")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "home" / ".config"))  # never the real user's
     monkeypatch.setattr(cam, "MODPROBE_D", etc / "modprobe.d")
     monkeypatch.setattr(cam, "SYS_MODULE", tmp_path / "sys" / "module" / "v4l2loopback")
     monkeypatch.setattr(cam, "VIDEO4LINUX", tmp_path / "sys" / "class" / "video4linux")
@@ -353,12 +354,93 @@ def test_wireplumber_watches_cameras_without_a_seat(host, tmp_path, capsys):
     only for a user with an active seat: no PipeWire app saw any camera there (his host, 2026-12-05)."""
     record = _record(tmp_path)
     cam.enable(record, None, "apt")
-    assert cam.WP_DROPIN.read_text(encoding="utf-8").endswith(
-        "wireplumber.profiles = {\n  main = {\n    monitor.camera.seat-monitoring = disabled\n  }\n}\n")
+    assert "\nwireplumber.profiles = {\n  main = {\n    monitor.camera.seat-monitoring = disabled\n  }\n}\n" in \
+        cam.WP_DROPIN.read_text(encoding="utf-8")
     assert "PipeWire apps see the camera from the next sign-in (or now, as that user: " \
            "systemctl --user restart wireplumber)" in capsys.readouterr().out
     cam.enable(record, None, "apt")  # there already (an update): said once
     assert "next sign-in" not in capsys.readouterr().out
+
+
+def test_pipewire_reads_the_cameras_formats_anew(host, tmp_path, capsys):
+    """v4l2loopback lists no capture format while no server writes, and PipeWire kept the first list it
+    read: GNOME Camera said "No Camera Found" (his host, 2026-12-06). The drop-in turns that cache off for
+    "FreeRDP Camera"; an update rewrites the drop-in an older install wrote, and says when it counts."""
+    record = _record(tmp_path)
+    cam.enable(record, None, "apt")
+    text = cam.WP_DROPIN.read_text(encoding="utf-8")
+    assert text.startswith(cam.WP_SEAT_TEXT)
+    assert text.endswith('monitor.v4l2.rules = [\n  {\n    matches = [ { api.v4l2.cap.card = "FreeRDP Camera" } ]\n'
+                         "    actions = { update-props = { node.cache-params = false } }\n  }\n]\n")
+    assert cam.up_to_date("")
+    capsys.readouterr()
+    cam.WP_DROPIN.write_text(cam.WP_SEAT_TEXT, encoding="utf-8")  # what an older install wrote
+    assert not cam.up_to_date("")  # so an update runs the camera step
+    cam.enable(record, None, "apt")
+    assert cam.WP_DROPIN.read_text(encoding="utf-8") == cam.WP_TEXT and cam.up_to_date("")
+    assert "PipeWire apps see the camera from the next sign-in" in capsys.readouterr().out
+    assert [i["path"] for i in record.items].count(str(cam.WP_DROPIN)) >= 1
+
+
+def _pw_nodes(*props):
+    import json
+
+    return json.dumps([{"id": 40 + n, "type": "PipeWire:Interface:Node",
+                        "info": {"props": {"api.v4l2.path": "/dev/video0", **p}}} for n, p in enumerate(props)])
+
+
+def test_pipewire_keeps_formats_reads_the_cameras_node(host, monkeypatch):
+    out = {"rc": 0, "stdout": _pw_nodes({"media.class": "Video/Device"}, {"media.class": "Video/Source"})}
+    monkeypatch.setattr(cam, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, out["rc"], out["stdout"], ""))
+    monkeypatch.setattr(cam.os, "getuid", lambda: 1000)
+    assert cam.pipewire_keeps_formats("video0", 1000) is True  # WirePlumber without the rule: cached
+    out["stdout"] = _pw_nodes({"media.class": "Video/Device"},
+                              {"media.class": "Video/Source", "node.cache-params": False})
+    assert cam.pipewire_keeps_formats("video0", 1000) is False  # the rule: read anew
+    out["stdout"] = _pw_nodes({"media.class": "Video/Device"})
+    assert cam.pipewire_keeps_formats("video0", 1000) is False  # no camera of it: another line's matter
+    out["rc"] = 1
+    assert cam.pipewire_keeps_formats("video0", 1000) is None
+
+
+def test_doctor_says_when_pipewire_keeps_an_old_list_of_formats(host, monkeypatch, tmp_path):
+    host["load"]("FreeRDP Camera")
+    monkeypatch.setattr(cam.os, "access", lambda path, mode: True)
+    monkeypatch.setattr(cam, "wireplumber_watches_cameras", lambda: True)
+    cam.WP_DROPIN.parent.mkdir(parents=True)
+    cam.WP_DROPIN.write_text(cam.WP_SEAT_TEXT, encoding="utf-8")  # an older install
+    monkeypatch.setattr(cam, "pipewire_keeps_formats", lambda dev, uid: True)
+    c = cam.check("alice", "apt")
+    assert c.status == INFO and '"No Camera Found"' in c.text
+    assert c.fix == f"{cam.TOOL} install --enable-camera, then systemctl --user restart wireplumber"
+    cam.WP_DROPIN.write_text(cam.WP_TEXT, encoding="utf-8")  # updated; the running WirePlumber predates it
+    assert cam.check("alice", "apt").fix == "systemctl --user restart wireplumber"
+    monkeypatch.setattr(cam, "pipewire_keeps_formats", lambda dev, uid: False)
+    assert cam.check("alice", "apt") == cam.Check("camera", OK, NOT_YET)
+    monkeypatch.setattr(cam, "pipewire_keeps_formats", lambda dev, uid: None)  # can't tell: no line
+    assert cam.check("alice", "apt").status == OK
+
+
+def test_doctor_says_when_the_users_own_file_hides_ours(host, monkeypatch, tmp_path):
+    """WirePlumber loads one file of a name, the user's first: his seat-only copy hid the kit's rule
+    (his host, 2026-12-06; rig-cache v3: the rule loaded only without it)."""
+    host["load"]("FreeRDP Camera")
+    monkeypatch.setattr(cam.os, "access", lambda path, mode: True)
+    monkeypatch.setattr(cam, "wireplumber_watches_cameras", lambda: True)
+    monkeypatch.setattr(cam, "pipewire_keeps_formats", lambda dev, uid: None)
+    mine = tmp_path / "home" / ".config" / "wireplumber" / "wireplumber.conf.d" / "80-freerdp-camera.conf"
+    assert cam.user_wp_dropin() == mine
+    cam.WP_DROPIN.parent.mkdir(parents=True)
+    cam.WP_DROPIN.write_text(cam.WP_TEXT, encoding="utf-8")
+    mine.parent.mkdir(parents=True)
+    mine.write_text(cam.WP_SEAT_TEXT, encoding="utf-8")
+    c = cam.check("alice", "apt")
+    assert c.status == INFO and "hides it from WirePlumber" in c.text
+    assert c.fix == f"rm {mine} && systemctl --user restart wireplumber"
+    mine.write_text(cam.WP_TEXT, encoding="utf-8")  # the same text: nothing hidden
+    assert cam.check("alice", "apt").status == OK
+    mine.unlink()
+    assert cam.check("alice", "apt").status == OK
 
 
 def test_a_wireplumber_setting_that_is_not_ours_stops_before_changing_anything(host, tmp_path):
