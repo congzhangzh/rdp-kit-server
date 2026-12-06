@@ -138,6 +138,9 @@ def test_uninstall_keeps_the_administrators_shadow_conf(tmp_path):
     # without it, the folder and the parents it made go, as before
     for name in ("shadow.crt", "shadow.key", "encode-floor.txt"):
         (state / name).write_text("x", encoding="utf-8")
+    (state / "webtransport").mkdir()  # FreeRDP 20261206.5's WebTransport certificates (CI run 47685787353 left them)
+    for name in ("hashes.json", "wt-1796582115.pem"):
+        (state / "webtransport" / name).write_text("x", encoding="utf-8")
     (state / "shadow.conf").unlink()
     said = [rec.undo_state(kind, Path(path)) for kind, path in reversed(items)]
     assert said == [f"== removed {state} (the server's own certificate)", None, None]

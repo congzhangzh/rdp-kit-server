@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import time
 from dataclasses import asdict, dataclass, field
@@ -190,6 +191,9 @@ def state_items(base: Path, state: Path) -> list[tuple[str, str]]:
 # Anything else there is not ours: shadow.conf is its administrator's own settings (the USB switch,
 # the camera, PipeWire).
 SERVER_MADE = ("shadow.crt", "shadow.key", "encode-floor.txt")
+# and since FreeRDP release-20261206.5 (kit 20261206.5) its WebTransport certificates, a year ahead, with
+# their hashes (shadow_quic_wt_certs: <config>/shadow/webtransport/): a folder only the server writes.
+SERVER_MADE_DIRS = ("webtransport",)
 
 
 def remove_state(kind: str, path: Path) -> bool:
@@ -198,6 +202,8 @@ def remove_state(kind: str, path: Path) -> bool:
     if kind == "state":
         for name in SERVER_MADE:
             (path / name).unlink(missing_ok=True)
+        for name in SERVER_MADE_DIRS:
+            shutil.rmtree(path / name, ignore_errors=True)
     try:
         path.rmdir()
     except FileNotFoundError:
