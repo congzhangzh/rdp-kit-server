@@ -23,7 +23,8 @@ def host(monkeypatch, tmp_path):
     etc = tmp_path / "etc"
     monkeypatch.setattr(cam, "LOAD_FILE", etc / "modules-load.d" / "freerdp-camera.conf")
     monkeypatch.setattr(cam, "OPTIONS_FILE", etc / "modprobe.d" / "freerdp-camera.conf")
-    monkeypatch.setattr(cam, "WP_DROPIN", etc / "wireplumber" / "wireplumber.conf.d" / "80-freerdp-camera.conf")
+    monkeypatch.setattr(cam, "WP_DROPIN", etc / "wireplumber" / "wireplumber.conf.d" / "81-freerdp-camera.conf")
+    monkeypatch.setattr(cam, "OLD_WP_DROPIN", etc / "wireplumber" / "wireplumber.conf.d" / "80-freerdp-camera.conf")
     monkeypatch.setattr(cam, "PROC", tmp_path / "proc")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "home" / ".config"))  # never the real user's
     monkeypatch.setattr(cam, "MODPROBE_D", etc / "modprobe.d")
@@ -356,8 +357,7 @@ def test_wireplumber_watches_cameras_without_a_seat(host, tmp_path, capsys):
     cam.enable(record, None, "apt")
     assert "\nwireplumber.profiles = {\n  main = {\n    monitor.camera.seat-monitoring = disabled\n  }\n}\n" in \
         cam.WP_DROPIN.read_text(encoding="utf-8")
-    assert "PipeWire apps see the camera from the next sign-in (or now, as that user: " \
-           "systemctl --user restart wireplumber)" in capsys.readouterr().out
+    assert "PipeWire apps see the camera from the next sign-in" in capsys.readouterr().out  # no WirePlumber runs
     cam.enable(record, None, "apt")  # there already (an update): said once
     assert "next sign-in" not in capsys.readouterr().out
 
@@ -380,6 +380,58 @@ def test_pipewire_reads_the_cameras_formats_anew(host, tmp_path, capsys):
     assert cam.WP_DROPIN.read_text(encoding="utf-8") == cam.WP_TEXT and cam.up_to_date("")
     assert "PipeWire apps see the camera from the next sign-in" in capsys.readouterr().out
     assert [i["path"] for i in record.items].count(str(cam.WP_DROPIN)) >= 1
+
+
+def test_an_update_moves_the_older_drop_in_to_a_name_of_its_own(host, tmp_path, monkeypatch):
+    """An older install wrote 80-freerdp-camera.conf (the seat setting only); a user's own copy of that
+    name hid the system's from WirePlumber (his host). The new drop-in has its own name and both
+    settings; the older one, ours, goes; a user's copy of the older one stays, harmless."""
+    assert cam.WP_DROPIN.name == "81-freerdp-camera.conf" and cam.OLD_WP_DROPIN.name == "80-freerdp-camera.conf"
+    record = _record(tmp_path)
+    cam.OLD_WP_DROPIN.parent.mkdir(parents=True)
+    cam.OLD_WP_DROPIN.write_text(cam.WP_SEAT_TEXT, encoding="utf-8")
+    record.items.append({"kind": "camera-file", "path": str(cam.OLD_WP_DROPIN)})
+    record.save()
+    assert not cam.up_to_date("")
+    cam.enable(record, None, "apt")
+    assert not cam.OLD_WP_DROPIN.exists() and cam.WP_DROPIN.read_text(encoding="utf-8") == cam.WP_TEXT
+    paths = [i.get("path") for i in rec.load(tmp_path / "system").items]
+    assert str(cam.OLD_WP_DROPIN) not in paths and str(cam.WP_DROPIN) in paths
+    assert cam.up_to_date("")
+    mine = tmp_path / "home" / ".config" / "wireplumber" / "wireplumber.conf.d" / "80-freerdp-camera.conf"
+    mine.parent.mkdir(parents=True)
+    mine.write_text(cam.WP_SEAT_TEXT, encoding="utf-8")  # his own copy of the older name: not ours to judge
+    host["load"]("FreeRDP Camera")
+    monkeypatch.setattr(cam.os, "access", lambda path, mode: True)
+    monkeypatch.setattr(cam, "wireplumber_watches_cameras", lambda: True)
+    assert "hides" not in cam.check("alice", "apt").text
+
+
+def test_a_new_setting_restarts_each_signed_in_users_wireplumber(host, tmp_path, monkeypatch, capsys):
+    """Restarted by the installer (the product owner, 2026-12-06: no step for the user; an update of the
+    session manager's server ends the sessions anyway, a second of no sound on top costs nothing)."""
+    import pwd
+
+    monkeypatch.setattr(cam, "wireplumbers", lambda: {120: False, 1000: True, 1001: True})
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: type("P", (), {"pw_name": {1000: "alice", 1001: "bob"}[uid]})())
+    failing = {"bob"}
+
+    def run(cmd, check=True, quiet=False, timeout=120, env=None):
+        host["ran"].append(cmd)
+        code = 1 if cmd[:2] == ["systemctl", "--user"] and cmd[3].rstrip("@") in failing else 0
+        return subprocess.CompletedProcess(cmd, code, "", "")
+
+    monkeypatch.setattr(cam, "run", run)
+    record = _record(tmp_path)
+    cam.enable(record, None, "apt")
+    restarts = [cmd for cmd in host["ran"] if cmd[:2] == ["systemctl", "--user"]]
+    assert restarts == [["systemctl", "--user", "-M", "alice@", "restart", "wireplumber"],
+                        ["systemctl", "--user", "-M", "bob@", "restart", "wireplumber"]]  # not the greeter's (120)
+    out = capsys.readouterr().out
+    assert "   camera: restarted WirePlumber (alice) so apps see the camera's formats\n" in out
+    assert "couldn't restart bob's WirePlumber" in out and "as bob: systemctl --user restart wireplumber" in out
+    cam.enable(record, None, "apt")  # the setting is there already: no second restart
+    assert len([cmd for cmd in host["ran"] if cmd[:2] == ["systemctl", "--user"]]) == 2
 
 
 def _pw_nodes(*props):
@@ -422,13 +474,14 @@ def test_doctor_says_when_pipewire_keeps_an_old_list_of_formats(host, monkeypatc
 
 
 def test_doctor_says_when_the_users_own_file_hides_ours(host, monkeypatch, tmp_path):
-    """WirePlumber loads one file of a name, the user's first: his seat-only copy hid the kit's rule
-    (his host, 2026-12-06; rig-cache v3: the rule loaded only without it)."""
+    """WirePlumber loads one file of a name, the user's first: his seat-only copy of the older name hid
+    the kit's rule (his host, 2026-12-06; rig-cache v3). The drop-in has a name of its own now; a user's
+    file of that name would hide it the same way."""
     host["load"]("FreeRDP Camera")
     monkeypatch.setattr(cam.os, "access", lambda path, mode: True)
     monkeypatch.setattr(cam, "wireplumber_watches_cameras", lambda: True)
     monkeypatch.setattr(cam, "pipewire_keeps_formats", lambda dev, uid: None)
-    mine = tmp_path / "home" / ".config" / "wireplumber" / "wireplumber.conf.d" / "80-freerdp-camera.conf"
+    mine = tmp_path / "home" / ".config" / "wireplumber" / "wireplumber.conf.d" / "81-freerdp-camera.conf"
     assert cam.user_wp_dropin() == mine
     cam.WP_DROPIN.parent.mkdir(parents=True)
     cam.WP_DROPIN.write_text(cam.WP_TEXT, encoding="utf-8")

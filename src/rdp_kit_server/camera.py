@@ -56,11 +56,14 @@ OPTIONS_FILE = Path("/etc/modprobe.d/freerdp-camera.conf")
 LOAD_TEXT = "# rdp-kit-server install --enable-camera: a client's camera as \"FreeRDP Camera\"\nv4l2loopback\n"
 OPTIONS_TEXT = (f"# rdp-kit-server install --enable-camera: a client's camera as \"{LABEL}\"\n"
                 f"options v4l2loopback {OPTIONS}\n")
-WP_DROPIN = Path("/etc/wireplumber/wireplumber.conf.d/80-freerdp-camera.conf")
+# a name of its own since the format rule (81): a user's own copy of the older file (80, the seat setting only;
+# his host had one by hand) has its name and WirePlumber loads one file of a name, the user's first
+WP_DROPIN = Path("/etc/wireplumber/wireplumber.conf.d/81-freerdp-camera.conf")
+OLD_WP_DROPIN = WP_DROPIN.with_name("80-freerdp-camera.conf")
 WP_SEAT_TEXT = ("# rdp-kit-server install --enable-camera: WirePlumber's camera monitor runs without an active\n"
                 "# seat too, so \"FreeRDP Camera\" shows up in PipeWire apps in an RDP session (which has no seat)\n"
                 "wireplumber.profiles = {\n  main = {\n    monitor.camera.seat-monitoring = disabled\n  }\n}\n")
-WP_TEXT = (WP_SEAT_TEXT +  # an older install wrote only this part; an update writes the rest
+WP_TEXT = (WP_SEAT_TEXT +  # an older install wrote only this part, as OLD_WP_DROPIN
            "# and PipeWire reads its formats anew each time: it lists none while no server writes to it (a\n"
            "# restart, a server update), and a list kept from then left apps with no camera for good\n"
            "monitor.v4l2.rules = [\n  {\n"
@@ -71,8 +74,8 @@ WP_RESTART = "systemctl --user restart wireplumber"
 
 def user_wp_dropin() -> Path:
     """This user's own WirePlumber file of the same name: WirePlumber loads one file of a name, the
-    user's before the system's, so it hides ours (his host, 2026-12-06: a seat-only copy from before
-    the kit wrote one kept the format cache on; rig-cache v3)."""
+    user's before the system's, so it hides ours (his host, 2026-12-06: a seat-only copy named like the
+    older drop-in kept the format cache on; rig-cache v3)."""
     config = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     return Path(config) / "wireplumber" / "wireplumber.conf.d" / WP_DROPIN.name
 MODPROBE_D = Path("/etc/modprobe.d")
@@ -213,13 +216,14 @@ def enable(record, user: str | None, tool: str, kit: str = "") -> None:
     precheck(record.items, tool)
     say("== the camera (v4l2loopback as \"FreeRDP Camera\")")
     wireplumber_new = not WP_DROPIN.exists() or WP_DROPIN.read_text(encoding="utf-8") != WP_TEXT
+    for item in [i for i in record.items if i["kind"] == "camera-file" and i["path"] == str(OLD_WP_DROPIN)]:
+        undo_file(OLD_WP_DROPIN)  # the older drop-in: its setting is in the new one
+        record.items.remove(item)
     for path, text in ((LOAD_FILE, LOAD_TEXT), (OPTIONS_FILE, OPTIONS_TEXT), (WP_DROPIN, WP_TEXT)):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         os.chmod(path, 0o644)
         _done(record, "camera-file", path=str(path))
-    if wireplumber_new:  # a running WirePlumber reads its settings only when it starts
-        say(f"   PipeWire apps see the camera from the next sign-in (or now, as that user: {WP_RESTART})")
     if not ours():
         if loaded():  # loaded without the name: only a reload gives it one
             if run(["modprobe", "-r", "v4l2loopback"], check=False).returncode != 0:
@@ -232,6 +236,34 @@ def enable(record, user: str | None, tool: str, kit: str = "") -> None:
         _done(record, "member", user=user, group=GROUP)
         say(f"== added {user} to the group {GROUP}: sign out completely (or restart) for it to count")
     _prime(record, kit)
+    if wireplumber_new:  # a running WirePlumber reads its settings only when it starts
+        restart_wireplumbers()
+
+
+def restart_wireplumbers() -> None:
+    """Restarts each signed-in user's WirePlumber (through that user's own service manager), so the
+    new setting counts now, not from the next sign-in: sound stops for about a second, which an
+    install or update of the session manager's server, which ends the sessions anyway, can afford.
+    A new WirePlumber looks at the camera afresh (no announcing again). Where it can't, it says the
+    command; doctor says it again while PipeWire keeps the camera's formats."""
+    import pwd
+
+    users = sorted(uid for uid in wireplumbers() if uid >= 1000)
+    if not users:
+        say("   PipeWire apps see the camera from the next sign-in")
+        return
+    for uid in users:
+        try:
+            name = pwd.getpwuid(uid).pw_name
+        except KeyError:
+            continue
+        done = run(["systemctl", "--user", "-M", f"{name}@", "restart", "wireplumber"], check=False, quiet=True,
+                   timeout=30)
+        if done.returncode == 0:
+            say(f"   camera: restarted WirePlumber ({name}) so apps see the camera's formats")
+        else:
+            say(f"   camera: couldn't restart {name}'s WirePlumber: PipeWire apps see the camera's formats from "
+                f"the next sign-in, or now, as {name}: {WP_RESTART}")
 
 
 def up_to_date(kit: str) -> bool:

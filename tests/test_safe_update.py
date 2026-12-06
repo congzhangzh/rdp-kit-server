@@ -344,6 +344,7 @@ def test_the_camera_the_update_turned_off_is_turned_on_again(box, monkeypatch, c
     monkeypatch.setattr(cam, "LOAD_FILE", load)
     monkeypatch.setattr(cam, "OPTIONS_FILE", options)
     monkeypatch.setattr(cam, "WP_DROPIN", box.tmp / "etc" / "wireplumber" / "x.conf")
+    monkeypatch.setattr(cam, "OLD_WP_DROPIN", box.tmp / "etc" / "wireplumber" / "old.conf")
     # the primer's paths too: a host with the camera on has the real ones, which the precheck refuses
     monkeypatch.setattr(cam, "PRIME_SCRIPT", box.tmp / "usr" / "local" / "lib" / "rdp-kit-server" / "camera-prime.py")
     monkeypatch.setattr(cam, "PRIME_RULE", box.tmp / "etc" / "udev" / "rules.d" / "72-freerdp-camera.rules")
