@@ -1,0 +1,141 @@
+"""Linux: WebTransport for the web client, with QUIC (the product owner, 2026-12-06: it follows
+--enable-quic, the same UDP port, no switch of its own; an optional list of the pages allowed).
+
+A browser can't open a QUIC connection of its own, only WebTransport (HTTP/3) over it: FreeRDP's shadow
+server takes it on its QUIC port with /quic-web:<origins>, the pages (scheme://host[:port]) whose
+browsers it lets in. Only those pages are let in, and only https pages, or http on localhost, can use
+WebTransport at all (a browser's rule: a secure context). The default page is the web client's own
+(--web-origins). Behind the session manager each user's shadow server has /quic:sesman and doesn't
+know the port the browsers reach, so it is told with /quic-web-port. The server keeps a year of
+certificates in the user's FreeRDP folder (shadow/webtransport, hashes.json) and tells the page
+their hashes after its first connect through the gateway; the next connects use WebTransport.
+A server without /quic-web (older than FreeRDP 20261206) gets none of it: QUIC still works.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+from pathlib import Path
+
+from rdp_kit_server.checks import OFF, OK, WARN, Check
+from rdp_kit_server.util import Stop
+
+DEFAULT_ORIGINS = "https://congzhangzh.github.io"
+# the shadow server's options this module writes, in the session manager's part after "--" or the user
+# unit's line; any earlier form is taken out first
+OPTION = re.compile(r"[ \t]/quic-web(?:-port|-host)?:\S*(?=\s|$)")
+SHADOW_ARGS = re.compile(r"[ \t]--(?=[ \t]|$)")
+ORIGINS = re.compile(r"[ \t]/quic-web:(\S+)(?=\s|$)")
+# an origin as a browser sends it: scheme://host[:port], no path; host a name or [IPv6]
+ORIGIN = re.compile(r"^(https?)://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::(\d{1,5}))?$")
+LOCAL = re.compile(r"^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$")
+SECURE = ("only https pages, or a page on this computer (http://localhost), can use WebTransport: "
+          "a browser's rule")
+HELP = ("Linux, with --enable-quic: the web pages whose browsers may connect over WebTransport, on "
+        "QUIC's UDP port (comma separated, https://host[:port]); the web client's own page "
+        f"({DEFAULT_ORIGINS}) unless named. An update without it keeps what it has")
+
+
+def parse_origins(value: str) -> str:
+    """--web-origins' value, checked: origins joined by commas, each scheme://host[:port]."""
+    out = []
+    for part in (p.strip() for p in value.split(",")):
+        if not part:
+            continue
+        m = ORIGIN.match(part.rstrip("/"))
+        if not m or (m[3] and not 1 <= int(m[3]) <= 65535):
+            raise Stop(f"--web-origins: {part!r} is not a page's origin, scheme://host[:port] "
+                       "(e.g. https://rdp.example.org)")
+        if m[1] == "http" and not LOCAL.match(m[2]):
+            raise Stop(f"--web-origins: {part!r}: {SECURE}; use https")
+        origin = f"{m[1]}://{m[2].lower()}" + (f":{m[3]}" if m[3] else "")
+        if origin not in out:
+            out.append(origin)
+    if not out:
+        raise Stop("--web-origins: name at least one page, scheme://host[:port]")
+    return ",".join(out)
+
+
+def server_has(help_text: str) -> bool:
+    """The bundle's shadow server takes WebTransport: its /help lists /quic-web."""
+    return re.search(r"/quic-web(?![-\w])", help_text) is not None
+
+
+def origins_of(text: str | None) -> str:
+    """The origins the unit on disk gives its server, "" for none."""
+    for line in (text or "").split("\n"):
+        if line.startswith("ExecStart="):
+            found = ORIGINS.findall(line)
+            return found[-1] if found else ""
+    return ""
+
+
+def with_web(text: str, quic_port: int, origins: str) -> str:
+    """The kit's unit with WebTransport for origins on QUIC's port (quic_port 0 or origins "": none),
+    any earlier form taken out first: after the session manager's "--" with /quic-web-port, the user
+    unit's at the end of its line (its server's own QUIC port is the one browsers reach)."""
+    lines = text.split("\n")
+    start = next(i for i, line in enumerate(lines) if line.startswith("ExecStart="))
+    line = OPTION.sub("", lines[start])
+    on = bool(quic_port and origins)
+    if "freerdp-shadow-sesman" in line:
+        # the shadow server's options follow the session manager's bare "--"
+        m = SHADOW_ARGS.search(line)
+        head, tail = (line[:m.start()], line[m.end():].strip()) if m else (line, "")
+        if on:
+            tail = " ".join(filter(None, [tail, f"/quic-web:{origins} /quic-web-port:{quic_port}"]))
+        line = f"{head} -- {tail}" if tail else (f"{head} --" if m else head)
+    elif on:
+        line = f"{line} /quic-web:{origins}"
+    lines[start] = line
+    return "\n".join(lines)
+
+
+def stores(config_dirs: list[Path]) -> list[Path]:
+    """The certificate lists (hashes.json) in these FreeRDP config folders' shadow/webtransport."""
+    return [d / "freerdp" / "shadow" / "webtransport" / "hashes.json" for d in config_dirs]
+
+
+def _read(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("hashes"), list):
+        return None
+    return data
+
+
+def doctor_checks(quic_port: int, origins: str, lists: list[Path], now: float | None = None) -> list[Check]:
+    """doctor's WebTransport lines: off, or its port and pages, and each certificate list it can read:
+    valid until when, how many hashes (the server renews them itself)."""
+    if not quic_port or not origins:
+        why = "with QUIC" if not quic_port else "this server has no /quic-web, or none set"
+        return [Check("webtransport", OFF, f"WebTransport: off ({why})")]
+    checks = [Check("webtransport", OK, f"WebTransport on UDP {quic_port}, for the pages {origins.replace(',', ', ')}",
+                    note=SECURE)]
+    now = dt.datetime.now(dt.timezone.utc).timestamp() if now is None else now
+    seen = False
+    for path in lists:
+        data = _read(path)
+        if data is None:
+            continue
+        seen = True
+        until = data.get("validUntil")
+        n = len(data["hashes"])
+        if not isinstance(until, (int, float)):
+            checks.append(Check("webtransport-certs", WARN, f"WebTransport: {path} has no validUntil"))
+            continue
+        date = dt.datetime.fromtimestamp(until, dt.timezone.utc).strftime("%Y-%m-%d")
+        if until <= now:
+            checks.append(Check("webtransport-certs", WARN, f"WebTransport: certificates ended {date} ({path}); "
+                                "the server makes new ones at its next start"))
+        else:
+            checks.append(Check("webtransport-certs", OK, f"WebTransport: certificates valid until {date}, {n} hashes "
+                                f"({path.parent})"))
+    if not seen:
+        checks.append(Check("webtransport-certs", OK, "WebTransport: no certificates yet; the server makes them "
+                            "at its first start with WebTransport (each user's own, behind the session manager)"))
+    return checks

@@ -6,6 +6,16 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## next
+
+- Linux: the web client connects over QUIC too, as WebTransport, on QUIC's UDP port, with no gateway in between. It
+  comes with `--enable-quic` (no switch of its own), for the web client's page; `--web-origins` names other pages.
+  Connect once through the gateway: the server tells the page its port and certificates (a year of them, renewed by
+  the server itself), and the next connects use WebTransport by themselves. Only https pages, or one on the server's
+  own computer (http://localhost), can use it: a browser's rule. `doctor` says the pages and until when the
+  certificates last. A server older than this release has no WebTransport: QUIC works as before.
+  <!-- on update linux: with QUIC on, the web client can now connect over WebTransport on the same UDP port; connect once through the gateway, then it goes by itself. -->
+
 ## 20261206.4
 
 - The server of rdp-release-kit 20261206.4 (FreeRDP 20261206.4).

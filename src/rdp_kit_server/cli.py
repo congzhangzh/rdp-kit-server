@@ -16,6 +16,7 @@ from rdp_kit_server import congestion as cc
 from rdp_kit_server import listen as lis
 from rdp_kit_server import quic as qc
 from rdp_kit_server import record as rec
+from rdp_kit_server import webtransport as wt
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, WARN, Check
 from rdp_kit_server.util import Stop, is_admin, listens, run_as_admin, say
 
@@ -76,6 +77,7 @@ def cmd_install(args) -> int:
     video = video_asked(args)  # a value a codec can't take, a gone switch: first, before anything
     usb = usb_asked(args)  # the same for USB's list
     quic_asked(args)  # and for QUIC's port
+    web_asked(args)  # and for WebTransport's pages
     server = need_server()
     try:
         asked = lis.from_options(args.bind, args.port, args.socket, args.missing_address)
@@ -99,6 +101,8 @@ def cmd_install(args) -> int:
             raise Stop(qc.ELSEWHERE)
         say(qc.NOTHING_ELSEWHERE)
         args.quic = None
+    if args.web_origins is not None and not sys.platform.startswith("linux"):
+        raise Stop("--web-origins: only the Linux server takes WebTransport, with --enable-quic")
     if args.camera is not None and sys.platform == "darwin":
         if args.camera:
             raise Stop(MAC_NO_CAMERA)
@@ -140,6 +144,8 @@ def cmd_install(args) -> int:
         inner.append("--enable-udp" if args.udp else "--disable-udp")
     if args.quic is not None:  # none: an update keeps what it has
         inner.append(qc.inner_arg(quic_asked(args)))
+    if args.web_origins is not None:  # none: an update keeps what it has
+        inner.append(f"--web-origins={web_asked(args)}")
     inner += video_inner_args(args)
     if args.camera is not None:
         inner.append("--enable-camera" if args.camera else "--disable-camera")
@@ -253,7 +259,8 @@ def plan_of(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None,
     if sys.platform.startswith("linux"):
         return p.plan(mode, asked.port if asked else None, server, headless_user, who, listen=asked,
                       udp=args.udp, video=video, camera=args.camera, firewall=args.open_firewall,
-                      tcp_congestion=args.tcp_congestion, usb=usb_asked(args), quic=quic_asked(args))
+                      tcp_congestion=args.tcp_congestion, usb=usb_asked(args), quic=quic_asked(args),
+                      web_origins=web_asked(args))
     had = rec.load(p.record_dir(mode))
     port = asked.port if asked else (had.port if had else DEFAULT_PORT)
     if sys.platform == "win32":
@@ -395,6 +402,8 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
                              "what it has"))
     parser.add_argument("--enable-quic", dest="quic", nargs="?", const="", default=None,
                         metavar=f"PORT|{qc.OFF_WORD}", help=h(qc.HELP))
+    parser.add_argument("--web-origins", dest="web_origins", default=None, metavar="ORIGIN[,ORIGIN...]",
+                        help=h(wt.HELP))
 
 
 # a --disable- switch that is already true on this system (the product owner's words, 17)
@@ -418,6 +427,12 @@ def video_asked(args) -> dict:
 
 def video_inner_args(args) -> list[str]:
     return codecs.inner_args({c: getattr(args, c) for c in codecs.CODECS})
+
+
+def web_asked(args) -> str | None:
+    """--web-origins, checked and joined by commas; None when not given (an update keeps what it has)."""
+    value = getattr(args, "web_origins", None)
+    return None if value is None else wt.parse_origins(value)
 
 
 def quic_asked(args) -> int | None:
@@ -726,7 +741,7 @@ def _do(args) -> int:
                 p.install(args.mode, asked.port if asked else None, server, args.headless_user,
                           args.for_user, listen=asked, udp=args.udp, video=video, camera=args.camera,
                           firewall=args.open_firewall, tcp_congestion=args.tcp_congestion, usb=usb_asked(args),
-                          quic=quic_asked(args))
+                          quic=quic_asked(args), web_origins=web_asked(args))
             else:  # an update without --port keeps the port it has, as on Linux
                 had = rec.load(p.record_dir(args.mode))
                 port = asked.port if asked else (had.port if had else DEFAULT_PORT)
