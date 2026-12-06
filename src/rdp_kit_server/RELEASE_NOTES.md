@@ -6,6 +6,14 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261206.3
+
+- The server of rdp-release-kit 20261206.3 (FreeRDP 20261206.3).
+- Windows: AV1 is encoded on an NVIDIA RTX GPU through Direct3D 12 Video Encode, first in the AV1 encoder list. Before,
+  the GPU refused it ("Invalid argument") and Media Foundation took AV1; the kit's FFmpeg now asks for the features the
+  driver requires and writes the headers to match what it encodes. The AV1 quality setting (CQP) now reaches that encoder.
+  <!-- on update windows: on an NVIDIA RTX GPU, AV1 is now encoded through Direct3D 12 (Media Foundation stays the next choice). -->
+
 ## 20261206.2
 
 - The server of rdp-release-kit 20261206.2 (FreeRDP 20261206.2).
