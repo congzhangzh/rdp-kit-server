@@ -232,3 +232,130 @@ def test_install_names_the_mesh_address_and_keeps_an_asked_name(box, monkeypatch
     assert wt.host_of(box.unit.read_text(encoding="utf-8")) == ""
     with pytest.raises(Stop, match="--web-host: WebTransport rides on QUIC"):
         linux.install("user-unit", None, box.server, listen=None, quic=0, web_host="jp.example")
+
+
+# --- each user's certificates: kept by update, taken by the session manager's full uninstall (the product owner,
+# 2026-12-06): only what the server made, never through a link, each path said
+
+
+def _server_store(config, n=31, crt=True):
+    store = config / "freerdp" / "shadow" / "webtransport"
+    store.mkdir(parents=True)
+    hashes = [f"{x:064x}" for x in range(n)]
+    (store / "hashes.json").write_text(json.dumps({"version": 1, "validUntil": 1_900_000_000,
+                                                   "hashes": [{"sha256": h} for h in hashes]}), encoding="utf-8")
+    for x in range(n):
+        (store / f"wt-{1_796_582_115 + x * 1_036_800}.pem").write_text("key+cert", encoding="utf-8")
+    (store / ".hashes.json.4242.tmp").write_text("half", encoding="utf-8")  # a write cut short
+    if crt:
+        for name in ("shadow.crt", "shadow.key", "encode-floor.txt"):
+            (store.parent / name).write_text("x", encoding="utf-8")
+    return store
+
+
+@linux_only
+def test_an_update_keeps_the_31_hashes(box, monkeypatch):
+    linux = box.linux
+    monkeypatch.setattr(linux, "server_has_quic", lambda path, sesman: True)
+    monkeypatch.setattr(linux, "shadow_has_web", lambda path: True)
+    monkeypatch.setattr(linux, "sweep_user_stores", lambda dirs: pytest.fail("install and update never sweep"))
+    linux.install("user-unit", None, box.server, listen=lis.Listen("192.0.2.5"), quic=qc.ONE_PORT)
+    store = _server_store(box.tmp / "home" / ".config")  # the server's first start writes its store
+    before = {p.name: p.read_bytes() for p in store.iterdir()}
+    linux.install("user-unit", None, box.server, listen=None)  # an update
+    linux.install("user-unit", None, box.server, listen=None, web_host="jp.example")  # and one that changes the unit
+    assert {p.name: p.read_bytes() for p in store.iterdir()} == before
+    assert len(json.loads((store / "hashes.json").read_text(encoding="utf-8"))["hashes"]) == 31
+
+
+@linux_only
+def test_the_session_managers_uninstall_sweeps_each_users_store_and_nothing_else(tmp_path):
+    from rdp_kit_server import linux
+
+    alice, bob, carol, dave = (tmp_path / u / ".config" for u in ("alice", "bob", "carol", "dave"))
+    a = _server_store(alice)
+    (a / "notes.txt").write_text("mine", encoding="utf-8")  # her own, in the store
+    (a.parent / "shadow.conf").write_text("FREERDP_SHADOW_USB=on\n", encoding="utf-8")  # her own
+    (alice / "freerdp" / "client.rdp").write_text("mine", encoding="utf-8")  # her own, beside
+    _server_store(bob)
+    # carol links her store to a folder that is not hers to empty: nothing behind the link is touched
+    victim = tmp_path / "victim"
+    _server_store(victim, n=2)
+    (carol / "freerdp" / "shadow").mkdir(parents=True)
+    (carol / "freerdp" / "shadow" / "webtransport").symlink_to(victim / "freerdp" / "shadow" / "webtransport")
+    (dave / "freerdp" / "shadow" / "webtransport").mkdir(parents=True)  # no hashes.json: not a server's store
+    (dave / "freerdp" / "shadow" / "webtransport" / "wt-1.pem").write_text("?", encoding="utf-8")
+
+    said = linux.sweep_user_stores([alice, bob, carol, dave, tmp_path / "nobody" / ".config"])
+
+    assert sorted(p.name for p in a.iterdir()) == ["notes.txt"]
+    assert sorted(p.name for p in a.parent.iterdir()) == ["shadow.conf", "webtransport"]
+    assert (alice / "freerdp" / "client.rdp").read_text(encoding="utf-8") == "mine"
+    assert not (bob / "freerdp").exists() and bob.is_dir()  # up to freerdp/, never .config
+    assert len(list((victim / "freerdp" / "shadow" / "webtransport").iterdir())) == 4  # 2 pem, hashes.json, .tmp
+    assert (victim / "freerdp" / "shadow" / "shadow.crt").exists()
+    assert (dave / "freerdp" / "shadow" / "webtransport" / "wt-1.pem").exists()
+    assert said == [
+        f"   kept {a}: notes.txt (not the server's); its certificates removed",
+        f"== removed {a.parent / 'shadow.crt'} (made by the server)",
+        f"== removed {a.parent / 'shadow.key'} (made by the server)",
+        f"== removed {a.parent / 'encode-floor.txt'} (made by the server)",
+        f"== removed {bob / 'freerdp' / 'shadow' / 'webtransport'} (33 files: the server's WebTransport certificates)",
+        f"== removed {bob / 'freerdp' / 'shadow' / 'shadow.crt'} (made by the server)",
+        f"== removed {bob / 'freerdp' / 'shadow' / 'shadow.key'} (made by the server)",
+        f"== removed {bob / 'freerdp' / 'shadow' / 'encode-floor.txt'} (made by the server)",
+        f"== removed {bob / 'freerdp' / 'shadow'} (empty)",
+        f"== removed {bob / 'freerdp'} (empty)",
+    ]
+
+
+@linux_only
+def test_only_the_session_managers_uninstall_sweeps(monkeypatch, tmp_path):
+    from rdp_kit_server import linux
+
+    seen = []
+    monkeypatch.setattr(linux, "web_config_dirs", lambda sesman: [tmp_path / "x"] if sesman else [])
+    monkeypatch.setattr(linux, "sweep_user_stores", lambda dirs: seen.append(dirs) or ["== removed x"])
+    assert linux.sweep_stores(type("R", (), {"mode": "user-unit"})()) == [] and seen == []
+    assert linux.sweep_stores(type("R", (), {"mode": "sesman"})()) == ["== removed x"]
+    assert seen == [[tmp_path / "x"]]
+
+
+def test_uninstall_sweeps_once_after_every_item_and_never_after_a_failure(tmp_path, monkeypatch, capsys):
+    """cli's uninstall (the _do step, as root): the sweep comes once, after every item is undone; an item that fails
+    keeps the record and no user's store is touched."""
+    import types
+
+    from rdp_kit_server import record as rec
+
+    calls: list[str] = []
+
+    def fake_platform(fail: str | None):
+        def undo(item, record, end_sessions):
+            calls.append(f"undo {item['path']}")
+            if item["path"] == fail:
+                raise OSError("busy")
+
+        def sweep(record):
+            calls.append(f"sweep {record.mode}")
+            return ["== removed /home/alice/.config/freerdp/shadow/webtransport (33 files)"]
+
+        return types.SimpleNamespace(record_dir=lambda mode: tmp_path / "system", undo=undo, sweep_stores=sweep)
+
+    for fail in (None, "/opt/b"):
+        r = rec.new(tmp_path / "system", mode="sesman", port=3388, server_version="1", kit_release="k")
+        r.save()
+        r.add("dir", path="/opt/a")
+        r.add("dir", path="/opt/b")
+        calls.clear()
+        monkeypatch.setattr(cli, "plat", lambda fail=fail: fake_platform(fail))
+        rc = cli._do(cli._inner_parser().parse_args(["uninstall", "--mode", "sesman"]))
+        out = capsys.readouterr().out
+        if fail is None:
+            assert rc == 0 and calls == ["undo /opt/b", "undo /opt/a", "sweep sesman"]
+            assert "== removed /home/alice/.config/freerdp/shadow/webtransport (33 files)" in out
+            assert rec.load(tmp_path / "system") is None
+        else:
+            assert rc == 1 and calls == ["undo /opt/b", "undo /opt/a"]  # no sweep
+            assert rec.load(tmp_path / "system").items == [{"kind": "dir", "path": "/opt/b"}]
+            rec.remove(rec.load(tmp_path / "system"))

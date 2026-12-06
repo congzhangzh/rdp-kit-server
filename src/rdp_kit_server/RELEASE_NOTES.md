@@ -13,6 +13,10 @@ release page doesn't show it.
   by itself; `--web-host <name>` names another (a NAT or a port forward), kept by an update, and `--web-host auto` goes
   back. With only 127.0.0.1 the page stays on the gateway, with no wait. `doctor` says the address.
   <!-- on update linux: WebTransport now names a --bind address other computers reach to the web page; --web-host names another. -->
+- Linux, the session manager: a full uninstall also removes what each user's server made in their home, the
+  WebTransport certificates (`~/.config/freerdp/shadow/webtransport`, recognised by its `hashes.json`), the server's
+  own certificate and its encoders' floor, and says each path it removed or kept. Only those files, never through a link; anything else of
+  theirs stays, and a folder goes only when empty. An update keeps them, so the pages' saved hashes keep working.
 
 ## 20261206.5
 

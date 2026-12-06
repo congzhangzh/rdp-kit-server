@@ -782,6 +782,9 @@ def _do(args) -> int:
             say(f"rdp-kit-server: {len(failed)} of its items are still here; its record "
                 f"{record.path} keeps them: run {TOOL} uninstall again")
             return 1
+        # the session manager's servers made certificates in each user's home: a full uninstall takes them too
+        for line in getattr(p, "sweep_stores", lambda record: [])(record):
+            say(line)
         rec.remove(record)
         say(f"Removed: everything rdp-kit-server installed ({record.mode}).")
         return 0

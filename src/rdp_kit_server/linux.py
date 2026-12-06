@@ -71,6 +71,86 @@ def web_config_dirs(sesman: bool) -> list[Path]:
     return dirs
 
 
+# what each user's shadow server makes in <home>/.config/freerdp/shadow behind the session manager (it runs as
+# that user): in shadow/, what the installer's own folder loses too (record.SERVER_MADE: its TLS certificate, the
+# encoders' floor), and in shadow/webtransport its WebTransport certificates (wtcerts.c: wt-<time>.pem, hashes.json,
+# and a .<name>.<pid>.tmp only while one is written)
+WT_SERVER_MADE = re.compile(r"^(wt-\d+\.pem|hashes\.json|\.(wt-\d+\.pem|hashes\.json)\.\d+\.tmp)$")
+
+
+def _open_dir(name: str | Path, dir_fd: int | None = None) -> int | None:
+    """A folder opened without following a link (None when it is not a plain folder)."""
+    try:
+        return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+    except OSError:
+        return None
+
+
+def _unlink_file(name: str, dir_fd: int) -> bool:
+    """name in dir_fd removed when it is a plain file (never a link); True when removed."""
+    try:
+        if not stat.S_ISREG(os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode):
+            return False
+        os.unlink(name, dir_fd=dir_fd)
+        return True
+    except OSError:
+        return False
+
+
+def _rmdir_if_empty(name: str, dir_fd: int) -> bool:
+    try:
+        os.rmdir(name, dir_fd=dir_fd)
+        return True
+    except OSError:
+        return False
+
+
+def sweep_user_stores(config_dirs: list[Path]) -> list[str]:
+    """A full uninstall of the session manager (root): each user's server-made WebTransport certificates and TLS
+    certificate (the product owner, 2026-12-06). Only a store recognised by its hashes.json; only the files the server
+    names (record.SERVER_MADE, WT_SERVER_MADE), plain files, never through a link (each user owns these folders: from
+    .config down nothing is followed); a folder goes only when empty, up to freerdp/ (never .config). The lines say
+    each path removed or kept, per user. Update and rollback never call it."""
+    out: list[str] = []
+    for config in config_dirs:
+        fds: list[int] = []
+        try:
+            for name, parent in ((config, None), ("freerdp", 0), ("shadow", 1), ("webtransport", 2)):
+                fd = _open_dir(name, fds[parent] if parent is not None else None)
+                if fd is None:
+                    break
+                fds.append(fd)
+            if len(fds) < 4:
+                continue
+            cfg, freerdp, shadow, wt = fds
+            names = os.listdir(wt)
+            if "hashes.json" not in names:
+                continue  # not a server's store
+            store = config / "freerdp" / "shadow" / "webtransport"
+            removed = [n for n in sorted(names) if WT_SERVER_MADE.match(n) and _unlink_file(n, wt)]
+            kept = sorted(set(os.listdir(wt)))
+            gone = _rmdir_if_empty("webtransport", shadow)
+            out.append(f"== removed {store} ({len(removed)} files: the server's WebTransport certificates)" if gone else
+                       f"   kept {store}: {', '.join(kept)} (not the server's); its certificates removed")
+            for name in rec.SERVER_MADE:
+                if _unlink_file(name, shadow):
+                    out.append(f"== removed {config / 'freerdp' / 'shadow' / name} (made by the server)")
+            if _rmdir_if_empty("shadow", freerdp):
+                out.append(f"== removed {config / 'freerdp' / 'shadow'} (empty)")
+                if _rmdir_if_empty("freerdp", cfg):
+                    out.append(f"== removed {config / 'freerdp'} (empty)")
+        finally:
+            for fd in fds:
+                os.close(fd)
+    return out
+
+
+def sweep_stores(record: rec.Record) -> list[str]:
+    """uninstall's last step (cli.py): in session manager mode, every user's stores (web_config_dirs: the list doctor
+    shows); nothing for a user unit (its own state item takes its folder)."""
+    return sweep_user_stores(web_config_dirs(True)) if record.mode == "sesman" else []
+
+
 def user_units() -> Path:
     config = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     return Path(config) / "systemd" / "user"
