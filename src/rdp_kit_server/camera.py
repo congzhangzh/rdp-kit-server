@@ -30,6 +30,7 @@ the camera is primed only with a kit from then on, and un-primed when an older o
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -239,8 +240,11 @@ def _prime(record, kit: str) -> None:
         os.chmod(path, 0o644)
         _done(record, "camera-file", path=str(path))
     run(["udevadm", "control", "--reload"], check=False)
+    dev = ours()
+    was_primed = camera_prime.primed(f"/dev/{dev}") if dev else None
     if new:
         _prime_now()
+    _announce_if_missed(was_primed)
 
 
 def disable(record, undo) -> None:
@@ -269,23 +273,87 @@ def _done(record, kind: str, **what) -> None:
         record.add(kind, **what)
 
 
-def wireplumber_watches_cameras() -> bool | None:
-    """Whether this user's running WirePlumber has its camera monitor (it loads libspa-v4l2 for
-    it); None when no WirePlumber of this user runs or /proc can't tell."""
-    found = None
+def wireplumbers() -> dict[int, bool]:
+    """The users whose WirePlumber runs: uid -> whether it has its camera monitor (it loads
+    libspa-v4l2 for it). Root sees every user's; a user only its own (another's maps are closed)."""
+    found: dict[int, bool] = {}
     for proc in PROC.glob("[0-9]*"):
         try:
-            if proc.stat().st_uid != os.getuid():
-                continue
+            uid = proc.stat().st_uid
             if (proc / "comm").read_text(encoding="utf-8").strip() != "wireplumber":
                 continue
             maps = (proc / "maps").read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        if "libspa-v4l2" in maps:
-            return True
-        found = False
+        found[uid] = found.get(uid, False) or "libspa-v4l2" in maps
     return found
+
+
+def wireplumber_watches_cameras() -> bool | None:
+    """Whether this user's running WirePlumber has its camera monitor; None when no WirePlumber of
+    this user runs or /proc can't tell."""
+    return wireplumbers().get(os.getuid())
+
+
+def pipewire_missed(dev: str, uid: int) -> bool | None:
+    """Whether this user's PipeWire has the device but no camera of it. PipeWire decides once, when
+    the device appears, whether it is a camera (spa v4l2-device.c emit_info: a node only when it
+    offers capture), and looks again only when the device goes and comes back, or the user's access
+    to it does: priming it and the server writing to it never count. So a WirePlumber that started
+    while the device was no camera (unprimed, no server writing) shows no camera until it restarts
+    (his host, 2026-12-06: Device "FreeRDP Camera" with no Source from a WirePlumber start 22 hours
+    before, when no server ran and no primer was installed yet). None when it can't tell (no
+    PipeWire of this user, no pw-dump)."""
+    if not shutil.which("pw-dump"):
+        return None
+    cmd = ["pw-dump"]
+    env = None
+    if uid != os.getuid() or not os.environ.get("XDG_RUNTIME_DIR"):
+        env = {"XDG_RUNTIME_DIR": f"/run/user/{uid}"}
+    if uid != os.getuid():
+        import pwd
+
+        try:
+            gid = pwd.getpwuid(uid).pw_gid
+        except KeyError:
+            return None
+        cmd = ["setpriv", f"--reuid={uid}", f"--regid={gid}", "--init-groups", *cmd]
+    done = run(cmd, check=False, quiet=True, timeout=10, env=env)
+    if done.returncode != 0:
+        return None
+    try:
+        objects = json.loads(done.stdout)
+    except ValueError:
+        return None
+    classes = set()
+    for obj in objects if isinstance(objects, list) else []:
+        props = ((obj if isinstance(obj, dict) else {}).get("info") or {}).get("props") or {}
+        if props.get("api.v4l2.path") == f"/dev/{dev}":
+            classes.add(props.get("media.class"))
+    return "Video/Device" in classes and "Video/Source" not in classes
+
+
+def announce_again(dev: str) -> None:
+    """The device goes and comes back for udev (a synthetic remove, then add): every PipeWire drops
+    it and looks at it again, and finds a camera now. The kernel's device, its /dev node and the
+    server's open writer stay; the add runs the primer rule again (a no-op on a primed device). No
+    WirePlumber restart, so no sound stops (a restart cuts it for about a second)."""
+    syspath = str((VIDEO4LINUX / dev).resolve())
+    for action in ("remove", "add"):
+        run(["udevadm", "trigger", "--settle", f"--action={action}", syspath], check=False)
+
+
+def _announce_if_missed(was_primed: bool | None) -> None:
+    """After priming: a running PipeWire that looked at the device before it was a camera gets it
+    again (only then: an app reading the camera would lose it for a moment). When no PipeWire can
+    tell (no pw-dump), a device this step turned into a camera is announced again."""
+    dev = ours()
+    if not dev:
+        return
+    answers = [pipewire_missed(dev, uid) for uid, v4l2 in sorted(wireplumbers().items()) if v4l2]
+    if True in answers or (answers and all(a is None for a in answers) and was_primed is not True):
+        say(f"   PipeWire looked at /dev/{dev} before it was a camera: announcing it again, apps see it now")
+        announce_again(dev)
 
 
 def _primed_check(path: Path, kit: str) -> Check:
@@ -304,6 +372,13 @@ def _primed_check(path: Path, kit: str) -> Check:
         return Check("camera", INFO, f"{path} is \"{LABEL}\", but it isn't primed now (it was there before "
                      "the rule, or the rule failed: journalctl -b -u systemd-udevd): PipeWire apps that look "
                      "before the server starts won't show it (optional)", now)
+    if pipewire_missed(path.name, os.getuid()):
+        syspath = (VIDEO4LINUX / path.name).resolve()
+        return Check("camera", INFO, f"{path} is \"{LABEL}\", primed, but your PipeWire looked at it before it "
+                     "was a camera and doesn't look again: PipeWire apps (GNOME Snapshot, browsers through the "
+                     "camera portal) don't show it (optional)",
+                     f"sudo udevadm trigger --settle --action=remove {syspath} && "
+                     f"sudo udevadm trigger --settle --action=add {syspath}")
     return Check("camera", OK, f"{path} is \"{LABEL}\", a camera from the start (primed)")
 
 

@@ -55,7 +55,7 @@ def host(monkeypatch, tmp_path):
         dev.mkdir(parents=True, exist_ok=True)
         (dev / "name").write_text(label + "\n", encoding="utf-8")
 
-    def run(cmd, check=True, quiet=False, timeout=120):
+    def run(cmd, check=True, quiet=False, timeout=120, env=None):
         state["ran"].append(cmd)
         code = 0
         if cmd[:2] == ["modinfo", "v4l2loopback"]:
@@ -508,3 +508,114 @@ def test_doctor_says_whether_it_is_a_camera_after_a_restart(host, monkeypatch, t
     host["primed"] = True
     assert cam.check("alice", "apt", "20261206.2") == cam.Check(
         "camera", OK, '/dev/video0 is "FreeRDP Camera", a camera from the start (primed)')
+
+
+# ---- announced again: PipeWire looks at a camera once, when it appears (camera-g9, his host 2026-12-06) ----
+
+def _pw_dump(*classes):
+    import json
+
+    return json.dumps([{"id": 40 + n, "type": "PipeWire:Interface:Node",
+                        "info": {"props": {"api.v4l2.path": "/dev/video0", "media.class": c}}}
+                       for n, c in enumerate(classes)] + [{"id": 1, "info": None}])
+
+
+def test_pipewire_missed_asks_each_users_own_pipewire(host, monkeypatch):
+    ran = []
+    out = {"rc": 0, "stdout": _pw_dump("Video/Device")}
+
+    def run(cmd, check=True, quiet=False, timeout=120, env=None):
+        ran.append((cmd, env))
+        return subprocess.CompletedProcess(cmd, out["rc"], out["stdout"], "")
+
+    monkeypatch.setattr(cam, "run", run)
+    monkeypatch.setattr(cam.os, "getuid", lambda: 0)
+    import pwd
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: type("P", (), {"pw_gid": 1000})())
+    assert cam.pipewire_missed("video0", 1000) is True  # a device, no camera: his host
+    assert ran[-1] == (["setpriv", "--reuid=1000", "--regid=1000", "--init-groups", "pw-dump"],
+                       {"XDG_RUNTIME_DIR": "/run/user/1000"})
+    out["stdout"] = _pw_dump("Video/Device", "Video/Source")
+    assert cam.pipewire_missed("video0", 1000) is False
+    assert cam.pipewire_missed("video1", 1000) is False  # not this device: no device at all, nothing to fix
+    out["stdout"] = "not json"
+    assert cam.pipewire_missed("video0", 1000) is None
+    out["rc"] = 1  # no PipeWire runs for it
+    assert cam.pipewire_missed("video0", 1000) is None
+    monkeypatch.setattr(cam.shutil, "which", lambda name, path=None: None)
+    assert cam.pipewire_missed("video0", 1000) is None  # no pw-dump
+
+
+def _announced(host):
+    return [cmd for cmd in host["ran"] if cmd[:2] == ["udevadm", "trigger"]]
+
+
+def test_an_install_announces_the_camera_again_to_a_pipewire_that_missed_it(host, tmp_path, monkeypatch, capsys):
+    """Primed under a running WirePlumber that looked when it was no camera: a synthetic remove and
+    add make PipeWire look again (no WirePlumber restart: no sound stops). An update heals a host
+    already in that state (his, 2026-12-06: primed, and still no camera in Snapshot)."""
+    monkeypatch.setattr(cam, "FIRST_KIT_WITH_PRIMED_SINK", "20261206.2")
+    host["load"]("FreeRDP Camera")
+    record = _record(tmp_path)
+    missed = {"answer": True}
+    monkeypatch.setattr(cam, "wireplumbers", lambda: {1000: True, 1001: False})
+    asked = []
+    monkeypatch.setattr(cam, "pipewire_missed", lambda dev, uid: asked.append((dev, uid)) or missed["answer"])
+    cam.enable(record, None, "apt", "20261206.2")
+    syspath = str((cam.VIDEO4LINUX / "video0").resolve())
+    assert _announced(host) == [["udevadm", "trigger", "--settle", "--action=remove", syspath],
+                                ["udevadm", "trigger", "--settle", "--action=add", syspath]]
+    assert host["ran"].index(_announced(host)[0]) > host["ran"].index(["udevadm", "control", "--reload"])
+    assert host["primer"] == [("prime", "/dev/video0", 1280, 720, 30)]  # primed first
+    assert asked == [("video0", 1000)]  # only a WirePlumber with its camera monitor is asked
+    assert "PipeWire looked at /dev/video0 before it was a camera: announcing it again" in capsys.readouterr().out
+    missed["answer"] = False  # an update, PipeWire has the camera: left alone (an app may be reading it)
+    cam.enable(record, None, "apt", "20261206.3")
+    assert len(_announced(host)) == 2
+    missed["answer"] = True  # an update on a host already primed whose PipeWire missed it
+    cam.enable(record, None, "apt", "20261206.3")
+    assert len(_announced(host)) == 4 and len(host["primer"]) == 1
+
+
+def test_with_no_answer_only_a_device_this_step_primed_is_announced_again(host, tmp_path, monkeypatch):
+    monkeypatch.setattr(cam, "FIRST_KIT_WITH_PRIMED_SINK", "20261206.2")
+    host["load"]("FreeRDP Camera")
+    record = _record(tmp_path)
+    monkeypatch.setattr(cam, "pipewire_missed", lambda dev, uid: None)  # no pw-dump
+    monkeypatch.setattr(cam, "wireplumbers", lambda: {})  # no WirePlumber runs: the next one sees a camera
+    cam.enable(record, None, "apt", "20261206.2")
+    assert _announced(host) == []
+    cam.PRIME_RULE.unlink()
+    host["primed"] = False
+    monkeypatch.setattr(cam, "wireplumbers", lambda: {1000: True})
+    cam.enable(record, None, "apt", "20261206.2")  # this step primes it: announced again
+    assert len(_announced(host)) == 2
+    cam.enable(record, None, "apt", "20261206.3")  # primed before this step: can't tell, left alone
+    assert len(_announced(host)) == 2
+
+
+def test_an_older_kit_never_announces_it_again(host, tmp_path, monkeypatch):
+    monkeypatch.setattr(cam, "FIRST_KIT_WITH_PRIMED_SINK", "20261206.2")
+    host["load"]("FreeRDP Camera")
+    monkeypatch.setattr(cam, "wireplumbers", lambda: {1000: True})
+    monkeypatch.setattr(cam, "pipewire_missed", lambda dev, uid: True)
+    cam.enable(_record(tmp_path), None, "apt", "20261205.1")
+    assert _announced(host) == []
+
+
+def test_doctor_says_when_pipewire_missed_the_primed_camera(host, monkeypatch, tmp_path):
+    monkeypatch.setattr(cam, "FIRST_KIT_WITH_PRIMED_SINK", "20261206.2")
+    host["load"]("FreeRDP Camera")
+    monkeypatch.setattr(cam.os, "access", lambda path, mode: True)
+    monkeypatch.setattr(cam, "wireplumber_watches_cameras", lambda: True)
+    monkeypatch.setattr(cam, "wireplumbers", lambda: {})
+    cam.enable(_record(tmp_path), None, "apt", "20261206.2")
+    host["primed"] = True
+    monkeypatch.setattr(cam, "pipewire_missed", lambda dev, uid: True)
+    c = cam.check("alice", "apt", "20261206.2")
+    syspath = (cam.VIDEO4LINUX / "video0").resolve()
+    assert c.status == INFO and "your PipeWire looked at it before it was a camera" in c.text
+    assert c.fix == (f"sudo udevadm trigger --settle --action=remove {syspath} && "
+                     f"sudo udevadm trigger --settle --action=add {syspath}")
+    monkeypatch.setattr(cam, "pipewire_missed", lambda dev, uid: None)
+    assert cam.check("alice", "apt", "20261206.2").status == OK
