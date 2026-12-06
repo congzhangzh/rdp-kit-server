@@ -6,6 +6,15 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261206.4
+
+- The server of rdp-release-kit 20261206.4 (FreeRDP 20261206.4).
+- Linux: a USB device the host refuses (or can't attach) no longer stops the server. Before, a client that redirected
+  such a device (for example a USB stick, when the session server lacked the freerdp-usb group) made the server stop on
+  an internal check; the client showed a frozen picture for 30 s, reconnected and stopped it again. Now the refused
+  device goes away and the session goes on.
+  <!-- on update linux: a refused USB device no longer stops the server; the session goes on without that device. -->
+
 ## 20261206.3
 
 - The server of rdp-release-kit 20261206.3 (FreeRDP 20261206.3).
