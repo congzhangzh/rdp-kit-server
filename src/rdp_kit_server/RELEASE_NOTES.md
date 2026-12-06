@@ -6,6 +6,23 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261206.1
+
+- The server of rdp-release-kit 20261206.1 (FreeRDP 20261205.10).
+- A codec form a client names is sent as named or refused, never lowered: when a client asks for a form with `/gfx`
+  (say HEVC 4:4:4, or 10-bit) that this server can't send or is set not to, the server refuses the session and its log
+  says why ("the client named HEVC 4:4:4, this server can't send 4:4:4"); the kit's clients then say which form was
+  refused and end with exit code 162, instead of running on a lower form without a word. A client that names no form
+  is not affected.
+  <!-- on update: a client that names a codec form this server can't send (with /gfx) is now refused with the reason, instead of getting a lower form. -->
+- Camera in PipeWire apps, Linux: PipeWire looks at "FreeRDP Camera" only once, when it first sees it. If WirePlumber
+  started while the camera was not ready yet (for example, the desktop session restarted a moment before the server),
+  apps such as GNOME Snapshot showed no camera until WirePlumber restarted. An install or update now asks each running
+  PipeWire. If one missed the camera, the install has the system announce the device again, so PipeWire looks again
+  and finds the camera. WirePlumber is not restarted, so no sound stops, and a camera an app is already using is left
+  alone. `doctor` names this state and gives the two commands that fix it by hand.
+  <!-- on update linux: if PipeWire apps showed no "FreeRDP Camera" while the camera was on, this update makes them show it, with no WirePlumber restart. -->
+
 ## 20261205.7
 
 - The server of rdp-release-kit 20261205.7 (FreeRDP 20261205.8).
