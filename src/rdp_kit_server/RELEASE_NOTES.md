@@ -6,8 +6,23 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
-## next
+## 20261206.5
 
+- The server of rdp-release-kit 20261206.5 (FreeRDP 20261206.5).
+- Linux: a server that crashes no longer holds the sign-in for 30 seconds: its clients are told at once and the next
+  connect starts a fresh server.
+  <!-- on update linux: a crashed server no longer holds the sign-in for 30 seconds. -->
+- Linux: the session manager attaches the clients' USB devices for the servers, so a user added to freerdp-usb needs
+  no new sign-in; a USB 3 device (a stick on a USB 3 port) now appears; a device the session does not show comes with
+  a note on the client's screen saying why.
+  <!-- on update linux: USB 3 sticks now appear, and a user new in freerdp-usb needs no new sign-in. -->
+- A client that stops reading (a sleeping laptop, a dead link) is disconnected after 20 seconds with a line saying so,
+  and no longer slows every other client; an idle or minimized client is never dropped.
+- Linux: GNOME Camera finds the client's camera. Before, a look at the camera while no client sent one left it with
+  no formats until PipeWire restarted ("No Camera Found"); the camera's WirePlumber rule now makes PipeWire ask
+  again each time. The update restarts each signed-in user's WirePlumber once (sound pauses about a second) so apps
+  see the camera at once; if it can't, it prints the command to run.
+  <!-- on update linux: GNOME Camera now finds the client's camera; WirePlumber was restarted once for that. -->
 - Linux: the web client connects over QUIC too, as WebTransport, on QUIC's UDP port, with no gateway in between. It
   comes with `--enable-quic` (no switch of its own), for the web client's page; `--web-origins` names other pages.
   Connect once through the gateway: the server tells the page its port and certificates (a year of them, renewed by
