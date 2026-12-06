@@ -6,8 +6,17 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
-## next
+## 20261206.6
 
+- The server of rdp-release-kit 20261206.6 (FreeRDP 20261206.6).
+- A minus switch now always turns a thing off. Before, -microphone, -sound, -printer, -smartcard, -ssh-agent and others
+  turned it ON (-ssh-agent forwarded your SSH agent). If you used one to turn something off, it was on; update. -gfx now
+  turns the graphics pipeline off too, and a minus with a value (-usb:id:…, -drive:…) is refused with the reason.
+  <!-- on update all: a minus switch in the client (-microphone, -sound, -ssh-agent, -gfx…) now really turns it off; before, it turned it on. -->
+- A server with two bind addresses and QUIC on one port starts (before, it stopped with "Failed to start server").
+- The client's statistics list every codec's hardware and software round, and why one is missing ("no GPU render node"
+  on a computer without a GPU).
+- Linux: the camera's install restarts WirePlumber only for people who sign in, never the login screen's.
 - Linux: WebTransport's address. UDP doesn't cross an SSH tunnel, so the web page uses WebTransport only at an
   address the server names. The kit names the first `--bind` address other computers reach (a mesh or LAN address)
   by itself; `--web-host <name>` names another (a NAT or a port forward), kept by an update, and `--web-host auto` goes
