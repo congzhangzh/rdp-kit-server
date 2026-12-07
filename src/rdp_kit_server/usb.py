@@ -174,7 +174,9 @@ def sesman_options(allow: list[str]) -> str:
 def files_present() -> bool:
     """Every file --enable-usb writes is there (and SELinux's module loaded, where SELinux is on): else
     an install with the same list writes them again (the fix the doctor and the session manager name)."""
-    return all(path.exists() for path in (*FILES, *selinux_files())) and (not selinux_on() or selinux_type_loaded())
+    # _there, not Path.exists(): /etc/polkit-1/rules.d is 0750 root:polkitd on Debian and Fedora, and a
+    # user's Path.exists() raises there on Python 3.13 (False on 3.14); can't tell = write them again
+    return all(_there(path) for path in (*FILES, *selinux_files())) and (not selinux_on() or selinux_type_loaded())
 
 
 def selinux_on() -> bool:
@@ -263,7 +265,8 @@ def precheck(items: list[dict], tool: str) -> None:
         raise Stop(f"--enable-usb needs the kernel module vhci-hcd, which isn't installed: {install_command(tool)}")
     for path in (*FILES, *selinux_files()):
         mine = any(i["kind"] == "usb-file" and i["path"] == str(path) for i in items)
-        if path.exists() and not mine:
+        # can't tell (a user's pass, the polkit folder unreadable): the administrator's pass checks it
+        if _there(path) and not mine:
             raise Stop(f"{path} is there, but rdp-kit-server did not write it: remove it first, or leave "
                        "--enable-usb out")
 

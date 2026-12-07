@@ -167,8 +167,9 @@ def is_admin() -> bool:
 
 
 def self_command(args: list[str]) -> list[str]:
-    """This same program, run again: the same Python, the same package."""
-    return [sys.executable, "-I", "-X", "utf8", "-m", "rdp_kit_server", *args]
+    """This same program, run again: the same Python, the same package. -B: run as administrator, it
+    must not write bytecode into the user's own tool folder, files of root's that the user can't replace"""
+    return [sys.executable, "-I", "-B", "-X", "utf8", "-m", "rdp_kit_server", *args]
 
 
 def run_as_admin(args: list[str], why: list[str]) -> int:

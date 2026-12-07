@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -696,3 +697,44 @@ def test_doctor_does_not_call_a_rule_it_may_not_see_gone(host, monkeypatch, tmp_
     assert "gone" not in c.text
     usbhost.POLKIT_FILE.unlink()  # really gone: still said
     assert "its polkit rule is gone" in usbhost.check(["0781:5581"], "alice", "dnf").text
+
+
+def _exists_as_on_python_313(self, *, follow_symlinks=True):
+    """Path.exists() as Python 3.13 has it: only a missing file is False, "permission denied" raises
+    (3.14 says False for both): the install must behave the same on either."""
+    try:
+        self.stat(follow_symlinks=follow_symlinks)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
+
+
+@pytest.mark.parametrize("python_313", [True, False])
+def test_a_users_upgrade_pass_leaves_an_unreadable_polkit_folder_to_root(host, monkeypatch, tmp_path, python_313):
+    """Debian and Fedora: /etc/polkit-1/rules.d is 0750 root:polkitd. The user's pass of an upgrade with
+    USB on (20261207.1 on this host: PermissionError from the precheck on Python 3.13) neither crashes nor
+    decides: it can't tell, so it writes the files again and the administrator's pass checks them."""
+    if python_313:
+        monkeypatch.setattr(Path, "exists", _exists_as_on_python_313)
+    record = _record(tmp_path)
+    usbhost.enable(record, "alice", "apt")
+    assert usbhost.files_present()
+    rules = usbhost.POLKIT_FILE.parent
+    rules.chmod(0o750)
+    os.chmod(rules, 0o000)  # as a user outside root:polkitd sees it
+    try:
+        usbhost.precheck(record.items, "apt")  # ours, unseen: no crash, no stop
+        assert not usbhost.files_present()  # can't tell: written again by root
+    finally:
+        os.chmod(rules, 0o750)
+    with pytest.raises(Stop, match="did not write it"):  # someone else's, seen: still stops
+        usbhost.precheck([], "apt")
+
+
+def test_the_administrators_pass_writes_no_bytecode_into_the_users_tool_folder():
+    """sudo -- python -m rdp_kit_server left root's __pycache__/*.pyc in the user's uv tool folder (seen
+    on a Debian host after the 20261207.1 install): the elevated run is told not to write any."""
+    from rdp_kit_server.util import self_command
+
+    cmd = self_command(["install"])
+    assert cmd[:3] == [sys.executable, "-I", "-B"] and cmd[-2:] == ["rdp_kit_server", "install"]
