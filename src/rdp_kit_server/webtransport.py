@@ -20,10 +20,13 @@ kept by an update; --web-host auto goes back to the bind address.
 
 from __future__ import annotations
 
+import base64
 import datetime as dt
+import hashlib
 import ipaddress
 import json
 import re
+import urllib.parse
 from pathlib import Path
 
 from rdp_kit_server.checks import OFF, OK, WARN, Check
@@ -207,3 +210,93 @@ def doctor_checks(quic_port: int, origins: str, lists: list[Path], now: float | 
         checks.append(Check("webtransport-certs", OK, "WebTransport: no certificates yet; the server makes them "
                             "at its first start with WebTransport (each user's own, behind the session manager)"))
     return checks
+
+
+# `rdp-kit-server link` (Boss Cong, 2026-12-07: "the server really needs a function to dump the two SHAs the web UI
+# needs"; "FreeRDP Web is another system, so it may not know the server: print the two with titles"). The page's
+# ready link (freerdp-web 20261207.1, hosts.js): index.html#wt=<host:port>&hashes=<sha256,…>&pin=<sha256>[&user=<name>],
+# read with URLSearchParams; the fragment never reaches a server. Nothing in it is secret: the hashes and the pin are
+# what every client sees when it connects; it names the server's address, so it goes where the address may go.
+PAGE = "https://congzhangzh.github.io/freerdp-web/"
+SHA256 = re.compile(r"^[0-9a-fA-F]{64}$")
+PEM_CERT = re.compile(r"-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----", re.S)
+
+
+def tls_sha256(pem_text: str) -> str | None:
+    """The SHA-256 of a PEM certificate's DER (what FreeRDP's /cert:fingerprint:sha256: and the page's pin take),
+    lower-case hex; None for no certificate in it."""
+    m = PEM_CERT.search(pem_text)
+    if not m:
+        return None
+    try:
+        der = base64.b64decode("".join(m.group(1).split()), validate=True)
+    except ValueError:
+        return None
+    return hashlib.sha256(der).hexdigest()
+
+
+def live_hashes(data: dict, now: float) -> tuple[list[str], float | None]:
+    """The certificate hashes not yet ended (oldest first, as the list keeps them) and the last one's end."""
+    out, last = [], None
+    for h in data.get("hashes", []):
+        if not isinstance(h, dict) or not SHA256.match(str(h.get("sha256", ""))):
+            continue
+        end = h.get("notAfter")
+        if isinstance(end, (int, float)) and end <= now:
+            continue
+        out.append(h["sha256"].lower())
+        if isinstance(end, (int, float)):
+            last = end if last is None else max(last, end)
+    return out, last
+
+
+def link_lines(host: str, quic_port: int, hashes_json: Path, cert: Path, user: str = "",
+               now: float | None = None, page: str = PAGE) -> tuple[list[str], int]:
+    """`link`'s text: each value under its own title, then the ready link; exit 0, or 1 when a part is missing
+    (each missing part says why)."""
+    now = dt.datetime.now(dt.timezone.utc).timestamp() if now is None else now
+    day = lambda t: dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%d")  # noqa: E731
+    lines = ["What a FreeRDP Web page needs to reach this server, from any computer. Nothing here is secret (every",
+             "client sees these when it connects); it names the server's address, so share it where you'd share that.",
+             ""]
+    missing = False
+    if quic_port and host:
+        address = f"{host}:{quic_port}"
+        lines += ["WebTransport address:", f"  {address}"]
+    else:
+        address = ""
+        missing = True
+        why = ("WebTransport is off: install again with --enable-quic" if not quic_port else
+               "no address browsers reach (an SSH tunnel carries no UDP): install again with --web-host <name or IP>")
+        lines += ["WebTransport address:", f"  none ({why})"]
+    data = _read(hashes_json)
+    hashes, last = live_hashes(data, now) if data else ([], None)
+    if hashes:
+        until = f", valid until {day(last)}" if last else ""
+        lines += [f"WebTransport certificate SHA-256 ({len(hashes)}{until}; the server renews them; the page takes "
+                  "them all, comma-separated):", "  " + ",".join(hashes)]
+    else:
+        missing = True
+        lines += ["WebTransport certificate SHA-256:",
+                  f"  none yet in {hashes_json} (the server makes them at its first start with WebTransport)"]
+    try:
+        pin = tls_sha256(cert.read_text(encoding="utf-8"))
+    except OSError:
+        pin = None
+    if pin:
+        lines += ["RDP server certificate SHA-256 (TLS; with it the page refuses any other certificate, even on the "
+                  "first connection):", f"  {pin}"]
+    else:
+        missing = True
+        lines += ["RDP server certificate SHA-256 (TLS):",
+                  f"  none in {cert} (the server makes it at its first start)"]
+    lines.append("")
+    if address and hashes:
+        parts = [("wt", address), ("hashes", ",".join(hashes))] + ([("pin", pin)] if pin else []) + \
+                ([("user", user)] if user else [])
+        frag = urllib.parse.urlencode(parts, safe=":,[]")
+        lines += ["Ready link (open it in a browser: it sets the host up; the part after # never leaves the browser):",
+                  f"  {page}#{frag}"]
+    else:
+        lines += ["Ready link: none until the parts above are there."]
+    return lines, 1 if missing else 0

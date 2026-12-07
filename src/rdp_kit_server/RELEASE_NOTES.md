@@ -6,6 +6,17 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261207.3
+
+- The server of rdp-release-kit 20261207.1 (FreeRDP 20261207.1), as in 20261207.2: this release changes only
+  rdp-kit-server itself.
+- New, Linux: `rdp-kit-server link` prints what a FreeRDP Web page on another computer needs to reach this server,
+  each under its own title: the WebTransport address, the WebTransport certificates' SHA-256s (the server keeps a
+  year of 13-day certificates, as browsers allow at most 14 days), the RDP server certificate's SHA-256 (TLS), and
+  the ready link that sets the host up in the page (FreeRDP Web 20261207.1 or newer). With the certificate's
+  SHA-256 the page refuses any other certificate, even on the first connection. Read-only; nothing in it is secret,
+  but it names the server's address. `--user` sets the user name the page fills in.
+
 ## 20261207.2
 
 - The server of rdp-release-kit 20261207.1 (FreeRDP 20261207.1), as in 20261207.1: this release changes only

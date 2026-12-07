@@ -359,3 +359,102 @@ def test_uninstall_sweeps_once_after_every_item_and_never_after_a_failure(tmp_pa
             assert rc == 1 and calls == ["undo /opt/b", "undo /opt/a"]  # no sweep
             assert rec.load(tmp_path / "system").items == [{"kind": "dir", "path": "/opt/b"}]
             rec.remove(rec.load(tmp_path / "system"))
+
+
+# --- link: what a FreeRDP Web page on another computer needs (Boss Cong, 2026-12-07) ------------------------
+
+# a throwaway self-signed certificate (no key here): its DER's SHA-256 is computed by the test itself
+CERT_DER = bytes(range(256)) * 3
+
+
+def _pem(der: bytes) -> str:
+    import base64
+
+    b = base64.b64encode(der).decode()
+    return "-----BEGIN CERTIFICATE-----\n" + "\n".join(b[i:i + 64] for i in range(0, len(b), 64)) + \
+        "\n-----END CERTIFICATE-----\n"
+
+
+def _link_store(tmp_path, hashes):
+    shadow = tmp_path / "shadow"
+    (shadow / "webtransport").mkdir(parents=True)
+    (shadow / "webtransport" / "hashes.json").write_text(json.dumps(
+        {"version": 1, "validUntil": max(h["notAfter"] for h in hashes) if hashes else 0, "hashes": hashes}),
+        encoding="utf-8")
+    (shadow / "shadow.crt").write_text(_pem(CERT_DER), encoding="utf-8")
+    return shadow
+
+
+def test_tls_sha256_is_the_ders():
+    import hashlib
+
+    assert wt.tls_sha256("junk\n" + _pem(CERT_DER) + "-----BEGIN PRIVATE KEY-----\nx\n") == \
+        hashlib.sha256(CERT_DER).hexdigest()
+    assert wt.tls_sha256("no certificate here") is None
+
+
+def test_live_hashes_drop_the_ended_ones():
+    hs = [{"sha256": "a" * 64, "notBefore": 0, "notAfter": 100}, {"sha256": "B" * 64, "notBefore": 90, "notAfter": 200},
+          {"sha256": "not-a-hash", "notAfter": 300}, {"sha256": "c" * 64, "notBefore": 190, "notAfter": 300}]
+    assert wt.live_hashes({"hashes": hs}, now=150) == (["b" * 64, "c" * 64], 300)
+
+
+def test_link_has_each_part_under_its_title_and_the_ready_link(tmp_path):
+    import hashlib
+    import urllib.parse
+
+    hs = [{"sha256": f"{i:x}" * 64, "notBefore": 0, "notAfter": 1000 + i} for i in range(1, 4)]
+    shadow = _link_store(tmp_path, hs)
+    lines, code = wt.link_lines("192.0.2.7", 3388, shadow / "webtransport" / "hashes.json", shadow / "shadow.crt",
+                                user="ann b", now=500)
+    assert code == 0
+    text = "\n".join(lines)
+    pin = hashlib.sha256(CERT_DER).hexdigest()
+    for title, value in (("WebTransport address:", "192.0.2.7:3388"),
+                         ("WebTransport certificate SHA-256 (3,", ",".join(h["sha256"] for h in hs)),
+                         ("RDP server certificate SHA-256 (TLS;", pin)):
+        i = next(n for n, line in enumerate(lines) if line.startswith(title))
+        assert lines[i + 1] == "  " + value, title
+    url = lines[-1].strip()
+    assert url.startswith(wt.PAGE + "#wt=192.0.2.7:3388&hashes=")
+    q = dict(urllib.parse.parse_qsl(url.split("#", 1)[1]))  # as the page's URLSearchParams reads it
+    assert q == {"wt": "192.0.2.7:3388", "hashes": ",".join(h["sha256"] for h in hs), "pin": pin, "user": "ann b"}
+    assert "secret" in text and "PRIVATE" not in text
+
+
+def test_link_without_webtransport_says_why_and_gives_no_link(tmp_path):
+    shadow = _link_store(tmp_path, [{"sha256": "a" * 64, "notBefore": 0, "notAfter": 1000}])
+    lines, code = wt.link_lines("192.0.2.7", 0, shadow / "webtransport" / "hashes.json", shadow / "shadow.crt",
+                                now=500)
+    assert code == 1
+    assert any("--enable-quic" in line for line in lines)
+    assert lines[-1] == "Ready link: none until the parts above are there."
+    lines, code = wt.link_lines("", 3388, shadow / "webtransport" / "hashes.json", shadow / "shadow.crt", now=500)
+    assert code == 1 and any("--web-host" in line for line in lines)
+
+
+def test_link_with_no_certificates_yet(tmp_path):
+    lines, code = wt.link_lines("[2001:db8::7]", 3388, tmp_path / "none.json", tmp_path / "none.crt", now=500)
+    assert code == 1
+    text = "\n".join(lines)
+    assert "none yet in" in text and "none in" in text and "Ready link: none" in text
+
+
+@linux_only
+def test_link_command_reads_the_unit_and_this_users_folder(tmp_path, monkeypatch, capsys):
+    from rdp_kit_server import linux
+    from rdp_kit_server import record as rec
+
+    shadow = _link_store(tmp_path / "freerdp", [{"sha256": "d" * 64, "notBefore": 0, "notAfter": 4102444800}])
+    monkeypatch.setattr(linux, "web_config_dirs", lambda sesman: [tmp_path])
+    units = tmp_path / "units"
+    units.mkdir()
+    from rdp_kit_server import quic as qc_
+
+    text = wt.with_web(qc_.with_quic(USER_UNIT, 3388), 3388, wt.DEFAULT_ORIGINS, "192.0.2.9")
+    (units / linux.USER_UNIT).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(linux, "user_units", lambda: units)
+    record = rec.Record(mode="user-unit", port=3388, server_version="20261207.1", kit_release="20261207.1")
+    lines, code = linux.link(record, "ann")
+    assert shadow.exists()
+    assert "  192.0.2.9:3388" in lines and code == 0, lines

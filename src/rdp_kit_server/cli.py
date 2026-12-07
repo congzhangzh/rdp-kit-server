@@ -590,6 +590,24 @@ def cmd_status(args) -> int:
     return 0 if running else 3
 
 
+def cmd_link(args) -> int:
+    """FreeRDP Web's ready link for this server, and each of its parts under a title (Boss Cong, 2026-12-07: the web
+    page is another system and may not know the server), read-only. Exit 0, 1 a part is missing, 4 nothing
+    installed here."""
+    from rdp_kit_server import previous
+
+    p = plat()
+    records = rec.find()
+    if not records:
+        say(previous.STATUS_NONE)
+        return 4
+    if not hasattr(p, "link"):
+        raise Stop("link: only the Linux server takes WebTransport; the page reaches this one through a gateway")
+    lines, code = p.link(records[0], getpass.getuser() if args.user is None else args.user)
+    for line in lines:
+        say(line)
+    return code
+
 def cmd_restart(args) -> int:
     """The server started again, so it reads its settings again (its own settings files too), the
     clients asked about first, then one administrator step where install needed one."""
@@ -1004,6 +1022,10 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("status", help="is the server running, where it listens, how many clients are connected "
                        "(read-only, no administrator rights)")
     s.set_defaults(run=cmd_status)
+    ln = sub.add_parser("link", help="FreeRDP Web's ready link for this server, and its parts under titles: the "
+                        "WebTransport address and certificate SHA-256s, the RDP certificate's SHA-256 (read-only)")
+    ln.add_argument("--user", help="the user name the page fills in (default: yours; --user '' for none)")
+    ln.set_defaults(run=cmd_link)
     rs = sub.add_parser("restart", help="start the server again so it reads its settings again (asks first if "
                         "clients are connected)")
     rs.set_defaults(run=cmd_restart)

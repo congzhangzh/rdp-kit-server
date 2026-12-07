@@ -1914,6 +1914,23 @@ def running_check(record: rec.Record, active: str, enabled: str) -> Check:
     return Check("running", FIX, "the server is stopped", f"{TOOL} restart   (why it stopped: {log})")
 
 
+def link(record: rec.Record, user: str) -> tuple[list[str], int]:
+    """`link` (cli.py): what a FreeRDP Web page on any computer needs to reach this user's server, from the unit on
+    disk (QUIC's port, the pages, the address browsers reach) and this user's FreeRDP folder (the WebTransport
+    certificates' hashes.json, the TLS certificate shadow.crt that the shadow server presents), read-only."""
+    sesman = record.mode == "sesman"
+    unit = SESMAN if sesman else USER_UNIT
+    try:
+        unit_text = ((SYSTEM_UNITS if sesman else user_units()) / unit).read_text(encoding="utf-8")
+    except OSError:
+        unit_text = None
+    quic_port = qc.port_of(unit_text) if unit_text is not None else record.quic
+    if not wt.origins_of(unit_text):
+        quic_port = 0  # QUIC without WebTransport
+    shadow = web_config_dirs(False)[0] / "freerdp" / "shadow"
+    return wt.link_lines(wt.host_of(unit_text), quic_port, shadow / "webtransport" / "hashes.json",
+                         shadow / "shadow.crt", user)
+
 def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     checks = []
     if not record:
