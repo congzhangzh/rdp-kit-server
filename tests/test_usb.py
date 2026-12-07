@@ -676,7 +676,14 @@ def test_the_type_check_asks_the_kernel_through_selinuxfs(monkeypatch, tmp_path)
     assert not usbhost.selinux_type_loaded()
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root may look into any folder")
+# a folder a user may not look into: only where permission bits stop stat() (not on Windows: no geteuid, and
+# chmod there only sets read-only) and not as root (root may look into any folder). A decorator evaluated
+# os.geteuid() at import, so on Windows the whole file failed to load (CI run 47750926555).
+unreadable_folders = pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0,
+                                        reason="needs permission bits that stop stat(), as a user")
+
+
+@unreadable_folders
 def test_doctor_does_not_call_a_rule_it_may_not_see_gone(host, monkeypatch, tmp_path):
     """Fedora: /etc/polkit-1/rules.d is 0750 root:polkitd, so a user's doctor cannot stat the rule
     (seen on a Fedora 45 VM: "its polkit rule is gone" with the rule there)."""
@@ -709,6 +716,7 @@ def _exists_as_on_python_313(self, *, follow_symlinks=True):
     return True
 
 
+@unreadable_folders
 @pytest.mark.parametrize("python_313", [True, False])
 def test_a_users_upgrade_pass_leaves_an_unreadable_polkit_folder_to_root(host, monkeypatch, tmp_path, python_313):
     """Debian and Fedora: /etc/polkit-1/rules.d is 0750 root:polkitd. The user's pass of an upgrade with
