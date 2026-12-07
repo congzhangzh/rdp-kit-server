@@ -6,6 +6,20 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261207.2
+
+- The server of rdp-release-kit 20261207.1 (FreeRDP 20261207.1), as in 20261207.1: this release changes only
+  rdp-kit-server itself.
+- Linux, Fedora (and other systems with SELinux enforcing), `--enable-usb`: a USB stick from the client now opens
+  without the admin password there too. A small SELinux policy module (`rdp_kit_server_usb`) gives the USB owner
+  records their own type and lets polkit read them, and nothing more. `--disable-usb` and uninstall remove it, and
+  `doctor` checks it.
+  <!-- on update linux: with --enable-usb on Fedora (SELinux), a client's USB stick now opens without the admin password; the update adds a small SELinux module. -->
+- Linux, `--enable-usb`: updating no longer stops with "Permission denied" on `/etc/polkit-1/rules.d` (Debian and
+  Fedora keep that folder for root and polkitd; Python 3.13 raised the error). `doctor` run as a user no longer calls
+  the polkit rule gone when it only cannot see it; it says root's `doctor` checks it.
+- Running as administrator, rdp-kit-server no longer leaves root-owned Python cache files in your own tool folder.
+
 ## 20261207.1
 
 - The server of rdp-release-kit 20261207.1 (FreeRDP 20261207.1).
