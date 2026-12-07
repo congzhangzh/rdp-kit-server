@@ -125,6 +125,32 @@ exit 0
 SYS_MODULE = Path("/sys/module/vhci_hcd")
 VHCI = Path("/sys/devices/platform/vhci_hcd.0")
 FILES = (LOAD_FILE, RULE_FILE, HELPER_FILE, POLKIT_FILE)
+# SELinux (Fedora, RHEL): polkitd (policykit_t) may not read /run's files (var_run_t), so the helper
+# could not read the owner records and the disk asked for a password. A CIL module (semodule, no
+# compiler) gives the records a type of their own, set when the session manager creates the folder
+# (/run is new at every boot), and lets policykit_t read only that. Only where SELinux is on.
+SELINUX_FS = Path("/sys/fs/selinux")
+SELINUX_MODULE = "rdp_kit_server_usb"
+SELINUX_TYPE = "rdp_kit_usb_owners_t"
+SELINUX_FILE = Path("/usr/local/share/rdp-kit-server/rdp_kit_server_usb.cil")
+SELINUX_TEXT = """; rdp-kit-server install --enable-usb (SELinux systems): polkitd may read FreeRDP's USB owner records.
+; FreeRDP's session manager (a systemd service, unconfined_service_t) writes
+; /run/freerdp-sesman/usb-owners/<vhci>.<port> = the uid whose session lent the device; the polkit rule's
+; helper (run by polkitd, policykit_t) reads it. Without this module policykit_t may not read var_run_t
+; files, the helper fails safe and the user is asked for an administrator's password.
+; Its own type for that folder only: policykit_t gets search/read/open/getattr on it, nothing wider.
+(type rdp_kit_usb_owners_t)
+(roletype object_r rdp_kit_usb_owners_t)
+(typeattributeset file_type (rdp_kit_usb_owners_t))
+(typeattributeset non_security_file_type (rdp_kit_usb_owners_t))
+(typeattributeset non_auth_file_type (rdp_kit_usb_owners_t))
+; /run is rebuilt at every boot: the folder gets the type when the session manager creates it
+(typetransition unconfined_service_t var_run_t dir "usb-owners" rdp_kit_usb_owners_t)
+; and restorecon gives it the same type
+(filecon "/run/freerdp-sesman/usb-owners(/.*)?" any (system_u object_r rdp_kit_usb_owners_t ((s0) (s0))))
+(allow policykit_t rdp_kit_usb_owners_t (dir (search getattr open read)))
+(allow policykit_t rdp_kit_usb_owners_t (file (getattr open read)))
+"""
 
 
 # The session manager (FreeRDP 20261207.x) asks polkit, once a client's disk shows, whether its user
@@ -146,15 +172,43 @@ def sesman_options(allow: list[str]) -> str:
 
 
 def files_present() -> bool:
-    """Every file --enable-usb writes is there: else an install with the same list writes them again
-    (the fix the doctor and the session manager name)."""
-    return all(path.exists() for path in FILES)
+    """Every file --enable-usb writes is there (and SELinux's module loaded, where SELinux is on): else
+    an install with the same list writes them again (the fix the doctor and the session manager name)."""
+    return all(path.exists() for path in (*FILES, *selinux_files())) and (not selinux_on() or selinux_type_loaded())
+
+
+def selinux_on() -> bool:
+    """SELinux is on (enforcing or permissive): its file system is mounted."""
+    return (SELINUX_FS / "enforce").exists()
+
+
+def selinux_files() -> tuple[Path, ...]:
+    return (SELINUX_FILE,) if selinux_on() else ()
+
+
+def selinux_type_loaded() -> bool:
+    """The loaded policy knows the records' type: the kernel checks a context written to selinuxfs's
+    context node (libselinux's security_check_context; any user may), so doctor needs no root."""
+    try:
+        with open(SELINUX_FS / "context", "wb") as node:
+            node.write(f"system_u:object_r:{SELINUX_TYPE}:s0".encode() + b"\0")
+        return True
+    except OSError:
+        return False
+
+
+def owners_label() -> str | None:
+    """The owner records' folder's SELinux label (None: no folder yet, or no label)."""
+    try:
+        return os.getxattr(OWNERS, "security.selinux").rstrip(b"\0").decode("utf-8", "replace")
+    except (OSError, AttributeError):
+        return None
 
 
 def _contents() -> list[tuple[Path, str, int]]:
     """What enable writes: each file, its text and its mode (the helper runs as polkitd)."""
     return [(LOAD_FILE, LOAD_TEXT, 0o644), (RULE_FILE, RULE_TEXT, 0o644), (HELPER_FILE, HELPER_TEXT, 0o755),
-            (POLKIT_FILE, polkit_text(HELPER_FILE), 0o644)]
+            (POLKIT_FILE, polkit_text(HELPER_FILE), 0o644)] + [(path, SELINUX_TEXT, 0o644) for path in selinux_files()]
 DEVICE = re.compile(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{4}")
 
 
@@ -207,7 +261,7 @@ def precheck(items: list[dict], tool: str) -> None:
     """What would stop --enable-usb, asked before install stops or changes anything."""
     if not module_installed():
         raise Stop(f"--enable-usb needs the kernel module vhci-hcd, which isn't installed: {install_command(tool)}")
-    for path in FILES:
+    for path in (*FILES, *selinux_files()):
         mine = any(i["kind"] == "usb-file" and i["path"] == str(path) for i in items)
         if path.exists() and not mine:
             raise Stop(f"{path} is there, but rdp-kit-server did not write it: remove it first, or leave "
@@ -258,6 +312,19 @@ def enable(record, user: str | None, tool: str) -> None:
         run(["modprobe", MODULE], check=False)
     run(["udevadm", "trigger", "--subsystem-match=platform", "--sysname-match=vhci_hcd.0", "--action=add"],
         check=False)
+    if selinux_on():
+        selinux_enable()
+
+
+def selinux_enable() -> None:
+    """The module in, then the label on a records folder made before it (later ones get it as made)."""
+    say(f"== SELinux: the module {SELINUX_MODULE} lets polkitd read the USB owner records ({OWNERS})")
+    if run(["semodule", "-i", str(SELINUX_FILE)], check=False).returncode != 0:
+        say(f"   semodule could not install it: a client's USB disk will ask for an administrator's password "
+            f"(`{TOOL} doctor` says more)")
+        return
+    if Path(OWNERS).exists():
+        run(["restorecon", "-R", OWNERS], check=False)
 
 
 def disable(record, undo) -> None:
@@ -275,6 +342,9 @@ def is_ours(item: dict) -> bool:
 
 
 def undo_file(path: Path) -> None:
+    if path == SELINUX_FILE:
+        say(f"== SELinux: removing the module {SELINUX_MODULE}")
+        run(["semodule", "-r", SELINUX_MODULE], check=False, quiet=True)
     if path.exists():
         say(f"== removing {path}")
         path.unlink()
@@ -290,6 +360,18 @@ def _done(record, kind: str, **what) -> None:
 
 
 # --- doctor -------------------------------------------------------------------------------------
+
+def _there(path: Path) -> bool | None:
+    """The file is there; None when this user may not look (Fedora's /etc/polkit-1/rules.d is 0750
+    root:polkitd: Path.exists() would say False and doctor would call a rule that is there gone)."""
+    try:
+        path.stat()
+        return True
+    except FileNotFoundError:
+        return False
+    except PermissionError:
+        return None
+
 
 def _attach_ours() -> bool | None:
     """vhci-hcd's attach file belongs to the group and it may write it (None: no such file)."""
@@ -323,16 +405,30 @@ def check(allow: list[str], me: str, tool: str) -> Check:
         return Check("usb", INFO, f"USB from clients is on ({devices}), but the group {GROUP} can't attach "
                      f"devices yet ({VHCI / 'attach'})",
                      "sudo udevadm trigger --subsystem-match=platform --sysname-match=vhci_hcd.0 --action=add")
-    if not (POLKIT_FILE.exists() and HELPER_FILE.exists()):
+    if _there(POLKIT_FILE) is False or _there(HELPER_FILE) is False:
         return Check("usb", INFO, f"USB from clients is on ({devices}), but its polkit rule is gone: a client's "
                      "USB disk asks for an administrator's password", f"{TOOL} install --enable-usb={','.join(allow)}")
+    if selinux_on() and not selinux_type_loaded():
+        return Check("usb", INFO, f"USB from clients is on ({devices}), but SELinux has no module for its owner "
+                     "records: a client's USB disk asks for an administrator's password",
+                     f"{TOOL} install --enable-usb={','.join(allow)}")
+    label = owners_label() if selinux_on() else None
+    if label is not None and f":{SELINUX_TYPE}:" not in label:
+        return Check("usb", INFO, f"USB from clients is on ({devices}), but its owner records ({OWNERS}) have the "
+                     f"SELinux label {label}: a client's USB disk asks for an administrator's password",
+                     f"sudo restorecon -R {OWNERS}")
     if me and me != "root" and not in_group(me):
         return Check("usb", INFO, f"USB from clients is on ({devices}), but {me} isn't in the group {GROUP}",
                      member_fix(me))
     if me and me != "root" and not _session_has_group():
         return Check("usb", INFO, f"USB from clients is on ({devices}); {me} joined the group {GROUP} "
                      "after signing in", "sign out completely (or restart) for it to take effect")
-    return Check("usb", OK, f"USB from clients: {devices}")
+    selinux = "; SELinux: its module is loaded" if selinux_on() else ""
+    if _there(POLKIT_FILE) is None:  # can't tell is never "gone" (the RM, 2026-12-07)
+        return Check("usb", INFO, f"USB from clients: {devices}{selinux}; its polkit rule is in "
+                     f"{POLKIT_FILE.parent}, which only root and polkitd may read: root's doctor checks it",
+                     f"sudo {TOOL} doctor")
+    return Check("usb", OK, f"USB from clients: {devices}{selinux}")
 
 
 def member_fix(user: str) -> str:

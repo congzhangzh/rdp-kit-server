@@ -40,7 +40,12 @@ def host(monkeypatch, tmp_path):
                                            usbhost.POLKIT_FILE))
     monkeypatch.setattr(usbhost, "SYS_MODULE", tmp_path / "sys" / "module" / "vhci_hcd")
     monkeypatch.setattr(usbhost, "VHCI", tmp_path / "sys" / "devices" / "platform" / "vhci_hcd.0")
-    state = {"installed": True, "group": False, "members": set(), "ran": []}
+    # SELinux off (Debian, Ubuntu) unless a test mounts it: tmp_path/sys/fs/selinux/enforce
+    monkeypatch.setattr(usbhost, "SELINUX_FS", tmp_path / "sys" / "fs" / "selinux")
+    monkeypatch.setattr(usbhost, "SELINUX_FILE", tmp_path / "usr" / "local" / "share" / "rdp-kit-server" /
+                        "rdp_kit_server_usb.cil")
+    monkeypatch.setattr(usbhost, "OWNERS", str(tmp_path / "run" / "freerdp-sesman" / "usb-owners"))
+    state = {"installed": True, "group": False, "members": set(), "ran": [], "modules": set(), "semodule": 0}
 
     def run(cmd, check=True, quiet=False, timeout=120):
         state["ran"].append(cmd)
@@ -53,12 +58,30 @@ def host(monkeypatch, tmp_path):
             state["group"] = True
         elif cmd[0] == "usermod":
             state["members"].add(cmd[-1])
+        elif cmd[:2] == ["semodule", "-i"]:
+            code = state["semodule"]
+            if code == 0:
+                state["modules"].add(usbhost.SELINUX_MODULE)
+        elif cmd[:2] == ["semodule", "-r"]:
+            code = 0 if cmd[2] in state["modules"] else 1
+            state["modules"].discard(cmd[2])
         return subprocess.CompletedProcess(cmd, code, "", "")
 
     monkeypatch.setattr(usbhost, "run", run)
     monkeypatch.setattr(usbhost, "group_exists", lambda: state["group"])
     monkeypatch.setattr(usbhost, "in_group", lambda user: user in state["members"])
+    monkeypatch.setattr(usbhost, "selinux_type_loaded", lambda: usbhost.SELINUX_MODULE in state["modules"])
     return state
+
+
+def _selinux(on=True):
+    """Mount (or unmount) the fake selinuxfs."""
+    enforce = usbhost.SELINUX_FS / "enforce"
+    if on:
+        enforce.parent.mkdir(parents=True, exist_ok=True)
+        enforce.write_text("1", encoding="utf-8")
+    else:
+        enforce.unlink(missing_ok=True)
 
 
 def _record(tmp_path):
@@ -560,3 +583,116 @@ def test_the_polkit_rule_only_grants_the_four_actions_for_the_owner(tmp_path, ac
     assert got["result"] == want
     if got["calls"]:
         assert got["calls"] == [["/usr/local/libexec/rdp-kit-server-usb-owner", device, "alice"]]
+
+
+# --- SELinux (Fedora, RHEL): the owner records' own type, read by polkitd ------------------------
+
+
+def test_without_selinux_nothing_of_it_is_written_or_run(host, tmp_path):
+    """Debian and Ubuntu: no module file, no semodule, no restorecon (the PO's must 5)."""
+    record = _record(tmp_path)
+    usbhost.enable(record, "alice", "apt")
+    assert not usbhost.SELINUX_FILE.exists()
+    assert not any(cmd[0] in ("semodule", "restorecon") for cmd in host["ran"])
+    assert str(usbhost.SELINUX_FILE) not in [i.get("path") for i in record.items]
+    assert usbhost.files_present() and usbhost.check(["0781:5581"], "", "apt").text == "USB from clients: 0781:5581"
+
+
+def test_with_selinux_enable_installs_the_module_labels_a_folder_made_before_and_disable_removes_it(host, tmp_path):
+    _selinux()
+    owners = Path(usbhost.OWNERS)
+    owners.mkdir(parents=True)  # the session manager ran before the module: its folder needs the label
+    record = _record(tmp_path)
+    assert not usbhost.files_present()
+    usbhost.enable(record, "alice", "dnf")
+    assert usbhost.SELINUX_FILE.read_text(encoding="utf-8") == usbhost.SELINUX_TEXT
+    assert ["semodule", "-i", str(usbhost.SELINUX_FILE)] in host["ran"]
+    assert ["restorecon", "-R", str(owners)] in host["ran"]
+    assert host["ran"].index(["semodule", "-i", str(usbhost.SELINUX_FILE)]) < host["ran"].index(
+        ["restorecon", "-R", str(owners)])
+    assert ("usb-file", str(usbhost.SELINUX_FILE)) in [(i["kind"], i.get("path")) for i in record.items]
+    assert usbhost.files_present()
+    # removed by hand: install with the same list puts it back (files_present says so)
+    host["modules"].clear()
+    assert not usbhost.files_present()
+    usbhost.enable(record, "alice", "dnf")
+    assert usbhost.SELINUX_MODULE in host["modules"]
+    # --disable-usb (and uninstall: the same undo): the module out, then its file
+    usbhost.disable(record, lambda item, r, e: usbhost.undo_file(Path(item["path"]))
+                    if item["kind"] == "usb-file" else None)
+    assert ["semodule", "-r", usbhost.SELINUX_MODULE] in host["ran"]
+    assert not usbhost.SELINUX_FILE.exists() and not host["modules"]
+
+
+def test_a_module_semodule_refuses_leaves_usb_on_and_the_doctor_says_it(host, tmp_path, capsys):
+    _selinux()
+    host["semodule"] = 1
+    usbhost.enable(_record(tmp_path), "alice", "dnf")
+    assert "semodule could not install it" in capsys.readouterr().out
+    assert usbhost.RULE_FILE.exists() and not any(cmd[0] == "restorecon" for cmd in host["ran"])
+
+
+def test_doctor_names_the_selinux_states(host, monkeypatch, tmp_path):
+    _selinux()
+    usbhost.enable(_record(tmp_path), "alice", "dnf")
+    host["members"].add("alice")
+    monkeypatch.setattr(usbhost, "_session_has_group", lambda: True)
+    c = usbhost.check(["0781:5581"], "alice", "dnf")
+    assert c.status == OK and c.text == "USB from clients: 0781:5581; SELinux: its module is loaded"
+    monkeypatch.setattr(usbhost, "owners_label", lambda: "system_u:object_r:var_run_t:s0")
+    c = usbhost.check(["0781:5581"], "alice", "dnf")
+    assert "have the SELinux label system_u:object_r:var_run_t:s0" in c.text
+    assert c.fix == f"sudo restorecon -R {usbhost.OWNERS}"
+    monkeypatch.setattr(usbhost, "owners_label", lambda: f"system_u:object_r:{usbhost.SELINUX_TYPE}:s0")
+    assert usbhost.check(["0781:5581"], "alice", "dnf").status == OK
+    host["modules"].clear()
+    c = usbhost.check(["0781:5581"], "alice", "dnf")
+    assert "SELinux has no module for its owner records" in c.text
+    assert c.fix == "uvx rdp-kit-server install --enable-usb=0781:5581"
+
+
+def test_the_module_grants_policykit_only_reading_the_records_folder():
+    """The PO's must 1: its own type, policykit_t gets search/read/open/getattr on it, nothing wider."""
+    rules = [line.strip() for line in usbhost.SELINUX_TEXT.splitlines() if line.strip().startswith("(")]
+    allows = [r for r in rules if r.startswith("(allow")]
+    assert allows == ["(allow policykit_t rdp_kit_usb_owners_t (dir (search getattr open read)))",
+                      "(allow policykit_t rdp_kit_usb_owners_t (file (getattr open read)))"]
+    assert ('(typetransition unconfined_service_t var_run_t dir "usb-owners" rdp_kit_usb_owners_t)' in rules)
+    assert any(r.startswith('(filecon "/run/freerdp-sesman/usb-owners(/.*)?" any') for r in rules)
+    assert not any(w in usbhost.SELINUX_TEXT for w in ("permissive", "typeattributeset domain", "neverallow"))
+
+
+def test_the_type_check_asks_the_kernel_through_selinuxfs(monkeypatch, tmp_path):
+    """No root: a context written to selinuxfs's context node is accepted only when the policy knows it."""
+    fs = tmp_path / "selinux"
+    fs.mkdir()
+    monkeypatch.setattr(usbhost, "SELINUX_FS", fs)
+    (fs / "context").write_bytes(b"")
+    assert usbhost.selinux_type_loaded()
+    assert (fs / "context").read_bytes() == b"system_u:object_r:rdp_kit_usb_owners_t:s0\0"
+    (fs / "context").unlink()
+    (fs / "context").mkdir()  # a write that fails: the kernel's EINVAL for an unknown type
+    assert not usbhost.selinux_type_loaded()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may look into any folder")
+def test_doctor_does_not_call_a_rule_it_may_not_see_gone(host, monkeypatch, tmp_path):
+    """Fedora: /etc/polkit-1/rules.d is 0750 root:polkitd, so a user's doctor cannot stat the rule
+    (seen on a Fedora 45 VM: "its polkit rule is gone" with the rule there)."""
+    _selinux()
+    usbhost.enable(_record(tmp_path), "alice", "dnf")
+    host["members"].add("alice")
+    monkeypatch.setattr(usbhost, "_session_has_group", lambda: True)
+    rules = usbhost.POLKIT_FILE.parent
+    rules.chmod(0o750)
+    os.chmod(rules, 0o000)  # as a user outside root:polkitd sees it
+    try:
+        c = usbhost.check(["0781:5581"], "alice", "dnf")
+    finally:
+        os.chmod(rules, 0o750)
+    assert c.status == INFO and c.fix == f"sudo {TOOL} doctor"
+    assert c.text == ("USB from clients: 0781:5581; SELinux: its module is loaded; its polkit rule is in "
+                      f"{rules}, which only root and polkitd may read: root's doctor checks it")
+    assert "gone" not in c.text
+    usbhost.POLKIT_FILE.unlink()  # really gone: still said
+    assert "its polkit rule is gone" in usbhost.check(["0781:5581"], "alice", "dnf").text
