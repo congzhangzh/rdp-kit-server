@@ -17,7 +17,7 @@ import pytest
 from test_safe_update import newer, old_bundle, snapshot
 from test_udp import linux_only
 
-from rdp_kit_server import cli
+from rdp_kit_server import TOOL, cli
 from rdp_kit_server import record as rec
 from rdp_kit_server import usb as usbhost
 from rdp_kit_server.checks import INFO, OK
@@ -185,6 +185,52 @@ def test_install_with_usb_then_an_update_keeps_it_and_disable_takes_it_back(usb_
     assert not any(usbhost.is_ours(i) for i in record.items)
     assert "FREERDP_SHADOW_USB" not in box.sesman_unit.read_text(encoding="utf-8")
     assert ["gpasswd", "-d", "alice", "freerdp-usb"] in box.ran and ["groupdel", "freerdp-usb"] in box.ran
+
+
+def test_the_session_manager_names_the_rule_and_its_fix_and_a_deleted_rule_comes_back(usb_box, host, monkeypatch):
+    """FreeRDP 20261207.x's session manager tells a client once when its disk will still ask for a
+    password, naming the fix when the rule's file is missing: install gives it both (an older one,
+    whose --help lacks --usb-polkit-rule, gets neither); that fix must really put the rule back."""
+    from test_udp import exec_line
+
+    box = usb_box
+    linux = box.linux
+    monkeypatch.setattr(linux, "sesman_has_usb_polkit", lambda path: True)
+    linux.install("sesman", None, box.server, for_user="alice", usb=["0781:5581"])
+    head = exec_line(box.sesman_unit.read_text(encoding="utf-8")).partition(" -- ")[0]
+    assert head.startswith("ExecStart=/opt/freerdp-host/bin/freerdp-shadow-sesman --usb-polkit-rule "
+                           f'{usbhost.POLKIT_FILE} --usb-polkit-fix "{TOOL} install --enable-usb=0781:5581" ')
+    # the rule deleted by hand: the same install, the fix named, writes it again (not "nothing to change")
+    usbhost.POLKIT_FILE.unlink()
+    linux.install("sesman", None, box.server, for_user="alice", usb=["0781:5581"])
+    assert usbhost.POLKIT_FILE.exists() and usbhost.files_present()
+    assert exec_line(box.sesman_unit.read_text(encoding="utf-8")).count("--usb-polkit-rule") == 1
+    # another list: the fix follows it, once
+    linux.install("sesman", None, box.server, for_user="alice", usb=["0781:5581", "046d:c52b"])
+    start = exec_line(box.sesman_unit.read_text(encoding="utf-8"))
+    assert start.count("--usb-polkit-fix") == 1 and '--enable-usb=0781:5581,046d:c52b"' in start
+    # --disable-usb: both options go with the rest
+    linux.install("sesman", None, box.server, for_user="alice", usb=[])
+    assert "--usb-polkit" not in box.sesman_unit.read_text(encoding="utf-8")
+    # an older session manager: no options it would refuse to start with
+    monkeypatch.setattr(linux, "sesman_has_usb_polkit", lambda path: False)
+    linux.install("sesman", None, box.server, for_user="alice", usb=["0781:5581"])
+    assert "--usb-polkit" not in box.sesman_unit.read_text(encoding="utf-8")
+
+
+def test_the_fix_the_session_manager_names_fits_its_limit_or_is_left_out():
+    six = [f"0781:55{n:02d}" for n in range(6)]
+    assert usbhost.sesman_options(six).endswith(f'--enable-usb={",".join(six)}"')
+    assert usbhost.sesman_options(six + ["0781:5599"]) == ""  # over 100 characters: the neutral line
+    assert usbhost.sesman_options([]) == ""
+
+
+def test_the_user_units_server_gets_no_session_manager_options(usb_box):
+    """with_usb only touches a session manager's ExecStart (the user unit's server has none of them)."""
+    from rdp_kit_server.linux import with_usb
+
+    unit = "[Service]\nExecStart=/opt/freerdp-host/bin/freerdp-shadow-cli /port:3389\n"
+    assert "--usb-polkit" not in with_usb(unit, ["0781:5581"], True)
 
 
 def test_an_update_asking_for_usb_without_the_module_stops_before_the_server_does(usb_box, host):

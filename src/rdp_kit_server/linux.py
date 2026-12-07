@@ -264,12 +264,20 @@ def with_udp(text: str, udp: bool) -> str:
     return "\n".join(lines)
 
 
-def with_usb(text: str, allow: list[str]) -> str:
+def with_usb(text: str, allow: list[str], polkit: bool = False) -> str:
     """The unit with FREERDP_SHADOW_USB=on and its list in [Service] (usbhost.env_lines), or with
     neither: any earlier form taken out first. The session manager passes them on to each user's
-    server; the user unit's server reads them itself."""
+    server; the user unit's server reads them itself. polkit: the session manager knows
+    --usb-polkit-rule (sesman_has_usb_polkit): it gets the rule's path and its fix (usbhost.sesman_options)."""
     lines = [line for line in text.split("\n")
              if not line.startswith(("Environment=FREERDP_SHADOW_USB=", "Environment=FREERDP_SHADOW_USB_ALLOW="))]
+    starts = [i for i, line in enumerate(lines) if line.startswith("ExecStart=")]
+    if starts and "freerdp-shadow-sesman" in lines[starts[0]]:
+        head, rest = _sesman_options(lines[starts[0]])
+        head = usbhost.SESMAN_OPTIONS.sub("", head)
+        if polkit and allow:
+            head = SESMAN_BINARY.sub(lambda m: m[0] + usbhost.sesman_options(allow), head, count=1)
+        lines[starts[0]] = head + rest
     add = usbhost.env_lines(allow)
     if add:
         at = next(i for i, line in enumerate(lines) if line.strip() == "[Service]") + 1
@@ -604,6 +612,14 @@ def sesman_has_tcp_congestion(server: Path) -> bool:
     return "--tcp-congestion" in out.stdout + out.stderr
 
 
+def sesman_has_usb_polkit(server: Path) -> bool:
+    """The session manager the bundle carries tells a client when its disk will ask for a password,
+    and takes the rule's path to name the fix (--usb-polkit-rule, FreeRDP 20261207.x)."""
+    out = run([str(server / "bin" / "freerdp-shadow-sesman"), "--help"], check=False, quiet=True,
+              timeout=20)
+    return usbhost.SESMAN_RULE_OPTION in out.stdout + out.stderr
+
+
 def sesman_has_udp(server: Path) -> bool:
     """The session manager the bundle carries relays UDP: its --help lists --udp (on stderr)."""
     out = run([str(server / "bin" / "freerdp-shadow-sesman"), "--help"], check=False, quiet=True,
@@ -808,7 +824,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
                       chosen)
     if mode == "sesman":
         text = cc.with_cc(text, cc_on)
-    text = with_usb(text, usb_on)
+    text = with_usb(text, usb_on, bool(usb_on) and mode == "sesman" and sesman_has_usb_polkit(server.path))
     try:
         unit_now = (units / unit).read_bytes()
     except OSError:
@@ -822,7 +838,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
         and unit_now == text.encode("utf-8") and lis.of(old) == listen and old.udp == udp and old.quic == quic_on \
         and codecs.of(old) == chosen and old.camera == camera_on and (mode != "sesman" or cc.had(old) == cc_on) \
         and (not camera_on or mode != "sesman" or cam.up_to_date(server.kit_release)) \
-        and list(old.usb) == usb_on \
+        and list(old.usb) == usb_on and (not usb_on or mode != "sesman" or usbhost.files_present()) \
         and not (firewall and not any(i["kind"] == fw.KIND for i in old.items)) \
         and (not headless_user or headless_user in _group_members(HEADLESS)) \
         and (not listen.socket or not for_user or for_user == "root"

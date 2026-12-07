@@ -277,6 +277,16 @@ if [ -d /sys/module/vhci_hcd ]; then
          grep -qx "Environment=FREERDP_SHADOW_USB=on" $UNIT && grep -qx "Environment=FREERDP_SHADOW_USB_ALLOW=1d6b:0104,0781:5581" $UNIT &&
          python3 -c "import json,sys; sys.exit(json.load(open(\"/var/lib/rdp-kit-server/install.json\"))[\"usb\"] != [\"1d6b:0104\", \"0781:5581\"])" &&
          [ "$(listeners)" = "0100007F:0D3C" ]' "exit $code"
+    if /opt/freerdp-host/bin/freerdp-shadow-sesman --help 2>&1 | grep -q -- --usb-polkit-rule; then
+        check "usb: the session manager is given the polkit rule and the exact fix (it tells a client once when a disk will ask for a password)" \
+            'grep "^ExecStart=" $UNIT | grep -q -- "--usb-polkit-rule /etc/polkit-1/rules.d/49-rdp-kit-server-usb.rules --usb-polkit-fix \"[^\"]*install --enable-usb=1d6b:0104,0781:5581\""' \
+            "$(grep "^ExecStart=" $UNIT)"
+        rm /etc/polkit-1/rules.d/49-rdp-kit-server-usb.rules
+        as "$TOOL install --mode headless --enable-usb=1d6b:0104,0781:5581" > "$OUT/install-usb-rule-back.log" 2>&1
+        code=$?
+        check "usb: the fix the server names puts a deleted polkit rule back" \
+            '[ $code = 0 ] && [ -e /etc/polkit-1/rules.d/49-rdp-kit-server-usb.rules ]' "exit $code"
+    fi
     as "$TOOL doctor" > "$OUT/doctor-usb.log" 2>&1
     check "usb: doctor names the list" 'grep -q "1d6b:0104, 0781:5581" "$OUT/doctor-usb.log"' \
         "$(grep -i usb "$OUT/doctor-usb.log" | head -2)"

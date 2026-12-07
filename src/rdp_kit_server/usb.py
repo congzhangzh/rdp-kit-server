@@ -127,6 +127,30 @@ VHCI = Path("/sys/devices/platform/vhci_hcd.0")
 FILES = (LOAD_FILE, RULE_FILE, HELPER_FILE, POLKIT_FILE)
 
 
+# The session manager (FreeRDP 20261207.x) asks polkit, once a client's disk shows, whether its user
+# would still be asked for an administrator's password, and tells the client once: with these two
+# options it names the fix when this rule's file is missing (else a neutral line, as without them).
+SESMAN_RULE_OPTION = "--usb-polkit-rule"
+SESMAN_FIX_OPTION = "--usb-polkit-fix"
+SESMAN_FIX_MAX = 100  # the session manager's limit: a longer fix gives the neutral line
+SESMAN_OPTIONS = re.compile(r'[ \t]--usb-polkit-(?:rule|fix)[ \t]+(?:"[^"]*"|\S+)')
+
+
+def sesman_options(allow: list[str]) -> str:
+    """The session manager's options for this list: the rule's path and the command that puts it
+    back (the doctor's fix); none when USB is off or the command is too long for it."""
+    fix = f"{TOOL} install --enable-usb={','.join(allow)}"
+    if not allow or len(fix) > SESMAN_FIX_MAX:
+        return ""
+    return f' {SESMAN_RULE_OPTION} {POLKIT_FILE} {SESMAN_FIX_OPTION} "{fix}"'
+
+
+def files_present() -> bool:
+    """Every file --enable-usb writes is there: else an install with the same list writes them again
+    (the fix the doctor and the session manager name)."""
+    return all(path.exists() for path in FILES)
+
+
 def _contents() -> list[tuple[Path, str, int]]:
     """What enable writes: each file, its text and its mode (the helper runs as polkitd)."""
     return [(LOAD_FILE, LOAD_TEXT, 0o644), (RULE_FILE, RULE_TEXT, 0o644), (HELPER_FILE, HELPER_TEXT, 0o755),
