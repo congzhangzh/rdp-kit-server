@@ -6,6 +6,20 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261207.1
+
+- The server of rdp-release-kit 20261207.1 (FreeRDP 20261207.1).
+- Linux, `--enable-usb`: a USB stick from the client opens without the admin password for the user who attached it,
+  and only for that user. The session manager records which user each client USB port belongs to, and a polkit rule
+  (`/etc/polkit-1/rules.d/49-rdp-kit-server-usb.rules`) lets that user mount, eject and power off that stick; other
+  users and the computer's own disks still ask. `--disable-usb` and uninstall remove the rule. When the password
+  would still be asked (the rule is missing, or the system asks anyway), the client's statistics show one notice
+  under USB, with the command that fixes it when the rule is missing. `doctor` checks the rule.
+  On Fedora with SELinux enforcing, the stick still asks for the password; a policy module comes later.
+  <!-- on update linux: with --enable-usb, a client's USB stick now opens without the admin password for the user who attached it; run install again to add the polkit rule. -->
+- The client's channels send every queued message each time the client wakes (it was one), so a fast channel such as
+  a microphone no longer holds up the USB device channel.
+
 ## 20261206.6
 
 - The server of rdp-release-kit 20261206.6 (FreeRDP 20261206.6).
