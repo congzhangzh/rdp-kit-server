@@ -27,6 +27,7 @@ from rdp_kit_server import camera as cam
 from rdp_kit_server import congestion as cc
 from rdp_kit_server import firewall as fw
 from rdp_kit_server import listen as lis
+from rdp_kit_server import prestart as pre
 from rdp_kit_server import quic as qc
 from rdp_kit_server import record as rec
 from rdp_kit_server import usb as usbhost
@@ -720,6 +721,11 @@ class Plan:
     # the render node's group, and who install adds to it (render_joins)
     render_group: str | None = None
     render_users: list[str] = field(default_factory=list)
+    # the session manager's pre-start list (prestart.py): the user who installs on it (the default) or
+    # not, and what install does to the file: "add", "remove" or "" (needs no restart: sesman re-reads it)
+    prestart_on: bool = True
+    prestart_change: str = ""
+    prestart_pending: bool = False  # the file or the record's choice changes (even when nothing else does)
 
 
 def plan(mode: str, port: int | None, server: Server, headless_user: str | None = None,
@@ -727,7 +733,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
          udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
          firewall: bool | None = None, tcp_congestion: str | None = None,
          usb: list[str] | None = None, quic: int | None = None, web_origins: str | None = None,
-         web_host: str | None = None) -> Plan:
+         web_host: str | None = None, prestart: bool | None = None) -> Plan:
     """Every check install makes before it changes anything, and what it would write. Read-only.
     listen: what install was asked for; None keeps an update's listener (a first install:
     127.0.0.1:3388); port is the platforms' shared signature, listen says it here.
@@ -741,7 +747,9 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     web_origins: --web-origins (webtransport.py), checked; None keeps what the unit has (the default
     page on a first install). WebTransport follows QUIC, on a server that has it.
     web_host: --web-host (webtransport.parse_host), "auto" for the bind address, None keeps
-    (webtransport.chosen_host)."""
+    (webtransport.chosen_host).
+    prestart: --enable-prestart (True) / --disable-prestart (False), None keeps (a first install: on); the
+    session manager only (prestart_plan)."""
     if not _has_systemd():
         raise Stop("this computer does not run systemd; the kit's server needs it on Linux")
     folder = record_dir(mode)
@@ -847,11 +855,54 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     keeps_previous = bool(old) and (opt / rec.MARKER).exists()
     render_group, render_users = render_joins(headless_user, for_user) if mode == "sesman" else (None, [])
     unchanged = unchanged and not render_users
+    prestart_on, prestart_change, prestart_pending = prestart_plan(mode, old, for_user, prestart)
     return Plan(mode, scope, folder, opt, units, unit, server, old, old_bytes, hand, listen, udp, quic_on, chosen,
                 camera_on, usb_on, cc_on, tcp_congestion, cc_chosen, firewall, headless_user, for_user, unit_now,
                 text, dropins, connected_count(lis.of(old)) if drops and not unchanged else 0,
                 keeps_previous, unchanged, cc_fallback, doomed_dropins(dropins, opt, server.path, keeps_previous),
-                render_group, render_users)
+                render_group, render_users, prestart_on, prestart_change, prestart_pending)
+
+
+def prestart_who(for_user: str | None) -> str | None:
+    """Who goes on the pre-start list: the user who installs (sudo's user), never root."""
+    return for_user if for_user and for_user != "root" else None
+
+
+def prestart_plan(mode: str, old: rec.Record | None, for_user: str | None,
+                  asked: bool | None) -> tuple[bool, str, bool]:
+    """(on, change, pending) for the session manager's pre-start list. On by default; an update keeps the
+    record's choice. "add": the user is not listed yet; "remove": --disable-prestart and the line is the
+    one install added (a line put there by hand stays). pending: the file or the record's choice changes."""
+    on = (not old.prestart_off if old else True) if asked is None else asked
+    who = prestart_who(for_user)
+    if mode != "sesman":
+        return on, "", False
+    change = ""
+    if who and on and not pre.listed(who):
+        change = "add"
+    elif who and not on and old and pre.listed(who) and any(
+            i["kind"] == pre.KIND and i.get("user") == who for i in old.items):
+        change = "remove"
+    return on, change, bool(change) or (old.prestart_off if old else False) != (not on)
+
+
+def _prestart(p: Plan, record: rec.Record) -> None:
+    """Carry out prestart_plan: root's (the session manager's install runs as root)."""
+    who = prestart_who(p.for_user)
+    if p.prestart_change == "add" and who:
+        added, created, made = pre.add(who)
+        for folder in made:  # /etc/freerdp, /etc/freerdp/sesman when they were not there
+            record.add("emptydir", path=str(folder))
+        if added:
+            record.add(pre.KIND, path=str(pre.FILE), user=who, created=created)
+        say(f"== {pre.FILE}: {who} is pre-started (QUIC from the first connect after a reboot)")
+    elif p.prestart_change == "remove" and who:
+        for item in [i for i in record.items if i["kind"] == pre.KIND and i.get("user") == who]:
+            pre.remove(who, Path(item["path"]), bool(item.get("created")))
+            record.items.remove(item)
+        say(f"== {pre.FILE}: {who} is no longer pre-started")
+    record.prestart_off = not p.prestart_on
+    record.save()
 
 
 def install(mode: str, port: int | None, server: Server, headless_user: str | None = None,
@@ -859,15 +910,18 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
             udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
             firewall: bool | None = None, tcp_congestion: str | None = None,
             usb: list[str] | None = None, quic: int | None = None,
-            web_origins: str | None = None, web_host: str | None = None) -> rec.Record:
+            web_origins: str | None = None, web_host: str | None = None,
+            prestart: bool | None = None) -> rec.Record:
     """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user)."""
     return apply(plan(mode, port, server, headless_user, for_user, listen, udp, video, camera, firewall,
-                      tcp_congestion, usb, quic, web_origins, web_host))
+                      tcp_congestion, usb, quic, web_origins, web_host, prestart))
 
 
 def apply(p: Plan) -> rec.Record:
     """Carry out what plan decided."""
     if p.unchanged and p.old:  # the same server and settings, running: no restart, nothing written
+        if p.prestart_pending:  # but the pre-start list: the session manager re-reads it, no restart
+            _prestart(p, p.old)
         say(previous.nothing_to_change(p.old))
         return p.old
     mode, scope, opt, units, unit, server, old = p.mode, p.scope, p.opt, p.units, p.unit, p.server, p.old
@@ -1000,6 +1054,8 @@ def apply(p: Plan) -> rec.Record:
     if record.usb != p.usb_on:
         record.usb = list(p.usb_on)
         record.save()
+    if mode == "sesman" and p.prestart_pending:  # read again by the session manager every ~10 s
+        _prestart(p, record)
     # --open-firewall (opt-in), or the rule an earlier install opened, for the listener it has now
     if mode == "sesman" and (p.firewall or any(i["kind"] == fw.KIND for i in record.items)):
         fw.open_port(record, listen, udp, p.quic)
@@ -1142,6 +1198,10 @@ def other_changes(p: Plan) -> list[str]:
                        f"{usbhost.HELPER_FILE}"
                        + (f", and the SELinux module {usbhost.SELINUX_MODULE}" if usbhost.selinux_on() else "")
                        + (f"; {who} leaves the group {usbhost.GROUP}" if who else ""))
+        if p.prestart_change == "add":
+            out.append(f"   pre-start: {who} goes on {pre.FILE} (QUIC from the first connect after a reboot)")
+        elif p.prestart_change == "remove":
+            out.append(f"   pre-start: {who} comes off {pre.FILE}")
         had_rule = bool(old) and any(i["kind"] == fw.KIND for i in old.items)
         if p.firewall or had_rule:
             if p.listen.local():
@@ -1776,6 +1836,9 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
         cam.undo_file(Path(item["path"]))
     elif kind == "usb-file":
         usbhost.undo_file(Path(item["path"]))
+    elif kind == pre.KIND:
+        if pre.remove(item["user"], Path(item["path"]), bool(item.get("created"))):
+            say(f"== {item['user']} taken off the pre-start list {item['path']}")
     elif kind == "dropin-moved":
         path, aside = Path(item["path"]), Path(item["aside"])
         if aside.exists() and not path.exists():
@@ -1958,6 +2021,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     checks.extend(wt.doctor_checks(quic_port, wt.origins_of(unit_text), wt.stores(web_config_dirs(sesman)),
                                    host=wt.host_of(unit_text)))
     if sesman:
+        checks.append(prestart_check(record, unit_text))
         checks.append(cc.doctor_check(cc.asked(unit_text) if unit_text is not None else cc.had(record),
                                       record.tcp_congestion))
     units = SYSTEM_UNITS if sesman else user_units()
@@ -2027,6 +2091,14 @@ def _version(opt: Path, record: rec.Record, bundled: Server | None) -> Check:
                      f"(kit {bundled.kit_release}), installed {have}",
                      f"{TOOL} install (it updates in place)")
     return Check("version", OK, f"the server is {have} (kit {record.kit_release})")
+
+
+def prestart_check(record: rec.Record, unit_text: str | None) -> Check:
+    """One line: who is on the session manager's pre-start list, and whether it runs with --udp (the unit's
+    ExecStart= says it; the record when the unit can't be read)."""
+    udp = offers_udp(unit_text) if unit_text is not None else record.udp
+    status, text, fix = pre.doctor_line(pre.users(), udp)
+    return Check("prestart", status, text, fix)
 
 
 def udp_checks(record: rec.Record, unit_text: str | None) -> list[Check]:

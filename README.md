@@ -81,7 +81,10 @@ still dial 3387 connect over TCP, and a new client against an older server waits
 (`--enable-quic=<port>` puts QUIC on another port). Tick **Use QUIC when the server offers it** in RDP Kit Client
 (Advanced tab); the client tries QUIC on the connection's own port, and when nothing answers there it connects over
 TCP as before. With the session manager, a user's first connection after their server starts goes over TCP (it starts
-the server), the next ones over QUIC. `doctor` shows "QUIC on UDP 3388, ..., the one port with TCP" and, when a
+the server), the next ones over QUIC. The session manager's install puts you on its pre-start list
+(`/etc/freerdp/sesman/prestart`, one user name per line), so it starts your server while your desktop session runs and
+your first connection after a reboot goes over QUIC too (it needs `--enable-udp`; `--disable-prestart` leaves you off,
+uninstall takes off only your line; `doctor` shows who is on it). `doctor` shows "QUIC on UDP 3388, ..., the one port with TCP" and, when a
 firewall runs, the command that lets it in (`--open-firewall` does it for you). With the session manager,
 one user at a time takes QUIC: another user's session stays on TCP. QUIC
 sends with BBR, which keeps the picture smooth on a lossy link but takes most of a slow link shared with others'
@@ -277,7 +280,7 @@ QUIC 是我们自己的传输方式，用在本套件的服务器和客户端之
 uvx rdp-kit-server install --bind <这台电脑在那个网络里的地址> --enable-quic
 ```
 
-一个端口通用：服务器在它的 TCP 端口（3388）的 UDP 上接收 QUIC，和 RDP 自己的 UDP 共用，地址就是它监听 TCP 的那些地址，所以只要转发这一个端口的 TCP 和 UDP 就够了。以前装在 UDP 3387（QUIC 以前的端口）上的，更新时会自动移到这个统一的端口；还在连 3387 的旧版客户端会改用 TCP 连接，所以客户端也请一起更新（用 `--enable-quic=<端口>` 可以让 QUIC 用另一个端口）。在 RDP Kit Client 里勾选**服务器支持时使用 QUIC**（“高级”页）；客户端会在连接本身的端口上尝试 QUIC，那里没有回应时照旧用 TCP 连接。使用会话管理器时，一个用户的服务器启动后的第一次连接走 TCP（这次连接会启动服务器），之后的连接走 QUIC。`doctor` 会显示 “QUIC on UDP 3388, ..., the one port with TCP”，有防火墙运行时还会给出放行的命令（`--open-firewall` 会替你做）。使用会话管理器时，同一时间只有一个用户能用 QUIC：其他用户的会话照旧用 TCP。QUIC 用 BBR 发送：在有丢包的线路上画面保持流畅，但在和别人的下载共用的慢速线路上会占去大部分带宽；客户端加上 `/quic-cc:cubic` 就会给它们留出余地。`--enable-quic=off` 可以再关掉它。使用 `--socket` 时没有 QUIC。
+一个端口通用：服务器在它的 TCP 端口（3388）的 UDP 上接收 QUIC，和 RDP 自己的 UDP 共用，地址就是它监听 TCP 的那些地址，所以只要转发这一个端口的 TCP 和 UDP 就够了。以前装在 UDP 3387（QUIC 以前的端口）上的，更新时会自动移到这个统一的端口；还在连 3387 的旧版客户端会改用 TCP 连接，所以客户端也请一起更新（用 `--enable-quic=<端口>` 可以让 QUIC 用另一个端口）。在 RDP Kit Client 里勾选**服务器支持时使用 QUIC**（“高级”页）；客户端会在连接本身的端口上尝试 QUIC，那里没有回应时照旧用 TCP 连接。使用会话管理器时，一个用户的服务器启动后的第一次连接走 TCP（这次连接会启动服务器），之后的连接走 QUIC。会话管理器的安装会把你加入它的预启动名单（`/etc/freerdp/sesman/prestart`，每行一个用户名），这样在你的桌面会话运行时它就先启动你的服务器，重启后的第一次连接也走 QUIC（需要 `--enable-udp`；`--disable-prestart` 不加入，卸载只删掉你那一行；`doctor` 显示名单上有谁）。`doctor` 会显示 “QUIC on UDP 3388, ..., the one port with TCP”，有防火墙运行时还会给出放行的命令（`--open-firewall` 会替你做）。使用会话管理器时，同一时间只有一个用户能用 QUIC：其他用户的会话照旧用 TCP。QUIC 用 BBR 发送：在有丢包的线路上画面保持流畅，但在和别人的下载共用的慢速线路上会占去大部分带宽；客户端加上 `/quic-cc:cubic` 就会给它们留出余地。`--enable-quic=off` 可以再关掉它。使用 `--socket` 时没有 QUIC。
 
 网页客户端也通过 QUIC 连接，用的是 WebTransport，在同一个 UDP 端口上，中间不经过网关。它随 `--enable-quic` 一起打开（没有单独的开关），供网页客户端自己的页面使用；`--web-origins https://rdp.example.org` 可以指定其他页面（用逗号分隔）。只有 https 页面，或这台电脑上的页面（http://localhost），才能使用它：这是浏览器的规定。先通过网关连接一次：服务器会把它的端口和证书告诉页面，之后的连接就会自己使用 WebTransport（页面“高级”设置里的“自动”在失败时退回网关，并说明原因）。服务器保存一年的证书，并自己更新；`doctor` 会显示证书的有效期。
 
@@ -391,7 +394,7 @@ QUICは、このキットのサーバーとクライアントの間で使う私�
 uvx rdp-kit-server install --bind <そのネットワークでのこのコンピューターのアドレス> --enable-quic
 ```
 
-ひとつのポートですべて:サーバーはTCPポート(3388)のUDPでQUICを受け、RDP自身のUDPと共有します。アドレスはTCPで待ち受けているものと同じなので、そのひとつのポートのTCPとUDPを転送すれば十分です。以前のQUICのポートUDP 3387で入れていたものは、更新するとひとつのポートに自動で移ります。まだ3387につなぐ古いクライアントはTCPで接続するので、クライアントも更新してください(`--enable-quic=<ポート>`でQUICを別のポートにできます)。RDP Kit Clientで**サーバーが対応していればQUICを使う**にチェックを入れます(「詳細」タブ)。クライアントは接続そのもののポートでQUICを試し、応答がなければこれまでどおりTCPで接続します。セッションマネージャーでは、ユーザーのサーバーが起動して最初の接続はTCPです(その接続がサーバーを起動します)。次の接続からQUICになります。`doctor`は「QUIC on UDP 3388, ..., the one port with TCP」と表示し、ファイアウォールが動いていれば、通すコマンドも示します(`--open-firewall`を付ければ代わりに行います)。セッションマネージャーでは、QUICを使えるのは一度に一人のユーザーだけです。ほかのユーザーのセッションはTCPのままです。QUICはBBRで送ります。パケットが失われる回線でも映像は滑らかですが、ほかの人のダウンロードと共有する遅い回線では帯域の大半を使います。クライアントに`/quic-cc:cubic`を付ければ、ほかの通信に余地を残せます。`--enable-quic=off`で再びオフにできます。`--socket`ではQUICは使えません。
+ひとつのポートですべて:サーバーはTCPポート(3388)のUDPでQUICを受け、RDP自身のUDPと共有します。アドレスはTCPで待ち受けているものと同じなので、そのひとつのポートのTCPとUDPを転送すれば十分です。以前のQUICのポートUDP 3387で入れていたものは、更新するとひとつのポートに自動で移ります。まだ3387につなぐ古いクライアントはTCPで接続するので、クライアントも更新してください(`--enable-quic=<ポート>`でQUICを別のポートにできます)。RDP Kit Clientで**サーバーが対応していればQUICを使う**にチェックを入れます(「詳細」タブ)。クライアントは接続そのもののポートでQUICを試し、応答がなければこれまでどおりTCPで接続します。セッションマネージャーでは、ユーザーのサーバーが起動して最初の接続はTCPです(その接続がサーバーを起動します)。次の接続からQUICになります。セッションマネージャーのインストールは、あなたを事前起動リスト(`/etc/freerdp/sesman/prestart`、1行に1ユーザー名)に加えます。デスクトップセッションが動いている間にサーバーを先に起動するので、再起動後の最初の接続からQUICになります(`--enable-udp`が必要です。`--disable-prestart`で加えません。アンインストールはあなたの行だけを消します。`doctor`がリストにいる人を表示します)。`doctor`は「QUIC on UDP 3388, ..., the one port with TCP」と表示し、ファイアウォールが動いていれば、通すコマンドも示します(`--open-firewall`を付ければ代わりに行います)。セッションマネージャーでは、QUICを使えるのは一度に一人のユーザーだけです。ほかのユーザーのセッションはTCPのままです。QUICはBBRで送ります。パケットが失われる回線でも映像は滑らかですが、ほかの人のダウンロードと共有する遅い回線では帯域の大半を使います。クライアントに`/quic-cc:cubic`を付ければ、ほかの通信に余地を残せます。`--enable-quic=off`で再びオフにできます。`--socket`ではQUICは使えません。
 
 Webクライアントも、WebTransportとして同じUDPポートでQUICでつながります。間にゲートウェイは入りません。`--enable-quic`と一緒に有効になり(専用のスイッチはありません)、Webクライアント自身のページで使えます。`--web-origins https://rdp.example.org`でほかのページを指定できます(カンマ区切り)。使えるのはhttpsのページか、このコンピューター上のページ(http://localhost)だけです。ブラウザーの決まりです。まずゲートウェイ経由で一度接続すると、サーバーがポートと証明書をページに伝え、次の接続からは自動でWebTransportを使います(ページの詳細設定の「自動」は、失敗するとゲートウェイに戻り、理由を表示します)。サーバーは一年分の証明書を持ち、自分で更新します。`doctor`が有効期限を表示します。
 
@@ -528,7 +531,11 @@ une installation sur l’UDP 3387, l’ancien port de QUIC, vers le port unique 
 3387 se connecte en TCP, mettez donc aussi les clients à jour (`--enable-quic=<port>` met QUIC sur un autre port). Cochez **Utiliser QUIC si le serveur le
 propose** dans RDP Kit Client (onglet Avancé) ; le client essaie QUIC sur le port même de la connexion et, si rien n’y
 répond, se connecte en TCP, comme avant. Avec le gestionnaire de sessions, la première connexion d’un utilisateur
-après le démarrage de son serveur passe en TCP (c’est elle qui le démarre), les suivantes en QUIC. `doctor` affiche
+après le démarrage de son serveur passe en TCP (c’est elle qui le démarre), les suivantes en QUIC. L’installation du gestionnaire de sessions vous inscrit sur sa liste de
+pré-démarrage (`/etc/freerdp/sesman/prestart`, un nom d’utilisateur par ligne) : il démarre votre serveur pendant que
+votre session de bureau tourne, et votre première connexion après un redémarrage passe aussi en QUIC (il faut
+`--enable-udp` ; `--disable-prestart` ne vous inscrit pas, la désinstallation n’enlève que votre ligne ; `doctor`
+montre qui y figure). `doctor` affiche
 « QUIC on UDP 3388, ..., the one port with TCP » et, si un pare-feu tourne, la commande qui l’ouvre (`--open-firewall`
 le fait pour vous). Avec le gestionnaire de sessions, un seul utilisateur à la fois a QUIC : la session
 d’un autre reste en TCP. QUIC envoie avec BBR, qui garde l’image fluide sur une

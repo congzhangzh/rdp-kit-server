@@ -94,6 +94,7 @@ def test_the_command_asks_for_no_rights_and_runs_no_step(up, monkeypatch, capsys
     monkeypatch.setattr(cli, "plat", lambda: linux)
     monkeypatch.setattr(cli, "need_server", lambda: up.server)
     monkeypatch.setattr(cli, "pick_mode", lambda asked: ("sesman", False, ""))
+    monkeypatch.setattr(cli, "installing_user", lambda: "alice")  # the one install put on the pre-start list
     monkeypatch.setattr(cli, "is_admin", lambda: False)
     monkeypatch.setattr(cli, "run_as_admin", lambda *a: pytest.fail("nothing to do: no rights asked"))
     monkeypatch.setattr(cli, "_do", lambda *a: pytest.fail("nothing to do: no step"))

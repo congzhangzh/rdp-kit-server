@@ -78,6 +78,9 @@ class Record:
     # (usb.py; its files, the group and the member are items, its environment is in the unit);
     # off ([]) by default and in older records
     usb: list = field(default_factory=list)
+    # Linux session manager: install --disable-prestart kept the user who installs off its pre-start list
+    # (prestart.py; the line install added is an item); on by default, and in older records
+    prestart_off: bool = False
     tool_version: str = __version__
     # the rdp-kit-server whose install this one updated (rollback's "the earlier version" where none
     # is kept); "" for a first install and in older records

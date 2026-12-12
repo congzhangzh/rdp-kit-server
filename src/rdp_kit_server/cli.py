@@ -130,6 +130,11 @@ def cmd_install(args) -> int:
         raise Stop(qc.SOCKET)
     if args.missing_address is not None and mode != "sesman":  # honoured or refused, never ignored
         raise Stop(lis.MISSING_NOT_HERE)
+    if args.prestart is not None and mode != "sesman":  # honoured or refused, never ignored
+        if args.prestart:
+            raise Stop(PRESTART_NOT_HERE)
+        say(NOTHING_TO_DISABLE["prestart"])
+        args.prestart = None
     who = installing_user()
     headless_user = who if headless else None
     before = rec.load(p.record_dir(mode))  # an update: what it had, for "what changed for you"
@@ -158,6 +163,8 @@ def cmd_install(args) -> int:
         inner += ["--tcp-congestion", args.tcp_congestion]
     if args.open_firewall:
         inner.append("--open-firewall")
+    if args.prestart is not None:  # neither: an update keeps what it has (a first install: on)
+        inner.append("--enable-prestart" if args.prestart else "--disable-prestart")
     from rdp_kit_server import settings
 
     linux = sys.platform.startswith("linux")  # its only H.264 is the GPU's (VA-API): asked only for a switch
@@ -197,6 +204,12 @@ def cmd_install(args) -> int:
         if asked and asked.socket:
             why.insert(-1, f"make the group {lis.SOCKET_GROUP} and add you to it (who may open "
                            f"the socket {asked.socket})")
+        from rdp_kit_server import prestart
+
+        wants = args.prestart if args.prestart is not None else not getattr(before, "prestart_off", False)
+        if mode == "sesman" and wants and who != "root" and not prestart.listed(who):
+            why.insert(-1, f"put you on the session manager's pre-start list {prestart.FILE} (QUIC from the "
+                           "first connect after a reboot; --disable-prestart leaves it)")
         code = run_as_admin(inner, why)
     else:
         code = _do(_inner_parser().parse_args(inner[1:]))
@@ -264,7 +277,7 @@ def plan_of(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None,
         return p.plan(mode, asked.port if asked else None, server, headless_user, who, listen=asked,
                       udp=args.udp, video=video, camera=args.camera, firewall=args.open_firewall,
                       tcp_congestion=args.tcp_congestion, usb=usb_asked(args), quic=quic_asked(args),
-                      web_origins=web_asked(args), web_host=web_host_asked(args))
+                      web_origins=web_asked(args), web_host=web_host_asked(args), prestart=args.prestart)
     had = rec.load(p.record_dir(mode))
     port = asked.port if asked else (had.port if had else DEFAULT_PORT)
     if sys.platform == "win32":
@@ -298,7 +311,9 @@ def nothing_changes(p, args, mode: str, server: bundle.Server, asked: lis.Listen
     if not hasattr(p, "plan"):
         return False
     try:
-        return bool(getattr(plan_of(p, args, mode, server, asked, who, headless_user), "unchanged", False))
+        plan = plan_of(p, args, mode, server, asked, who, headless_user)
+        # the pre-start list needs no restart, but it is root's file: the install runs, and changes only that
+        return bool(getattr(plan, "unchanged", False)) and not getattr(plan, "prestart_pending", False)
     except Exception:  # noqa: BLE001 - never a reason to stop: the install itself says what is wrong
         return False
 
@@ -404,6 +419,13 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
     pair.add_argument("--disable-udp", dest="udp", action="store_const", const=False,
                       help=h("stop offering UDP (off by default); an update without either keeps "
                              "what it has"))
+    pair = parser.add_mutually_exclusive_group()
+    pair.add_argument("--enable-prestart", dest="prestart", action="store_const", const=True, default=None,
+                      help=h("Linux session manager: put you on its pre-start list (/etc/freerdp/sesman/prestart), "
+                             "so it starts your shadow server while your desktop session runs and QUIC answers on "
+                             "the first connect after a reboot (needs --enable-udp). On by default"))
+    pair.add_argument("--disable-prestart", dest="prestart", action="store_const", const=False,
+                      help=h("take you off it (only the line install added); an update keeps that"))
     parser.add_argument("--enable-quic", dest="quic", nargs="?", const="", default=None,
                         metavar=f"PORT|{qc.OFF_WORD}", help=h(qc.HELP))
     parser.add_argument("--web-origins", dest="web_origins", default=None, metavar="ORIGIN[,ORIGIN...]",
@@ -416,7 +438,10 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
 NOTHING_TO_DISABLE = {
     "camera-macos": "--disable-camera: nothing to turn off: this macOS build has no server camera",
     "usb": "--disable-usb: nothing to turn off: only the Linux server takes a client's USB devices",
+    "prestart": "--disable-prestart: nothing to turn off: only the Linux session manager pre-starts servers",
 }
+PRESTART_NOT_HERE = ("--enable-prestart is for the Linux session manager (--mode sesman): here the server runs in "
+                     "your own desktop session and starts with it")
 # the kit README's macOS camera words (rdp-release-kit README, Camera)
 MAC_NO_CAMERA = ("--enable-camera: this macOS build has no server camera: it needs the signed build, which is not "
                  "released yet. The macOS client's camera works.")
@@ -725,6 +750,8 @@ def _item_text(item: dict) -> str:
         return f"the group {item['name']}"
     if item["kind"] == "emptydir":
         return f"{item['path']} (if empty)"
+    if item["kind"] == "prestart":
+        return f"{item['user']} on the pre-start list {item['path']}"
     return item.get("path") or item.get("name") or item.get("app") or item["kind"]
 
 
@@ -774,7 +801,8 @@ def _do(args) -> int:
                 p.install(args.mode, asked.port if asked else None, server, args.headless_user,
                           args.for_user, listen=asked, udp=args.udp, video=video, camera=args.camera,
                           firewall=args.open_firewall, tcp_congestion=args.tcp_congestion, usb=usb_asked(args),
-                          quic=quic_asked(args), web_origins=web_asked(args), web_host=web_host_asked(args))
+                          quic=quic_asked(args), web_origins=web_asked(args), web_host=web_host_asked(args),
+                          prestart=args.prestart)
             else:  # an update without --port keeps the port it has, as on Linux
                 had = rec.load(p.record_dir(args.mode))
                 port = asked.port if asked else (had.port if had else DEFAULT_PORT)

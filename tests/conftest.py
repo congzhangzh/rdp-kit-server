@@ -14,3 +14,12 @@ def no_real_wireplumber(monkeypatch, tmp_path_factory):
     from rdp_kit_server import camera as cam
 
     monkeypatch.setattr(cam, "PROC", tmp_path_factory.mktemp("proc"))
+
+
+@pytest.fixture(autouse=True)
+def no_real_prestart_list(monkeypatch, tmp_path_factory):
+    """No test ever reads or writes the host's /etc/freerdp/sesman/prestart (the session manager's pre-start
+    list, prestart.py): every session manager install would put its user there. A folder of its own per test."""
+    from rdp_kit_server import prestart
+
+    monkeypatch.setattr(prestart, "FILE", tmp_path_factory.mktemp("etc") / "freerdp" / "sesman" / "prestart")
