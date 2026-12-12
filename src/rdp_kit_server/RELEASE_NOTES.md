@@ -6,6 +6,16 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261212.4
+
+- The server of rdp-release-kit 20261212.4 (FreeRDP 20261212.7): on a slow link the graphics are paced in bytes and
+  sent after sound and the acknowledgements, so sound stays steady and the picture's delay shrinks; your windows keep
+  their monitors when you connect again, and a client that stays connected has its own screens followed (unplug one,
+  plug one back); the TLS key is readable by you only (0600, in a 0700 folder); a never-seen certificate is called
+  new and a changed one changed. <!-- on update: The server restarts once to take the new version; clients connected now reconnect. -->
+- `rdp-kit-server doctor` says "QUIC from the first connect" only for a user on the pre-start list, and otherwise that
+  the first connection after a start may be TCP.
+
 ## 20261212.3
 
 - The server of rdp-release-kit 20261212.3 (FreeRDP 20261212.4): the session manager starts the shadow server of each
