@@ -134,7 +134,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download "${{ needs.build.outputs.kit }}" -R "$KIT_REPO" -D client -p "sdl3-freerdp-*-windows-${{ matrix.arch }}.zip"
-          cd client && unzip -q sdl3-freerdp-*.zip
+          cd client && uv run --no-project python -m zipfile -e sdl3-freerdp-*.zip .
       - name: The released rdp-kit-server (PyPI), for the safe update's rollback checks
         shell: bash
         run: |
