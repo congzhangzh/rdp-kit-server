@@ -461,6 +461,7 @@ def test_link_command_reads_the_unit_and_this_users_folder(tmp_path, monkeypatch
     assert "  192.0.2.9:3388" in lines and code == 0, lines
 
 
+@linux_only
 def test_an_uninstall_in_a_test_never_sees_the_real_users(monkeypatch):
     """The hole of 2026-12-12: web_config_dirs(True) listed the real users' homes from /etc/passwd. Under the
     tests' fixtures it lists only the test's own config folder, so a sesman uninstall sweeps nothing real."""

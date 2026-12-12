@@ -50,13 +50,15 @@ def no_real_user_stores(monkeypatch, tmp_path_factory):
     (test_prestart.py) swept every user of the real /etc/passwd (web_config_dirs walks pwd.getpwall()) and
     deleted the developer's own shadow.crt/key and WebTransport certificates, so his clients saw a new
     server certificate after the next restart. HOME and XDG_CONFIG_HOME point into tmp_path, and the
-    password database has no users; a test that wants users patches pwd.getpwall again."""
-    from rdp_kit_server import linux
-
+    password database has no users; a test that wants users patches pwd.getpwall again. Windows has no
+    password database (no pwd, no grp: linux.py does not import there), so only HOME moves."""
     home = tmp_path_factory.mktemp("home")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
-    monkeypatch.setattr(linux.pwd, "getpwall", lambda: [])
+    if os.name == "posix":
+        from rdp_kit_server import linux
+
+        monkeypatch.setattr(linux.pwd, "getpwall", lambda: [])
 
 
 @pytest.fixture(autouse=True, scope="session")
