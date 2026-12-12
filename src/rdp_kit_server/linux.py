@@ -11,6 +11,7 @@ connect: root and the group freerdp-sesman).
 
 from __future__ import annotations
 
+import getpass
 import grp
 import os
 import posixpath
@@ -2021,7 +2022,8 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     checks.extend(udp_checks(record, unit_text))
     quic_port = qc.port_of(unit_text) if unit_text is not None else record.quic
     checks.extend(qc.doctor_checks(lis.of(record), quic_port,
-                                   fw.quic_hint(lis.of(record), quic_port) if quic_port else None))
+                                   fw.quic_hint(lis.of(record), quic_port) if quic_port else None,
+                                   prestarted=prestarted_here(record, unit_text) if sesman else None))
     checks.extend(wt.doctor_checks(quic_port, wt.origins_of(unit_text), wt.stores(web_config_dirs(sesman)),
                                    host=wt.host_of(unit_text)))
     if sesman:
@@ -2095,6 +2097,14 @@ def _version(opt: Path, record: rec.Record, bundled: Server | None) -> Check:
                      f"(kit {bundled.kit_release}), installed {have}",
                      f"{TOOL} install (it updates in place)")
     return Check("version", OK, f"the server is {have} (kit {record.kit_release})")
+
+
+def prestarted_here(record: rec.Record, unit_text: str | None) -> bool:
+    """The session manager pre-starts the shadow server of the user who runs doctor: they are on the
+    pre-start list and it runs with --udp (which pre-start needs)."""
+    udp = offers_udp(unit_text) if unit_text is not None else record.udp
+    names = pre.users()
+    return bool(udp and names and getpass.getuser() in names)
 
 
 def prestart_check(record: rec.Record, unit_text: str | None) -> Check:

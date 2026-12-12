@@ -232,7 +232,8 @@ def cmd_install(args) -> int:
     if record and getattr(record, "quic", 0):
         one = f", the one port with TCP (forward TCP and UDP {record.quic})" if record.quic == where.port else ""
         say(f"It takes RDP over QUIC on UDP {record.quic} too, on {where.addresses()}{one}, "
-            'for clients that tick "Use QUIC" (the first connection after the server starts may be TCP).')
+            'for clients that tick "Use QUIC" (from the first connect for users on the pre-start list; for others, '
+            'the first connection after the server starts may be TCP).')
         if where.local():
             say("QUIC can't cross an SSH tunnel (ssh -L), so clients on the tunnel stay on TCP. For QUIC, bind an "
                 f"address they reach directly (your mesh): {TOOL} install --bind <mesh address>")

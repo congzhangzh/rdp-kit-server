@@ -300,3 +300,13 @@ def test_the_firewall_lets_quics_udp_port_in():
     assert fw.quic_words(mesh, True, 3388) == ", QUIC on that UDP too"
     assert fw.quic_words(mesh, False, 3388) == ", and UDP 3388 for QUIC"
     assert fw.quic_words(mesh, False, 4000) == ", and UDP 4000 for QUIC" and fw.quic_words(mesh, True, 0) == ""
+
+
+def test_doctor_first_connect_follows_the_pre_start_list():
+    """Boss Cong's PO, 2026-12-12: "the first connection may be TCP" is false for a pre-started user."""
+    mesh = lis.Listen("192.0.2.5")
+    pre = qc.doctor_checks(mesh, 3388, prestarted=True)[0].text
+    assert "pre-started, so QUIC from the first connect" in pre and "may be TCP" not in pre
+    other = qc.doctor_checks(mesh, 3388, prestarted=False)[0].text
+    assert "until the server is pre-started, the first connection after a start may be TCP" in other
+    assert "the first connection after a start may be TCP" in qc.doctor_checks(mesh, 3388)[0].text

@@ -8,8 +8,10 @@ the UDP of its TCP port, with RDP's UDP, so forwarding TCP and UDP of one port i
 client's /quic dials the connection's own port. The server tells the two apart by each sender's first
 datagram. No other port (Boss Cong: "no need care about old clients"). Both modes:
 - the session manager: bare --quic (the UDP of its --port, relayed to the user's shadow server with
-  --udp). A TCP connection starts that server, so a client's first connection is TCP (/quic falls
-  back to it), the next ones may be QUIC. One user at a time holds QUIC.
+  --udp). It pre-starts the shadow servers of the users on its pre-start list (prestart.py), so theirs
+  serve QUIC from the first connect; for anyone else a TCP connection starts that server, so a client's
+  first connection is TCP (/quic falls back to it), the next ones may be QUIC. One user at a time holds
+  QUIC.
 - the user unit: bare /quic on its own shadow server (the UDP of its /port).
 --enable-quic=<port> still puts QUIC on another UDP port. Not with --socket (a
 Unix socket has no address). Off by default; the choice is recorded and kept by an update, which moves
@@ -134,17 +136,27 @@ def server_has(help_text: str, sesman: bool, sesman_help: str = "") -> bool:
     return shadow and (not sesman or re.search(r"(?<!\S)--quic(?![-\w])", sesman_help) is not None)
 
 
-def doctor_checks(where: lis.Listen, port: int, firewall_hint: str | None = None) -> list[Check]:
+def doctor_checks(where: lis.Listen, port: int, firewall_hint: str | None = None,
+                  prestarted: bool | None = None) -> list[Check]:
     """doctor's QUIC lines: off, or the UDP port and addresses, with the firewall's commands when other
-    computers reach it, and a warning when no client can (QUIC never crosses an SSH tunnel)."""
+    computers reach it, and a warning when no client can (QUIC never crosses an SSH tunnel).
+    prestarted: the session manager pre-starts this user's shadow server (it is on the pre-start list
+    and the session manager runs with --udp), so QUIC works from the first connect; False: the session
+    manager doesn't, so the first connection after a start may be TCP; None: not the session manager."""
     if not port:
         return [Check("quic", OFF, "QUIC: off", note=f"to take it: {TOOL} install --enable-quic")]
     note = f"if a firewall runs, let UDP {port} in: {firewall_hint}" if firewall_hint else ""
     one = port == where.port
     how = (f"the one port with TCP: forward TCP and UDP {port}"
            if one else f"its own port, not the TCP one: clients ask with /quic:{port}")
+    if prestarted:
+        first = "pre-started, so QUIC from the first connect"
+    elif prestarted is False:
+        first = "until the server is pre-started, the first connection after a start may be TCP"
+    else:
+        first = "the first connection after a start may be TCP"
     checks = [Check("quic", OK, f'QUIC on UDP {port}, on {where.addresses()}, {how} (for clients that tick '
-                    f'"Use QUIC"; the first connection after a start may be TCP)', note=note)]
+                    f'"Use QUIC"; {first})', note=note)]
     if where.local():
         checks.append(Check("quic-tunnel", WARN, "QUIC can't cross an SSH tunnel (ssh -L), so clients on the "
                             "tunnel stay on TCP. For QUIC, bind an address they reach directly (your mesh)",
