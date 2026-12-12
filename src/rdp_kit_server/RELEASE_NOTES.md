@@ -6,6 +6,15 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261212.2
+
+- The server of rdp-release-kit 20261212.3 (FreeRDP 20261212.4): the session manager starts the shadow server of each
+  user on its pre-start list who has a desktop running, so the first connect finds QUIC ready; a QUIC server other than
+  the trusted one sends the client to TCP, with a notice; another user's client is sent to TCP before any password.
+- `install` puts the user who installs on the pre-start list (/etc/freerdp/sesman/prestart; `--disable-prestart`
+  opts out), `uninstall` takes only that line away, and `doctor` shows who is on it.
+  <!-- on update linux: you are on the session manager's pre-start list now: QUIC is ready at your first connect after a boot. -->
+
 ## 20261212.1
 
 - The server of rdp-release-kit 20261212.2 (FreeRDP 20261212.3): the microphone travels as Opus (24 kbit/s) instead
