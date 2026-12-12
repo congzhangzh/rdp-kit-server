@@ -6,6 +6,7 @@ told the port browsers reach; doctor says the pages and how long the certificate
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 
@@ -458,3 +459,17 @@ def test_link_command_reads_the_unit_and_this_users_folder(tmp_path, monkeypatch
     lines, code = linux.link(record, "ann")
     assert shadow.exists()
     assert "  192.0.2.9:3388" in lines and code == 0, lines
+
+
+def test_an_uninstall_in_a_test_never_sees_the_real_users(monkeypatch):
+    """The hole of 2026-12-12: web_config_dirs(True) listed the real users' homes from /etc/passwd. Under the
+    tests' fixtures it lists only the test's own config folder, so a sesman uninstall sweeps nothing real."""
+    from pathlib import Path
+
+    from conftest import REAL_CONFIG
+
+    from rdp_kit_server import linux
+
+    dirs = linux.web_config_dirs(True)
+    assert dirs == [Path(os.environ["XDG_CONFIG_HOME"])]
+    assert all(REAL_CONFIG not in (d, *d.parents) for d in dirs)

@@ -1,6 +1,9 @@
 """Fixtures shared by the test modules: `box` (linux.install against folders in tmp_path, systemd
 stubbed) lives in test_udp.py, where the units it installs are."""
 
+import os
+from pathlib import Path
+
 import pytest  # noqa: E402
 from test_udp import box, bundled  # noqa: F401  (fixtures: pytest takes them from here for every module)
 
@@ -23,3 +26,43 @@ def no_real_prestart_list(monkeypatch, tmp_path_factory):
     from rdp_kit_server import prestart
 
     monkeypatch.setattr(prestart, "FILE", tmp_path_factory.mktemp("etc") / "freerdp" / "sesman" / "prestart")
+
+
+# The developer's real home, read once when the tests start (before any fixture moves HOME).
+REAL_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path(os.path.expanduser("~")) / ".config")
+
+
+def _listing(root: Path) -> list[tuple[str, int, int]]:
+    """Every path under root with its size and mtime, read only (nothing followed through links)."""
+    if not root.is_dir():
+        return []
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        for name in sorted(dirnames + filenames):
+            st = os.lstat(os.path.join(dirpath, name))
+            out.append((os.path.relpath(os.path.join(dirpath, name), root), st.st_size, st.st_mtime_ns))
+    return sorted(out)
+
+
+@pytest.fixture(autouse=True)
+def no_real_user_stores(monkeypatch, tmp_path_factory):
+    """No test ever reaches a real user's FreeRDP settings: on 2026-12-12 an uninstall in sesman mode
+    (test_prestart.py) swept every user of the real /etc/passwd (web_config_dirs walks pwd.getpwall()) and
+    deleted the developer's own shadow.crt/key and WebTransport certificates, so his clients saw a new
+    server certificate after the next restart. HOME and XDG_CONFIG_HOME point into tmp_path, and the
+    password database has no users; a test that wants users patches pwd.getpwall again."""
+    from rdp_kit_server import linux
+
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.setattr(linux.pwd, "getpwall", lambda: [])
+
+
+@pytest.fixture(autouse=True, scope="session")
+def real_freerdp_settings_untouched():
+    """The guard: the developer's real <config>/freerdp is the same after the whole run as before it."""
+    root = REAL_CONFIG / "freerdp"
+    before = _listing(root)
+    yield
+    assert _listing(root) == before, f"the tests changed {root}: a fixture's isolation has a hole"
