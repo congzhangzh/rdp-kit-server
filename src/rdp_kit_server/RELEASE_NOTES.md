@@ -6,6 +6,13 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261212.1
+
+- The server of rdp-release-kit 20261212.2 (FreeRDP 20261212.3): the microphone travels as Opus (24 kbit/s) instead
+  of raw PCM (768 kbit/s), which held up QUIC on a slow uplink until the picture froze; the audio-input channel names
+  the client's format by its index, as [MS-RDPEAI] says; the stats socket names each channel's bytes and QUIC's
+  unacknowledged bytes. <!-- on update: the server now takes the microphone as Opus: a slow uplink no longer stalls QUIC. -->
+
 ## 20261207.3
 
 - The server of rdp-release-kit 20261207.1 (FreeRDP 20261207.1), as in 20261207.2: this release changes only
