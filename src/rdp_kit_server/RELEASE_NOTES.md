@@ -6,7 +6,7 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
-## 20261212.2
+## 20261212.3
 
 - The server of rdp-release-kit 20261212.3 (FreeRDP 20261212.4): the session manager starts the shadow server of each
   user on its pre-start list who has a desktop running, so the first connect finds QUIC ready; a QUIC server other than
