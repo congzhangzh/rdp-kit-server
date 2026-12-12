@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 
 import pytest
 from test_no_op import restarted, up  # noqa: F401 - the fixture
+from test_safe_update import newer, old_bundle
 from test_udp import SESMAN_UNIT, box, bundled, linux_only  # noqa: F401 - the fixtures
 
 from rdp_kit_server import cli
@@ -20,6 +22,9 @@ from rdp_kit_server import listen as lis
 from rdp_kit_server import prestart as pre
 from rdp_kit_server import record as rec
 from rdp_kit_server.checks import INFO, OK, WARN
+
+# the file's own tests: POSIX modes and owners (the list is the Linux session manager's; Windows imports the module)
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
 
 
 def text() -> str:
@@ -29,6 +34,7 @@ def text() -> str:
 # --- the file ------------------------------------------------------------------------------
 
 
+@posix_only
 def test_add_makes_the_file_and_its_folders_and_keeps_other_lines():
     assert not pre.FILE.parent.parent.exists()
     added, created, made = pre.add("alice")
@@ -41,6 +47,7 @@ def test_add_makes_the_file_and_its_folders_and_keeps_other_lines():
     assert pre.users() == ["bob", "carol", "alice"] and pre.listed("carol") and not pre.listed("dave")
 
 
+@posix_only
 def test_remove_takes_off_only_that_users_line():
     pre.add("alice")
     pre.FILE.write_text("bob\nalice\n  alice  \ncarol\n", encoding="utf-8")
@@ -54,7 +61,8 @@ def test_remove_takes_off_only_that_users_line():
     assert not pre.remove("alice")  # no file: nothing to do
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+@posix_only
+@pytest.mark.skipif(getattr(os, "geteuid", lambda: 0)() == 0, reason="root reads any file")
 def test_users_of_a_missing_or_unreadable_file():
     assert pre.users() == []
     pre.add("alice")
@@ -74,8 +82,10 @@ def test_install_puts_the_installer_on_and_uninstall_takes_only_that_line(box, c
     record = linux.install("sesman", None, box.server, for_user="alice")
     assert text() == "alice\n" and not record.prestart_off
     items = [i for i in record.items if i["kind"] == pre.KIND]
-    assert items == [{"kind": pre.KIND, "path": str(pre.FILE), "user": "alice", "created": True}]
-    assert {"kind": "emptydir", "path": str(pre.FILE.parent)} in record.items
+    # one item for all it made, the folders too: rollback undoes it whole (it leaves "emptydir" items alone)
+    assert items == [{"kind": pre.KIND, "path": str(pre.FILE), "user": "alice", "created": True,
+                      "folders": [str(pre.FILE.parent.parent), str(pre.FILE.parent)]}]
+    assert not any(i["kind"] == "emptydir" and "sesman" in i["path"] for i in record.items)
     assert f"== {pre.FILE}: alice is pre-started" in capsys.readouterr().out
     # the kit's unit names no --prestart-file: the session manager's default is the file here
     assert "--prestart" not in box.sesman_unit.read_text(encoding="utf-8")
@@ -165,6 +175,38 @@ def test_an_older_install_gets_the_line_at_its_next_update_without_a_restart(up)
         linux.other_changes(plan)
     linux.install("sesman", None, up.server, for_user="alice")
     assert text() == "alice\n" and not restarted(up.ran)
+
+
+@linux_only
+def test_an_uninstall_after_a_rollback_leaves_nothing(box, capsys):  # noqa: F811
+    """CI run 48978351553 (the container's safe update): an install by a tool without pre-start, the update
+    puts alice on the list, rollback, uninstall: /etc/freerdp and /etc/freerdp/sesman were left behind."""
+    linux = box.linux
+    linux.install("sesman", None, old_bundle(box), listen=None)  # no user known: nothing listed, as before S4
+    linux.install("sesman", None, newer(box), for_user="alice", listen=None)
+    assert text() == "alice\n"
+    back = linux.back_plan("sesman")
+    assert [i["kind"] for i in back.added] == [pre.KIND]
+    assert f"   Undoing what the update added: alice on the pre-start list {pre.FILE}" in linux.describe_back(back)
+    linux.rollback(back)
+    assert not pre.FILE.parent.parent.exists()  # the line, the file and both folders: what the update made
+    # rollback again, forward: the line is back, as the update left it
+    linux.rollback(linux.back_plan("sesman"))
+    assert text() == "alice\n"
+    assert "== Putting back what the update had turned off: alice on the pre-start list" in capsys.readouterr().out
+    # and back once more, then uninstall: nothing left
+    linux.rollback(linux.back_plan("sesman"))
+    assert cli._do(cli._inner_parser().parse_args(["uninstall", "--mode", "sesman"])) == 0
+    assert not pre.FILE.parent.parent.exists() and not (box.tmp / "system").exists()
+
+
+@linux_only
+def test_an_item_from_before_folders_were_in_it_is_still_undone(box):  # noqa: F811
+    """rdp-kit-server a8827a9 recorded the folders as emptydir items of their own: its item has no "folders"."""
+    pre.add("alice")
+    record = rec.new(box.tmp / "r", mode="sesman", port=3388, server_version="1", kit_release="k")
+    box.linux.undo({"kind": pre.KIND, "path": str(pre.FILE), "user": "alice", "created": True}, record, False)
+    assert not pre.FILE.exists() and pre.FILE.parent.exists()  # the folders: its emptydir items' to remove
 
 
 # --- the command line ----------------------------------------------------------------------

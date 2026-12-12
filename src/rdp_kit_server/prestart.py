@@ -20,7 +20,11 @@ from rdp_kit_server import TOOL
 from rdp_kit_server.checks import INFO, OK, WARN
 
 FILE = Path("/etc/freerdp/sesman/prestart")
-KIND = "prestart"  # the record's item: {"kind": "prestart", "path": ..., "user": ..., "created": bool}
+KIND = "prestart"
+# the record's item: {"kind": "prestart", "path": ..., "user": ..., "created": bool, "folders": [...]}, one item
+# for all it made (the line, the file, its folders), so rollback undoes it whole: it leaves alone the kinds whose
+# paths both versions share ("emptydir" among them), and an emptydir item of its own stayed behind after a
+# rollback (CI run 48978351553: /etc/freerdp and /etc/freerdp/sesman left by an uninstall after it)
 NOBODY = "pre-start: nobody: the first QUIC connect after a reboot goes over TCP"
 
 
@@ -45,7 +49,7 @@ def _write(path: Path, lines: list[str]) -> None:
     """The whole file, root:root 0644, replaced in one step (the session manager may read it any time)."""
     tmp = path.with_name(f".{path.name}.tmp")
     tmp.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
-    if os.geteuid() == 0:
+    if getattr(os, "geteuid", lambda: -1)() == 0:  # POSIX root (the module is imported on Windows too)
         os.chown(tmp, 0, 0)
     os.chmod(tmp, 0o644)
     os.replace(tmp, path)
@@ -87,6 +91,19 @@ def remove(user: str, path: Path | None = None, created: bool = False) -> bool:
     else:
         _write(path, kept)
     return True
+
+
+def undo(item: dict) -> bool:
+    """Undo install's item: the user's line off, the file when install made it and nothing is left, then the
+    folders it made, each only when empty. True when a line was taken off."""
+    path = Path(item["path"])
+    gone = remove(item["user"], path, bool(item.get("created")))
+    for folder in reversed(item.get("folders", [])):  # innermost first
+        try:
+            Path(folder).rmdir()
+        except OSError:  # not empty (someone else's file), or gone already
+            break
+    return gone
 
 
 def doctor_line(names: list[str] | None, udp: bool, path: Path | None = None) -> tuple[str, str, str]:

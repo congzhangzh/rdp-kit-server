@@ -891,14 +891,12 @@ def _prestart(p: Plan, record: rec.Record) -> None:
     who = prestart_who(p.for_user)
     if p.prestart_change == "add" and who:
         added, created, made = pre.add(who)
-        for folder in made:  # /etc/freerdp, /etc/freerdp/sesman when they were not there
-            record.add("emptydir", path=str(folder))
-        if added:
-            record.add(pre.KIND, path=str(pre.FILE), user=who, created=created)
+        if added:  # the folders it made (/etc/freerdp, /etc/freerdp/sesman) in the same item: undone with it
+            record.add(pre.KIND, path=str(pre.FILE), user=who, created=created, folders=[str(f) for f in made])
         say(f"== {pre.FILE}: {who} is pre-started (QUIC from the first connect after a reboot)")
     elif p.prestart_change == "remove" and who:
         for item in [i for i in record.items if i["kind"] == pre.KIND and i.get("user") == who]:
-            pre.remove(who, Path(item["path"]), bool(item.get("created")))
+            pre.undo(item)
             record.items.remove(item)
         say(f"== {pre.FILE}: {who} is no longer pre-started")
     record.prestart_off = not p.prestart_on
@@ -1491,6 +1489,10 @@ def reapply(b: Back) -> None:
                 and item["user"] not in _group_members(item["group"]):
             say(f"== Putting back what the update had turned off: {item_text(item)}")
             run(["usermod", "-aG", item["group"], item["user"]])
+    for item in b.removed:  # rollback towards a version that had the user on the pre-start list
+        if item["kind"] == pre.KIND:
+            say(f"== Putting back what the update had turned off: {item_text(item)}")
+            pre.add(item["user"], Path(item["path"]))
     if fw.KIND in kinds:
         say("== Putting back what the update had turned off: the firewall rule")
         fw.open_port(scratch, lis.of(scratch), scratch.udp, scratch.quic)
@@ -1511,6 +1513,8 @@ def item_text(item: dict) -> str:
         return f"the firewall rule ({item['tool']})"
     if kind == "dropin-moved":
         return f"{item['path']} moved aside"
+    if kind == pre.KIND:
+        return f"{item['user']} on the pre-start list {item['path']}"
     return item.get("path") or item.get("name") or kind
 
 
@@ -1837,7 +1841,7 @@ def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
     elif kind == "usb-file":
         usbhost.undo_file(Path(item["path"]))
     elif kind == pre.KIND:
-        if pre.remove(item["user"], Path(item["path"]), bool(item.get("created"))):
+        if pre.undo(item):
             say(f"== {item['user']} taken off the pre-start list {item['path']}")
     elif kind == "dropin-moved":
         path, aside = Path(item["path"]), Path(item["aside"])
