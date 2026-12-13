@@ -6,6 +6,16 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261213.2
+
+- The server of rdp-release-kit 20261213.2 (FreeRDP 20261213.3): on a slow link the picture's quality follows the
+  link within the chosen form, a still screen is sharpened afterwards, and sound takes a lower rate below 1 Mbit/s, so
+  a small change shows in about 2 s instead of half a minute and the picture no longer freezes; a fast local link
+  keeps its full quality. When a client's decoder falls back mid-stream or asks for a refresh, the next picture is a
+  full key picture, so the screen comes back instead of staying black. The end of a QUIC session now closes its
+  connection, and a write no longer erases a read's retry, so a client is not left waiting on a session that is gone.
+  The X11 desktop takes the horizontal wheel. <!-- on update: The server restarts once to take the new version; clients connected now reconnect. -->
+
 ## 20261213.1
 
 - The server of rdp-release-kit 20261213.1 (FreeRDP 20261213.1): a client may ask for one transport of four (Auto,
