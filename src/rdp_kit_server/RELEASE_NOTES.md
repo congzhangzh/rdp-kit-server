@@ -6,6 +6,13 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261213.1
+
+- The server of rdp-release-kit 20261213.1 (FreeRDP 20261213.1): a client may ask for one transport of four (Auto,
+  QUIC only, TCP + UDP, TCP only); a named one is kept, or the connection is refused with the reason, never changed in
+  silence, and the log names what was asked and what the connection got. A USB device the client may not open is
+  named in plain words, with how to give access. <!-- on update: The server restarts once to take the new version; clients connected now reconnect. -->
+
 ## 20261212.4
 
 - The server of rdp-release-kit 20261212.4 (FreeRDP 20261212.7): on a slow link the graphics are paced in bytes and
