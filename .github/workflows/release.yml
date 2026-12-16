@@ -95,9 +95,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    steps:
+    steps: &smoke
       - uses: actions/download-artifact@v6
         with:
           name: dist
@@ -118,9 +118,45 @@ jobs:
           uv run --isolated --no-project --find-links dist --with "rdp-kit-server==$version" rdp-kit-server doctor
           [ $? = 2 ]  # not installed
 
+  # The same check on macOS. GitHub is at times short of Macs (2026-12-16: none in 15 min, the
+  # release was dropped), so publish does not wait for this job but for `mac`, below.
+  smoke-mac:
+    needs: build
+    runs-on: macos-latest
+    steps: *smoke
+
+  # A Mac that ran and failed stops the release; a Mac GitHub does not have does not.
+  mac:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for smoke-mac, 5 min at most for it to start
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 80); do  # 20 min at most, once it runs
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+                      -q '[.jobs[] | select(.name == "smoke-mac")][0] // empty | "\(.status) \(.conclusion)"') || state=""
+            echo "smoke-mac: ${state:-not read}"
+            case "$state" in
+              "completed success") exit 0 ;;
+              "completed cancelled") echo "::warning::no Mac from GitHub: the macOS wheel was not checked here"; exit 0 ;;
+              completed*) echo "::error::smoke-mac ended: $state"; exit 1 ;;
+              in_progress*) ;;
+              *) if [ "$i" -ge 20 ]; then
+                   echo "::warning::no Mac from GitHub in 5 min: the macOS wheel was not checked here"; exit 0
+                 fi ;;
+            esac
+            sleep 15
+          done
+          echo "::error::smoke-mac did not end in 20 min"
+          exit 1
+
   publish:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [tested, build, smoke]
+    needs: [tested, build, smoke, mac]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
