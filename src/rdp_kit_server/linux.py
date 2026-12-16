@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import getpass
 import grp
+import json
 import os
 import posixpath
 import pwd
 import re
 import shutil
+import socket
 import stat
 import time
 from dataclasses import dataclass, field
@@ -519,12 +521,13 @@ def connected_to(unit_text: str) -> str | None:
 
 
 def connected_count(listen: lis.Listen) -> int:
-    """How many clients are connected to this listener now: its socket's connected ends, or the
-    established TCP connections on its port."""
+    """How many clients are connected to this listener now: its socket's connected ends or the
+    established TCP connections on its port, and those over QUIC, which neither shows."""
     if listen.socket:
-        return unix_connected(listen.socket)
+        return unix_connected(listen.socket) + quic_connected(listen)
     out = run(["ss", "-Htn", "state", "established", f"( sport = :{listen.port} )"], check=False, quiet=True)
-    return len([line for line in out.stdout.splitlines() if line.strip()]) if out.returncode == 0 else 0
+    tcp = len([line for line in out.stdout.splitlines() if line.strip()]) if out.returncode == 0 else 0
+    return tcp + quic_connected(listen)
 
 
 def keeps_clients(unit_text: str) -> bool:
@@ -1308,15 +1311,15 @@ def start_line(record: rec.Record) -> tuple[str, list[str]] | None:
 
 
 def restart_clients(record: rec.Record) -> int:
-    """The clients a restart would disconnect: the session manager's relays survive one only with
-    KillMode=process in its unit (keeps_clients)."""
+    """The clients a restart would disconnect: the session manager's TCP relays survive one only
+    with KillMode=process in its unit (keeps_clients); its QUIC port closes with it, always."""
     _, _, path = _scope_unit(record)
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
         text = ""
     if record.mode == "sesman" and keeps_clients(text):
-        return 0
+        return quic_connected(lis.of(record))
     return connected_count(lis.of(record))
 
 
@@ -1359,7 +1362,7 @@ def idle_shadow_users(table: str | None = None) -> list[str]:
             name = pwd.getpwuid(int(uid_dir.name)).pw_name
         except (OSError, KeyError, ValueError):
             continue
-        if not unix_connected(str(sock), table):
+        if not unix_connected(str(sock), table) and not _quic_of(uid_dir, f"/ipc-socket:{sock}", table):
             names.append(name)
     return names
 
@@ -1896,6 +1899,60 @@ def unix_connected(path: str, table: str | None = None) -> int:
         fields = line.split(None, 7)
         if len(fields) == 8 and fields[7] == path and fields[5] == CONNECTED:
             count += 1
+    return count
+
+
+PROC = Path("/proc")
+STATS_FRESH_MS = 60_000  # a client reports every 5 s; one that left stays in the last line until the next
+
+
+def stats_clients(sock: Path, timeout: float = 1.0) -> list[dict]:
+    """The clients a shadow server names on its statistics socket (shadow_stats_ipc.h: a reader gets
+    the newest line at once; only the server's own user may read it). [] when it can't be read."""
+    data = b""
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(timeout)
+            s.connect(str(sock))
+            while b"\n" not in data and len(data) < 1 << 20:
+                part = s.recv(65536)
+                if not part:
+                    break
+                data += part
+        line = json.loads(data.split(b"\n", 1)[0])
+    except (OSError, ValueError):
+        return []
+    clients = line.get("clients") if isinstance(line, dict) else None
+    now = time.time() * 1000
+    return [c for c in clients or [] if isinstance(c, dict) and now - (c.get("time_ms") or 0) < STATS_FRESH_MS]
+
+
+def _quic_of(uid_dir: Path, argument: str, table: str | None = None) -> int:
+    """The QUIC clients of the shadow server in this runtime folder that was started with `argument`
+    (another server of the same user is not ours). A TCP client has a peer there, or, behind the
+    session manager, a connected end of the server's own socket: the rest came over QUIC."""
+    count = 0
+    try:
+        found = sorted(uid_dir.glob("freerdp-shadow-*.stats.sock"))
+    except OSError:  # another user's folder
+        return 0
+    for sock in found:
+        try:
+            args = (PROC / sock.name.split("-")[2].split(".")[0] / "cmdline").read_bytes().split(b"\0")
+        except OSError:  # a server that is gone leaves its socket file
+            continue
+        if argument.encode() in args:
+            count += len([c for c in stats_clients(sock) if not c.get("peer")])
+    return max(0, count - unix_connected(str(uid_dir / SHADOW_SOCKET), table)) if count else 0
+
+
+def quic_connected(listen: lis.Listen) -> int:
+    """How many clients are connected over QUIC now. `ss` can't tell: they share one UDP port. Seen:
+    the servers of the user who asks; another user's are closed to everyone else."""
+    count = 0
+    for uid_dir in sorted(RUN_USER.glob("[0-9]*")):
+        for argument in (f"/ipc-socket:{uid_dir / SHADOW_SOCKET}", f"/port:{listen.port}"):
+            count += _quic_of(uid_dir, argument)
     return count
 
 
