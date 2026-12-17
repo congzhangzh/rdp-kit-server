@@ -2,9 +2,9 @@
 # rdp-release-kit's builds, by file name and SHA-256. Bump it with
 # scripts/bundle_server.py --pin <kit release>.
 
-# release 20261216.1
-1b764a8c0e03b9323801a861e91627d9e5c45f0b39cab92e4c70e6008535b90e  freerdp-host-20261216.1-linux-aarch64.tar.xz
-65e353b12faf86cd6fbba9d9f3728b61e05119101c8bdd08829297054fbaeee3  freerdp-host-20261216.1-linux-x86_64.tar.xz
-d543d2975157b7c0ca38a17d9f4c1c95fd0fe85cb7409648fa248cc7b133f578  freerdp-host-20261216.1-macos-arm64.zip
-2b283bdb5e0dfdd2be4a18d7b832a17fb69687c0a7884348ed6b612c641df1d5  freerdp-host-20261216.1-windows-aarch64.zip
-f381ff4b292ab03c4f9d3ca076ea1791d2bf12bc46b5e6edf4e9d255e67a8be8  freerdp-host-20261216.1-windows-x86_64.zip
+# release 20261217.1
+821ac625d41aa379c35dc7bcc1534818e166a7d8a1a0557d14bb9046330ca287  freerdp-host-20261217.1-linux-aarch64.tar.xz
+31646dbe1a8488ff47d099b5bc51e71f491ac3be5ebf1c7ce6295373cf78436a  freerdp-host-20261217.1-linux-x86_64.tar.xz
+eb7ea42cfbf4d3d6e19455cfa63b61a077d3881b43059e06cae15d9e7a9e95b3  freerdp-host-20261217.1-macos-arm64.zip
+333935ead222d0d5f309e38d35c18b3c70474b9de13e8d6b123d6bb8fd570b18  freerdp-host-20261217.1-windows-aarch64.zip
+653cd7fede06357b29f276492254cd8f4d0a777448c6551da69daa86ad63a162  freerdp-host-20261217.1-windows-x86_64.zip

@@ -6,6 +6,16 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261217.1
+
+- The server of rdp-release-kit 20261217.1 (FreeRDP 20261217.1): on GNOME with virtual screens, a connection can ask what
+  happens to the session's screens (auto, make new ones, or keep the server's), and the server answers what it did; the
+  screens belong to the device that made them, so a phone that joins no longer makes your desktop the phone's size or
+  moves your windows; once the first device has left, or has been silent for 10 s, the next one may make its own; a
+  view-only connection never changes them. <!-- on update: The server restarts once to take the new version; clients connected now reconnect. -->
+- status, update and restart count the clients connected over QUIC too (Linux, your own user), so a restart no longer
+  thinks that nobody is connected.
+
 ## 20261216.1
 
 - The server of rdp-release-kit 20261216.1 (FreeRDP 20261216.1): changing the screen size during a session with the
