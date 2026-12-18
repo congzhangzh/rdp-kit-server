@@ -6,6 +6,13 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261218.1
+
+- The server of rdp-release-kit 20261218.1 (FreeRDP 20261218.1): a large picture copied on the server no longer hangs the
+  session: it is offered to the app and sent only when you paste it, in pieces that leave room for the picture of the desktop
+  and your keys; the session manager writes in its log why a connection ended. Update the app together with the server: with
+  an older app on a slow link, a large copied picture may not arrive. <!-- on update: The server restarts once to take the new version; clients connected now reconnect. -->
+
 ## 20261217.1
 
 - The server of rdp-release-kit 20261217.1 (FreeRDP 20261217.1): on GNOME with virtual screens, a connection can ask what
