@@ -182,6 +182,42 @@ code=$?
 check "switches: back on 127.0.0.1 without UDP" \
     "$(ok '[ $code = 0 ] && ! daemon_args | grep -q "/bind-address:$IP" && ! daemon_args | grep -q /multitransport')" \
     "exit $code; $(daemon_args)"
+# QUIC and WebTransport, for browsers with no gateway: one port with TCP, the pages, the address, the ready link
+# at the end of install (its part under sudo reads root's certificates); an update keeps it; off takes it back
+if "$APP/Contents/MacOS/freerdp-shadow-cli" /help 2>&1 | grep -q /quic-web; then
+    "$TOOL" install --bind "$IP" --enable-quic > "$OUT/install-quic.log" 2>&1
+    code=$?
+    cat "$OUT/install-quic.log"
+    check "quic: --enable-quic: the daemon's arguments" \
+        "$(ok '[ $code = 0 ] && daemon_args | grep -qE " /quic /quic-web:https://[^ ]+ /quic-web-host:$IP "')" "exit $code; $(daemon_args)"
+    if netstat -anp tcp | grep LISTEN | grep -qF "$IP.3388 "; then
+        check "quic: its UDP socket on $IP:3388" "$(ok 'netstat -anp udp | grep -qF "$IP.3388 "')"
+        check "quic: install prints the ready link, and its last line points to it" \
+            "$(ok 'grep -qE "#wt=$IP:3388&hashes=[0-9a-f]{64}" "$OUT/install-quic.log" &&
+                   [ "$(tail -1 "$OUT/install-quic.log")" = "Next: open the ready link above in a browser." ]')" "$(tail -1 "$OUT/install-quic.log")"
+        sudo "$TOOL" link > "$OUT/link-sudo.log" 2>&1
+        code=$?
+        check "quic: sudo link prints it again" "$(ok '[ $code = 0 ] && grep -qE "#wt=$IP:3388&hashes=" "$OUT/link-sudo.log"')" "exit $code"
+    else
+        info "quic: the daemon does not listen on this runner: its socket and the link are not checked"
+    fi
+    "$TOOL" link > "$OUT/link.log" 2>&1
+    code=$?
+    check "quic: link without the rights says the exact command, and shows nothing of the certificates" \
+        "$(ok '[ $code = 1 ] && grep -q "sudo .* link" "$OUT/link.log" && ! grep -qE "[0-9a-f]{64}" "$OUT/link.log"')" "exit $code"
+    "$TOOL" doctor > "$OUT/doctor-quic.txt" 2>&1
+    "$TOOL" install --disable-hevc > "$OUT/install-quic-kept.log" 2>&1
+    code=$?
+    check "quic: an update without the switch keeps it, and says first that it can't count these clients" \
+        "$(ok '[ $code = 0 ] && daemon_args | grep -q " /quic /quic-web:https://" &&
+               grep -q "Clients connected over QUIC can.t be counted here." "$OUT/install-quic-kept.log"')" "exit $code; $(daemon_args)"
+    "$TOOL" install --bind 127.0.0.1 --enable-quic=off --enable-hevc > "$OUT/install-quic-off.log" 2>&1
+    code=$?
+    check "quic: off: out of the arguments, no UDP socket left" \
+        "$(ok '[ $code = 0 ] && ! daemon_args | grep -q /quic && ! netstat -anp udp | grep -q "[.]3388 "')" "exit $code; $(daemon_args)"
+else
+    info "quic: the bundled server has no WebTransport, not checked"
+fi
 "$TOOL" install --udp > "$OUT/install-old-udp.log" 2>&1
 code=$?
 check "switches: the old --udp is refused (renamed --enable-udp)" \
