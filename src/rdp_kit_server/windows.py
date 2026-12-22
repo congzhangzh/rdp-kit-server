@@ -989,6 +989,6 @@ def _ssh() -> Check:
 
 def connect_lines(record: rec.Record) -> list[str]:
     from rdp_kit_server import CLIENT_HINT
-    return [f"To connect from another computer: ssh -L 13388:127.0.0.1:{record.port} <user>@<this PC>,",
+    return [f"To connect from another computer: ssh -L 13388:{lis.of(record).ssh_target()} <user>@<this PC>,",
             f"then open 127.0.0.1:13388 in a client (e.g. {CLIENT_HINT}).",
             "It shows the logon and lock screens too.",]

@@ -516,3 +516,17 @@ def test_install_relabels_the_server_where_selinux_is_on(box, monkeypatch):
     linux.install("sesman", None, box.server, for_user="alice", listen=lis.Listen())
     relabel = box.ran.index(["restorecon", "-R", str(linux.OPT)])
     assert relabel < box.ran.index(["systemctl", "daemon-reload"])  # before systemd runs it
+
+
+@pytest.mark.parametrize("system", ["windows", "macos"])
+def test_the_tunnel_ends_where_the_server_listens(system, tmp_path):
+    """Seen on the CI's Windows (2026-12-22): bound to another address alone, install still said 127.0.0.1."""
+    import importlib
+
+    module = importlib.import_module(f"rdp_kit_server.{system}")
+    record = rec.new(tmp_path, mode="service", port=3388, server_version="1", kit_release="1")
+    assert "ssh -L 13388:127.0.0.1:3388 " in module.connect_lines(record)[0]
+    lis.store(record, lis.Listen("192.0.2.5"))
+    assert "ssh -L 13388:192.0.2.5:3388 " in module.connect_lines(record)[0]
+    lis.store(record, lis.Listen("192.0.2.5,127.0.0.1"))
+    assert "ssh -L 13388:127.0.0.1:3388 " in module.connect_lines(record)[0]
