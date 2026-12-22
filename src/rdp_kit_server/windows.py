@@ -231,25 +231,26 @@ def has_firewall_rule() -> bool:
                check=False, quiet=True).returncode == 0
 
 
-def closed_networks(listen: lis.Listen) -> list[tuple[str, str, str]]:
-    """The bound addresses whose network the rule doesn't cover (it covers Private and Domain only), each with
-    its adapter's name and "Public", or "none": Windows gives the networks of some virtual adapters no category
-    at all. A mesh or VPN adapter is often one of the two. Empty when Windows doesn't say."""
+def networks(address: str) -> list[tuple[str, str]]:
+    """The adapters that hold this address (0.0.0.0, ::: every connected one), each with what Windows makes of
+    its network: Private, DomainAuthenticated, Public, or "none" (the networks of some virtual adapters have no
+    category at all). Empty when Windows doesn't say."""
+    if address in lis.EVERY:
+        family = " -AddressFamily IPv4" if address == "0.0.0.0" else ""
+        which = (f"Get-NetIPAddress{family} -AddressState Preferred -ErrorAction SilentlyContinue | Where-Object "
+                 "{ $_.IPAddress -notmatch '^(127\\.|169\\.254\\.|::1$|fe80:)' }")
+    else:
+        which = f"Get-NetIPAddress -IPAddress '{address}' -ErrorAction SilentlyContinue"
+    ask = (which + " | ForEach-Object { $n = Get-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex "
+           "-ErrorAction SilentlyContinue | Select-Object -First 1; "
+           "\"$(if ($n) { $n.NetworkCategory } else { 'none' })|$($_.InterfaceAlias)\" }")
+    out = run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ask],
+              check=False, quiet=True, timeout=30)
     found = []
-    for address in listen.reachable():
-        if address in lis.EVERY:
-            continue
-        ask = (f"Get-NetIPAddress -IPAddress '{address}' -ErrorAction SilentlyContinue | ForEach-Object "
-               "{ $n = Get-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -ErrorAction SilentlyContinue | "
-               "Select-Object -First 1; "
-               "\"$(if ($n) { $n.NetworkCategory } else { 'none' })|$($_.InterfaceAlias)\" }")
-        out = run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ask],
-                  check=False, quiet=True, timeout=30)
-        for line in (out.stdout or "").splitlines():
-            kind, _, name = line.strip().partition("|")
-            if kind in ("Public", "none") and name:
-                found.append((address, name, kind))
-                break
+    for line in (out.stdout or "").splitlines():
+        kind, _, name = line.strip().partition("|")
+        if kind in ("Private", "DomainAuthenticated", "Public", "none") and name and (name, kind) not in found:
+            found.append((name, kind))
     return found
 
 
@@ -277,23 +278,34 @@ def firewall_checks(record: rec.Record, listen: lis.Listen) -> list[Check]:
 
 
 def network_checks(listen: lis.Listen) -> list[Check]:
-    """A network the rule doesn't cover, in words for a person (the product owner, 2026-12-22): the Settings
-    page first, the command for an adapter that has no page there. Said, never changed by us."""
+    """A network the rule doesn't cover (it covers private and domain ones only), in words for a person (the
+    product owner, 2026-12-22): the Settings page first, the command for an adapter that has no page there.
+    Said, never changed by us."""
     checks = []
-    for address, name, kind in closed_networks(listen):
-        at = f" at {address}" if len(listen.reachable()) > 1 else ""
-        if kind == "Public":
-            checks.append(Check(
-                "firewall-public", WARN, "Windows treats this network as public, so other computers can't reach "
-                f"this server{at}. If it is your own network, set it to Private: Settings > Network & internet > "
-                "(your network) > Private network.",
-                f"(or, for {name}, in an administrator's PowerShell: "
-                f"Set-NetConnectionProfile -InterfaceAlias '{ps_quoted(name)}' -NetworkCategory Private)"))
-        else:
-            checks.append(Check(
-                "firewall-no-category", WARN, f"Windows gives the network of {address} ({name}) no category, and "
-                "the firewall rule covers private and domain networks only: other computers may not reach this "
-                f"server{at}."))
+    reach = listen.reachable()
+    for address in reach:
+        found = networks(address)
+        every = address in lis.EVERY
+        # one network lets others in: a second one that doesn't may be meant so (a VPN, a virtual machine's)
+        some = any(kind not in ("Public", "none") for _, kind in found)
+        for name, kind in found if every else found[:1]:
+            if kind == "Public":
+                named = every and len(found) > 1
+                network = f"the network of {name}" if named else "this network"
+                there = " there" if named else ""
+                at = f" at {address}" if len(reach) > 1 else ""
+                checks.append(Check(
+                    "firewall-public", INFO if some else WARN, f"Windows treats {network} as public, so other "
+                    f"computers{there} can't reach this server{at}. If it is your own network, set it to Private: "
+                    "Settings > Network & internet > (your network) > Private network.",
+                    f"(or, for {name}, in an administrator's PowerShell: "
+                    f"Set-NetConnectionProfile -InterfaceAlias '{ps_quoted(name)}' -NetworkCategory Private)"))
+            elif kind == "none" and not some:
+                where = name if every else f"{address} ({name})"
+                checks.append(Check(
+                    "firewall-no-category", WARN, f"Windows gives the network of {where} no category, and the "
+                    "firewall rule covers private and domain networks only: other computers may not reach this "
+                    f"server{f' at {address}' if len(reach) > 1 else ''}."))
     return checks
 
 

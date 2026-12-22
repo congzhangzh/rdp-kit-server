@@ -241,6 +241,24 @@ def test_windows_with_two_addresses_names_the_closed_one(pc):
     assert "at 192.0.2.6. If it is" in windows.network_checks(two)[1].text
 
 
+@pytest.mark.parametrize("bind", ["0.0.0.0", "::"])
+@pytest.mark.parametrize("answer, said", [
+    ("Public|Wi-Fi", [("WARN", "Windows treats this network as public, so other computers can't reach this server.")]),
+    ("Public|Wi-Fi\nPublic|Wi-Fi", [("WARN", "Windows treats this network as public, ")]),  # IPv4 and IPv6
+    ("Public|Wi-Fi\nnone|vEthernet", [("WARN", "Windows treats the network of Wi-Fi as public, so other computers there "),
+                                      ("WARN", "Windows gives the network of vEthernet no category, ")]),
+    ("Private|Ethernet\nPublic|Mesh\nnone|vEthernet", [("INFO", "Windows treats the network of Mesh as public, ")]),
+    ("Private|Ethernet", []), ("DomainAuthenticated|Ethernet\nnone|vEthernet", []), ("", [])])
+def test_windows_on_every_address_names_the_closed_networks(monkeypatch, bind, answer, said):
+    asked = []
+    monkeypatch.setattr(windows, "run", lambda cmd, **k: asked.append(cmd[-1]) or SimpleNamespace(stdout=answer))
+    checks = windows.network_checks(lis.Listen(bind))
+    assert len(checks) == len(said)
+    for check, (status, text) in zip(checks, said):
+        assert check.status == getattr(windows, status) and check.text.startswith(text)
+    assert len(asked) == 1 and ("IPv4" in asked[0]) is (bind == "0.0.0.0") and "fe80" in asked[0]
+
+
 def test_windows_a_tunnel_only_server_has_no_firewall_lines(pc):
     record = install(pc, quic=-1)
     assert windows.install_hints(record) == [] and pc.options()[-1] == WEB  # no address browsers reach
