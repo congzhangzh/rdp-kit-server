@@ -251,6 +251,11 @@ def public_networks(listen: lis.Listen) -> list[tuple[str, str]]:
     return found
 
 
+def ps_quoted(text: str) -> str:
+    """Inside a PowerShell '...': a quote is written twice (PowerShell takes the curly ones for quotes too)."""
+    return re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", text)
+
+
 def firewall_checks(record: rec.Record, listen: lis.Listen) -> list[Check]:
     """doctor's and install's lines about Windows Firewall (the product owner, 2026-12-22): never opened
     unasked, never a wider rule, never the network's kind changed by us."""
@@ -268,7 +273,7 @@ def firewall_checks(record: rec.Record, listen: lis.Listen) -> list[Check]:
                       + (" --enable-udp" if record.udp else ""))]
     return [Check("firewall-public", WARN, f"The network of {address} is Public to Windows, and the rule doesn't "
                   "cover Public networks.", "if you trust that network, in an administrator's PowerShell: "
-                  f"Set-NetConnectionProfile -InterfaceAlias '{name}' -NetworkCategory Private")
+                  f"Set-NetConnectionProfile -InterfaceAlias '{ps_quoted(name)}' -NetworkCategory Private")
             for address, name in public_networks(listen)]
 
 
@@ -346,7 +351,7 @@ def link(record: rec.Record, user: str) -> tuple[list[str], int]:
     return direct.link(options_of(service_command()), shadow_dir(), user, "windows")
 
 
-def link_after_install(record: rec.Record, user: str) -> list[str]:
+def link_after_install(record: rec.Record, user: str) -> tuple[list[str], bool]:
     return direct.link_after_install(options_of(service_command()), shadow_dir(), user, "windows")
 
 
@@ -479,6 +484,8 @@ def apply(p: Plan) -> rec.Record:
         record = old
         say(f"== updating {old.server_version} (kit {old.kit_release}) to {server.version} "
             f"(kit {server.kit_release})")
+        if old.quic:
+            say(previous.QUIC_UNCOUNTED)
         if service_exists():
             remove_service(target / "freerdp-shadow-service.exe")
         record.items = [i for i in record.items if i["kind"] != "service"]

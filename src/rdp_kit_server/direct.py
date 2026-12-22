@@ -88,6 +88,9 @@ def changed_line(old_port: int, port: int, tcp_port: int) -> str:
     return f"== QUIC: on UDP {port} now" + (", the one port with TCP" if port == tcp_port else "")
 
 
+# the exit code of install's part with the rights: all went well, and it printed the ready link. The part
+# without them ends with wt.NEXT then (the product owner, 2026-12-22), so a newcomer doesn't stop at "Installed"
+LINK_SHOWN = 10
 ADMIN_WINDOWS = "in an administrator's PowerShell (right-click Start > Terminal (Admin))"
 
 
@@ -117,22 +120,22 @@ def link(options: list[str] | None, shadow: Path, user: str, system: str) -> tup
 
 
 def link_after_install(options: list[str] | None, shadow: Path, user: str, system: str,
-                       wait: float = 10.0) -> list[str]:
+                       wait: float = 10.0) -> tuple[list[str], bool]:
     """The end of the part of install that has the rights: the ready link itself, once the server has made its
     certificates (at its start), so a newcomer needs no second command. Nothing without WebTransport or
-    without an address browsers reach."""
+    without an address browsers reach. -> (the lines, whether the link is in them)"""
     now = of(options)
     if not (now.port and now.origins and now.host):
-        return []
+        return [], False
     deadline = time.monotonic() + wait
     while True:
         lines, code = wt.link_lines(now.host, now.port, shadow / "webtransport" / "hashes.json",
                                     shadow / "shadow.crt", user)
         if code == 0:
-            return ["", "== The link for a browser on another computer (no gateway needed):", lines[-1]]
+            return ["", "== The link for a browser on another computer (no gateway needed):", lines[-1]], True
         if time.monotonic() >= deadline:
             return ["", "== The link for a browser isn't ready yet: the server makes its certificates when it starts. "
-                    f"Once it runs, {ADMIN_WINDOWS + ': ' if system == 'windows' else ''}{link_command(system)}"]
+                    f"Once it runs, {ADMIN_WINDOWS + ': ' if system == 'windows' else ''}{link_command(system)}"], False
         time.sleep(0.5)
 
 

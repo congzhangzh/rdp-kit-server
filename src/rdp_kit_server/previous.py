@@ -372,7 +372,10 @@ def record_lines(old: rec.Record | None, server, listen, udp: bool, chosen, reco
     return lines or ["   no change"]
 
 
-QUIC_UNCOUNTED = "clients on QUIC can't be counted here; any would be disconnected for a moment too."
+# the product owner, 2026-12-22: also before a real update. "comes back by itself" in place of the last
+# words only once a client was seen doing that after the service's clean stop
+QUIC_UNCOUNTED = ("Clients connected over QUIC can't be counted here. If someone is connected, "
+                  "the session is cut off.")
 
 
 def clients_now(count: int) -> str:

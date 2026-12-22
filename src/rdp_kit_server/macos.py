@@ -301,6 +301,8 @@ def apply(p: Plan) -> rec.Record:
         record = old
         say(f"== updating {old.server_version} (kit {old.kit_release}) to {server.version} "
             f"(kit {server.kit_release})")
+        if old.quic:
+            say(previous.QUIC_UNCOUNTED)
         if codecs.of(old) != chosen:
             say(f"== {codecs.summary(chosen, 'macos')} now")
         if codecs.migrated_line(old, "macos"):  # 20261130.14's --max-chroma / --max-bit-depth, once
@@ -427,7 +429,7 @@ def link(record: rec.Record, user: str) -> tuple[list[str], int]:
     return direct.link(plist_arguments(), shadow_dir(), user, "macos")
 
 
-def link_after_install(record: rec.Record, user: str) -> list[str]:
+def link_after_install(record: rec.Record, user: str) -> tuple[list[str], bool]:
     return direct.link_after_install(plist_arguments(), shadow_dir(), user, "macos")
 
 

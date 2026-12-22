@@ -12,7 +12,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from rdp_kit_server import DEFAULT_PORT, TOOL, __version__, bundle, codecs
+from rdp_kit_server import DEFAULT_PORT, TOOL, __version__, bundle, codecs, direct
 from rdp_kit_server import congestion as cc
 from rdp_kit_server import freememory as fm
 from rdp_kit_server import listen as lis
@@ -363,7 +363,8 @@ def cmd_install(args) -> int:
         code = run_as_admin(inner, why)
     else:
         code = _do(_inner_parser().parse_args(inner[1:]))
-    if code != 0:
+    link_shown = code == direct.LINK_SHOWN
+    if code != 0 and not link_shown:
         return code
     if new_desktop:
         from pathlib import Path
@@ -414,7 +415,9 @@ def cmd_install(args) -> int:
 
         notes.say_update(before.tool_version, __version__, system_name(), say)
     say(f"Check it any time: {TOOL} doctor")
-    if record:
+    if link_shown:
+        say(wt.NEXT)
+    elif record:
         browser_link(p, args, record, who)
     return 0
 
@@ -1032,8 +1035,11 @@ def _do(args) -> int:
                                    quic=quic_asked(args), web_origins=web_asked(args), web_host=web_host_asked(args),
                                    **({"camera": args.camera} if sys.platform == "win32" else {}))
                 if quic_asked(args):  # with the rights to read the certificates: the link itself, now
-                    for line in p.link_after_install(record, args.for_user or ""):
+                    lines, shown = p.link_after_install(record, args.for_user or "")
+                    for line in lines:
                         say(line)
+                    if shown:
+                        return direct.LINK_SHOWN
             return 0
         record = rec.load(p.record_dir(args.mode))
         if not record:

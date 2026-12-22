@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from rdp_kit_server import cli, direct, macos, windows
+from rdp_kit_server import cli, direct, macos, previous, windows
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server import webtransport as wt
@@ -130,7 +130,11 @@ def test_windows_quic_on_kept_moved_and_off(pc, capsys):
     capsys.readouterr()
     record = install(pc, quic=0)
     assert record.quic == 0 and not [o for o in pc.options() if "quic" in o]
-    assert "== QUIC: off now" in capsys.readouterr().out
+    said = capsys.readouterr().out
+    # a real update says whom it can't count, before it touches the service; one that had no QUIC doesn't
+    assert "== QUIC: off now" in said and said.index(previous.QUIC_UNCOUNTED) < said.index("== the service")
+    install(pc, listen=lis.Listen("192.0.2.5"))
+    assert previous.QUIC_UNCOUNTED not in capsys.readouterr().out
 
 
 def test_windows_off_by_default_and_nothing_asks_the_server(pc):
@@ -204,6 +208,7 @@ def test_windows_says_when_the_network_is_public(pc):
     asked = next(c for c in pc.ran if c[0] == "powershell.exe")[-1]
     assert asked.count("{") == asked.count("}") and "'192.0.2.5'" in asked
     assert not [c for c in pc.ran if "Set-NetConnectionProfile" in " ".join(c)]  # said, never done
+    assert windows.ps_quoted("Mia's \u2019mesh\u2019") == "Mia''s \u2019\u2019mesh\u2019\u2019"
     for kind in ("Private", "DomainAuthenticated", ""):
         pc.kind = kind
         assert windows.firewall_checks(record, MESH) == []
@@ -219,7 +224,7 @@ def test_windows_dry_run_names_quic_and_the_rule(pc):
     said = "\n".join(windows.describe(windows.plan("service", 3388, pc.server, quic=-1)))
     assert "QUIC: off -> on UDP 3388" in said and "TCP and UDP port 3388 let in" in said and f"/quic {WEB}" in said
     install(pc, quic=-1)
-    assert "clients on QUIC can't be counted" in "\n".join(
+    assert previous.QUIC_UNCOUNTED in "\n".join(
         windows.describe(windows.plan("service", 3388, pc.server, quic=0)))
 
 
@@ -261,12 +266,13 @@ def test_doctor_says_from_the_first_connect_and_listening_never_reachable(monkey
 
 def test_the_end_of_install_has_the_link_or_the_command(monkeypatch, tmp_path):
     options = ["/port:3388", "/quic", WEB, "/quic-web-host:192.0.2.5"]
-    late = direct.link_after_install(options, tmp_path, "mia", "macos", wait=0)
-    assert "isn't ready yet" in late[1] and "sudo " in late[1]
+    late, shown = direct.link_after_install(options, tmp_path, "mia", "macos", wait=0)
+    assert "isn't ready yet" in late[1] and "sudo " in late[1] and not shown
     certificates(tmp_path)
-    assert direct.link_after_install(options, tmp_path, "mia", "macos", wait=0)[-1].startswith(f"  {wt.PAGE}#wt=")
-    assert direct.link_after_install(options[:3], tmp_path, "mia", "macos", wait=0) == []  # no address
-    assert direct.link_after_install(["/port:3388"], tmp_path, "mia", "macos", wait=0) == []
+    lines, shown = direct.link_after_install(options, tmp_path, "mia", "macos", wait=0)
+    assert lines[-1].startswith(f"  {wt.PAGE}#wt=") and shown
+    assert direct.link_after_install(options[:3], tmp_path, "mia", "macos", wait=0) == ([], False)  # no address
+    assert direct.link_after_install(["/port:3388"], tmp_path, "mia", "macos", wait=0) == ([], False)
 
 
 # --- macOS -----------------------------------------------------------------------------------------------
@@ -312,7 +318,10 @@ def test_macos_quic_on_kept_and_off(mac, monkeypatch, capsys):
     assert macos.plist_arguments()[-2:] == ["/quic-web:https://a.example", "/quic-web-host:192.0.2.5"]
     said = "\n".join(macos.describe(macos.plan("daemon", 3388, mac.server, quic=0)))
     assert "QUIC: on UDP 3388 -> off" in said and "can't be counted" in said
+    capsys.readouterr()
     assert install(quic=0).quic == 0 and not [a for a in macos.plist_arguments() if "quic" in a]
+    said = capsys.readouterr().out
+    assert said.index(previous.QUIC_UNCOUNTED) < said.index("== install-daemon.sh")
 
 
 def test_macos_refuses_a_server_without_quic(mac):
@@ -328,7 +337,7 @@ def test_macos_refuses_a_server_without_quic(mac):
 @pytest.mark.parametrize("platform", ["win32", "darwin"])
 def test_the_switches_reach_the_part_with_the_rights(monkeypatch, tmp_path, capsys, platform):
     """cmd_install passes them on, and the inner part installs with them and ends with the link."""
-    inner, seen = [], {}
+    inner, seen, ready = [], {}, [True]
     record = rec.Record(mode="service", port=3388, server_version="1", kit_release="k", bind="192.0.2.5", quic=3388,
                         path=tmp_path / "install.json")
 
@@ -338,14 +347,16 @@ def test_the_switches_reach_the_part_with_the_rights(monkeypatch, tmp_path, caps
 
     p = SimpleNamespace(record_dir=lambda mode: tmp_path, needs_admin=lambda mode: True, install=do_install,
                         why_admin=lambda *a: ["", ""], connect_lines=lambda r: [],
-                        link_after_install=lambda r, who: [f"LINK for {who}"], link=lambda r, who: ([f"for {who}"], 0))
+                        link_after_install=lambda r, who: ([f"LINK for {who}"], ready[0]),
+                        link=lambda r, who: ([f"for {who}"], 0))
     monkeypatch.setattr(cli.sys, "platform", platform)
     monkeypatch.setattr(cli, "plat", lambda: p)
     monkeypatch.setattr(cli, "pick_mode", lambda asked: ("service", False, ""))
     monkeypatch.setattr(cli, "installing_user", lambda: "mia")
     monkeypatch.setattr(cli, "is_admin", lambda: False)
     monkeypatch.setattr(cli, "need_server", lambda: SimpleNamespace(path=tmp_path, version="1", kit_release="k"))
-    monkeypatch.setattr(cli, "run_as_admin", lambda args, why: inner.extend(args) or 0)
+    monkeypatch.setattr(cli, "run_as_admin", lambda args, why: inner.extend(args) or code[0])
+    code = [direct.LINK_SHOWN]
     records = [None, record]
     monkeypatch.setattr(cli.rec, "load", lambda folder: records.pop(0) if records else record)
     argv = ["install", "--bind", "192.0.2.5", "--enable-quic", "--web-origins", "https://a.example",
@@ -353,6 +364,15 @@ def test_the_switches_reach_the_part_with_the_rights(monkeypatch, tmp_path, caps
     assert cli.main(argv) == 0
     said = capsys.readouterr().out
     assert "RDP over QUIC on UDP 3388" in said and "from the first connect)" in said and "may be TCP" not in said
+    assert said.splitlines()[-1] == "Next: open the ready link above in a browser."  # the very last line
+    code[0], records[:] = 0, [None, record]  # no link was printed: no word of one
+    assert cli.main(argv) == 0 and "ready link" not in capsys.readouterr().out
+    code[0], records[:] = 3, [None, record]  # a failure stays one
+    assert cli.main(argv) == 3
+    capsys.readouterr()
+    del inner[len(inner) // 3:]
+    assert cli._do(cli._inner_parser().parse_args(inner[1:])) == direct.LINK_SHOWN
+    ready[0] = False
     assert cli._do(cli._inner_parser().parse_args(inner[1:])) == 0
     assert (seen["quic"], seen["web_origins"], seen["web_host"]) == (-1, "https://a.example", "home.example.org")
     assert "LINK for mia" in capsys.readouterr().out
