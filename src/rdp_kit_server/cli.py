@@ -55,8 +55,9 @@ def installed_mode() -> str:
 
 
 def pick_mode(asked: str | None) -> tuple[str, bool, str]:
-    """(mode, headless, why): Windows and macOS have one way; Linux picks by the desktop
-    (the PO's decision, 2026-11-28: beginners never choose), --mode overrides."""
+    """(mode, headless, why): Windows and macOS have one way; on Linux --mode wins, an update keeps
+    what is installed, and a new install picks by the desktop (the PO's decision, 2026-11-28:
+    beginners never choose)."""
     if sys.platform == "win32":
         return "service", False, ""
     if sys.platform == "darwin":
@@ -67,27 +68,47 @@ def pick_mode(asked: str | None) -> tuple[str, bool, str]:
         return "sesman", False, "mode: session manager (--mode sesman)"
     if asked == "user-unit":
         return "user-unit", False, "mode: your own desktop (--mode user-unit)"
-    mode, headless, why = desktop_mode()
+    mode, headless, why = pick_by_desktop()
     had = installed_mode()
-    if had and had != mode:  # chosen earlier: an update keeps it, whatever desktop it is started from
+    if had and had != mode:  # chosen earlier: an update keeps the mode it was installed in, whatever the desktop
         return had, False, KEPT_LINE[had]
     return mode, headless, why
 
 
-def desktop_mode() -> tuple[str, bool, str]:
-    """What a first install takes on this Linux desktop."""
-    desktop = _desktop()
-    if "GNOME" in desktop.upper() or (not desktop and shutil.which("gnome-shell")):
-        from rdp_kit_server.linux import HEADLESS, _group_members
+def pick_by_desktop() -> tuple[str, bool, str]:
+    """The PO's rule of 2026-12-22 for a new install on Linux: the session manager on Wayland with
+    GNOME, KDE Plasma (KWin 6.8) or sway (1.12), the desktops it serves since 2026-12-01; X11 is served
+    by the desktop's own server; an older KWin or sway stops with the version it needs."""
+    from rdp_kit_server import desktop as choice
 
-        if installing_user() in _group_members(HEADLESS):  # chosen earlier: an update keeps it
-            return "sesman", False, HEADLESS_LINE
-        return "sesman", False, GNOME_LINE
-    if desktop:
-        return "user-unit", False, (f"mode: your own desktop (this desktop is {desktop}; "
-                                    "the session manager serves GNOME only)")
-    return "user-unit", False, ("mode: your own desktop (no desktop session here now and no GNOME: "
-                                "it starts with your desktop)")
+    desktop = _desktop()
+    names = desktop.upper().split(":")
+    word = next((w for key, w in (("GNOME", "gnome"), ("KDE", "plasma"), ("SWAY", "sway"))
+                 if any(key in name for name in names)), None)
+    if not desktop and shutil.which("gnome-shell"):
+        word = "gnome"
+    if not word:
+        if desktop:
+            return "user-unit", False, (f"mode: your own desktop (this desktop is {desktop}; the session manager "
+                                        "serves GNOME, KDE Plasma and sway)")
+        return "user-unit", False, ("mode: your own desktop (no desktop session here now and no GNOME: "
+                                    "it starts with your desktop)")
+    name = choice.NAMES[word]
+    if desktop and os.environ.get("XDG_SESSION_TYPE", "").lower() == "x11":
+        return "user-unit", False, (f"mode: your own desktop ({name} runs on X11 here; "
+                                    "the session manager needs Wayland)")
+    if word == "gnome":
+        return "sesman", False, "mode: session manager (GNOME sessions, also before anyone logs in)"
+    have, (_, _, oldest, label) = choice.version_of(word), choice.NEEDS[word]
+    if have is None:
+        return "user-unit", False, (f"mode: your own desktop (the session manager needs {label} or newer, and the "
+                                    f"version of {name} here can't be read; --mode sesman chooses it anyway)")
+    if have < oldest:
+        raise Stop(f"{name} here is {label.split()[0]} {have[0]}.{have[1]}; on Wayland the server needs "
+                   f"{label} or newer. Update it from your distribution, or sign in to an X11 session, then run "
+                   "install again.\nNothing was changed.")
+    return "sesman", False, (f"mode: session manager ({name} sessions, also before anyone logs in; a new session is "
+                             f"GNOME unless you choose: {TOOL} desktop {word})")
 
 
 def need_server() -> bundle.Server:
