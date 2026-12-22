@@ -183,6 +183,7 @@ def cmd_install(args) -> int:
         from rdp_kit_server import previous
 
         say(previous.nothing_to_change(before))
+        browser_link(p, args, before, who)
         return 0
     if camera is not None:
         # the user unit runs without root; the camera's system part takes one sudo of its own, first,
@@ -232,8 +233,11 @@ def cmd_install(args) -> int:
     if record and getattr(record, "quic", 0):
         one = f", the one port with TCP (forward TCP and UDP {record.quic})" if record.quic == where.port else ""
         say(f"It takes RDP over QUIC on UDP {record.quic} too, on {where.addresses()}{one}, "
-            'for clients that tick "Use QUIC" (from the first connect for users on the pre-start list; for others, '
-            'the first connection after the server starts may be TCP).')
+            'for clients that tick "Use QUIC" '
+            + ("(the first connection after the server starts has to come over TCP)."
+               if mode == "sesman" and not record.udp
+               else "(from the first connect for users on the pre-start list; for others, the first connection after "
+                    "the server starts may be TCP)."))
         if where.local():
             say("QUIC can't cross an SSH tunnel (ssh -L), so clients on the tunnel stay on TCP. For QUIC, bind an "
                 f"address they reach directly (your mesh): {TOOL} install --bind <mesh address>")
@@ -252,7 +256,21 @@ def cmd_install(args) -> int:
 
         notes.say_update(before.tool_version, __version__, system_name(), say)
     say(f"Check it any time: {TOOL} doctor")
+    if record:
+        browser_link(p, args, record, who)
     return 0
+
+
+def browser_link(p, args, record, who: str) -> None:
+    """The very end of a Linux install with QUIC: the link for
+    a browser when --enable-quic was typed, or what is missing for one and the one command for it."""
+    if not (sys.platform.startswith("linux") and getattr(record, "quic", 0)):
+        return
+    lines, works = p.link_after_install(record, who, bool(quic_asked(args)))
+    for line in lines:
+        say(line)
+    if works:
+        say(wt.NEXT)
 
 
 def with_missing(asked: lis.Listen | None, missing: str | None, before) -> lis.Listen | None:
@@ -314,7 +332,7 @@ def nothing_changes(p, args, mode: str, server: bundle.Server, asked: lis.Listen
     try:
         plan = plan_of(p, args, mode, server, asked, who, headless_user)
         # the pre-start list needs no restart, but it is root's file: the install runs, and changes only that
-        return bool(getattr(plan, "unchanged", False)) and not getattr(plan, "prestart_pending", False)
+        return bool(getattr(plan, "unchanged", False)) and not getattr(plan, "choice_pending", False)
     except Exception:  # noqa: BLE001 - never a reason to stop: the install itself says what is wrong
         return False
 
@@ -424,7 +442,8 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
     pair.add_argument("--enable-prestart", dest="prestart", action="store_const", const=True, default=None,
                       help=h("Linux session manager: put you on its pre-start list (/etc/freerdp/sesman/prestart), "
                              "so it starts your shadow server while your desktop session runs and QUIC answers on "
-                             "the first connect after a reboot (needs --enable-udp). On by default"))
+                             "the first connect after a reboot (needs UDP, which --enable-quic turns on). On by "
+                             "default"))
     pair.add_argument("--disable-prestart", dest="prestart", action="store_const", const=False,
                       help=h("take you off it (only the line install added); an update keeps that"))
     parser.add_argument("--enable-quic", dest="quic", nargs="?", const="", default=None,

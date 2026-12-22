@@ -51,6 +51,9 @@ class Record:
     # manager's own --udp), asked for by install --enable-udp and kept by an update; a record from
     # before it has none: off
     udp: bool = False
+    # Linux session manager: --disable-udp was chosen (True), so --enable-quic leaves UDP off; False: it was not;
+    # None: a record from before this was kept, which counts as never chosen
+    udp_off: bool | None = None
     # Linux: the UDP port the server takes RDP over QUIC on (quic.py: the session manager's --quic,
     # the user unit's /quic), asked for by install --enable-quic and kept by an update; the TCP port
     # = the one port (the bare form), 3387 in an older record = the old default, which an update moves

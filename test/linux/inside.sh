@@ -249,6 +249,39 @@ else
     echo "INFO  bbr: this kit's session manager has no --tcp-congestion yet; the check runs from the next90 pin"
 fi
 
+# --enable-quic, and a browser is the first to connect (the product owner, 2026-12-22): UDP comes on with it, the
+# session manager starts tester's server ahead of time (its GNOME runs since the session above), so install and link
+# show the ready link although nobody has connected over TCP since; the kit's client then goes over QUIC at once
+ip addr add 192.0.2.10/32 dev lo 2> /dev/null
+ADDR=$(ip -4 -o addr show to 192.0.2.10 | grep -o 192.0.2.10 | head -1)
+[ -n "$ADDR" ] || ADDR=$(ip -4 -o addr show scope global | awk '{sub("/.*", "", $4); print $4; exit}')
+as "$TOOL install --mode headless --bind $ADDR --enable-quic" > "$OUT/install-first.log" 2>&1
+code=$?
+check "quic first: --enable-quic turns UDP on with it, and says so in one line" \
+    '[ $code = 0 ] && [ "$(grep -c "QUIC shares UDP port 3388 with RDP.s own UDP, so that is on too" "$OUT/install-first.log")" = 1 ] &&
+     grep -qE "freerdp-shadow-sesman .*--udp.* -- " $UNIT' "exit $code"
+check "quic first: nobody has connected, and install ends with the ready link" \
+    'grep -q "#wt=$ADDR:3388&hashes=" "$OUT/install-first.log" && [ "$(tail -1 "$OUT/install-first.log")" = "Next: open the ready link above in a browser." ]' \
+    "$(tail -1 "$OUT/install-first.log" | cut -c1-120)"
+as "$TOOL link" > "$OUT/link-first.log" 2>&1
+code=$?
+check "quic first: link shows it again" '[ $code = 0 ] && grep -q "#wt=$ADDR:3388&hashes=" "$OUT/link-first.log"' "exit $code"
+WLOG_LEVEL=DEBUG WLOG_APPENDER=FILE WLOG_FILEAPPENDER_OUTPUT_FILE_PATH="$OUT" \
+    WLOG_FILEAPPENDER_OUTPUT_FILE_NAME=quic-first.wlog DISPLAY=:99 timeout 20 \
+    "$CLIENT" /v:"$ADDR":3388 /quic /u:tester /p:"$PW" /cert:ignore /sec:tls /size:1280x800 > "$OUT/quic-first-client.out" 2>&1
+check "quic first: the first connection of all goes over QUIC, with a picture" \
+    'grep -q "got QUIC" "$OUT/quic-first.wlog" && ! grep -q "got TCP" "$OUT/quic-first.wlog" && grep -q "Got GFX" "$OUT/quic-first.wlog"' \
+    "$(grep -o "transport: asked.*" "$OUT/quic-first.wlog" | head -1); $(grep -c "Got GFX" "$OUT/quic-first.wlog") frames"
+as "$TOOL install --mode headless --disable-udp" > "$OUT/install-tcp-first.log" 2>&1
+check "quic first: with --disable-udp install says that TCP comes first, and the one command" \
+    'grep -q "has to come over TCP; after it, the link works" "$OUT/install-tcp-first.log" &&
+     [ "$(tail -1 "$OUT/install-tcp-first.log")" = "  uvx rdp-kit-server install --enable-udp" ]' \
+    "$(tail -1 "$OUT/install-tcp-first.log" | cut -c1-120)"
+as "$TOOL install --mode headless --enable-quic" > "$OUT/install-first-again.log" 2>&1
+check "quic first: and a later --enable-quic leaves UDP off" '! grep -qE "freerdp-shadow-sesman .*--udp.* -- " $UNIT'
+as "$TOOL install --mode headless --bind 127.0.0.1 --enable-quic=off" > "$OUT/install-first-off.log" 2>&1  # as before
+check "quic first: =off takes it back" '! grep -q -- "--quic" $UNIT && [ "$(listeners)" = "0100007F:0D3C" ]'
+
 # --enable-camera: the container has no v4l2loopback, so it stops before the session manager does
 as "$TOOL install --mode headless --enable-camera" > "$OUT/install-camera.log" 2>&1
 code=$?
@@ -361,8 +394,8 @@ check "several addresses: back on 127.0.0.1 alone, the unit's line as before" \
 gpasswd -d tester systemd-journal > /dev/null 2>&1
 
 # RDP over QUIC (install --enable-quic; a kit whose session manager has --quic, 20261203.8 on), one port
-# for all: bare --quic, the TCP port's UDP; without --enable-udp the session manager starts each user's
-# shadow server with /quic:3388 /quic-address:<its --bind>; a first TCP connection starts that server,
+# for all: bare --quic, the TCP port's UDP; without UDP (--disable-udp above, which is kept) the session
+# manager starts each user's shadow server with /quic:3388 /quic-address:<its --bind>; a first TCP connection starts that server,
 # then a client given only QUIC (nothing listens on TCP 3399) logs in and holds a session;
 # --enable-quic=off takes it back
 udp_on() { awk '$2 ~ /:0D3C$/ { print $2 }' /proc/net/udp /proc/net/udp6; }  # who holds UDP 3388

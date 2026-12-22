@@ -53,7 +53,8 @@ NOTHING_ELSEWHERE = "--enable-quic=off: nothing to turn off: only the Linux serv
 HELP = ("Linux: also take RDP over QUIC, our own transport, from FreeRDP clients that tick Use QUIC "
         "(/quic), on the UDP of the TCP port, one port for all, and the addresses TCP listens on (not with "
         f"--socket). =<port>: on that UDP port instead; ={OFF_WORD} "
-        "takes it back. Off by default; an update without it keeps what it has. QUIC can't cross an SSH "
+        "takes it back. On Linux's session manager it turns RDP's UDP on that port on too, unless you turned it off "
+        "with --disable-udp. Off by default; an update without it keeps what it has. QUIC can't cross an SSH "
         "tunnel: bind a mesh address with --bind")
 
 

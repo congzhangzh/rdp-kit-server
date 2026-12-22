@@ -14,6 +14,7 @@ takes off only the line install added. Root's work: sesman installs run as root.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 from rdp_kit_server import TOOL
@@ -21,6 +22,10 @@ from rdp_kit_server.checks import INFO, OK, WARN
 
 FILE = Path("/etc/freerdp/sesman/prestart")
 KIND = "prestart"
+PROC = Path("/proc")
+# the desktops the session manager starts a server for ahead of time (sesman.c's running_desktop)
+DESKTOPS = ("gnome-shell", "kwin_wayland", "sway")
+TCP_FIRST = "The first connection after a start has to come over TCP; after it, the link works."
 # the record's item: {"kind": "prestart", "path": ..., "user": ..., "created": bool, "folders": [...]}, one item
 # for all it made (the line, the file, its folders), so rollback undoes it whole: it leaves alone the kinds whose
 # paths both versions share ("emptydir" among them), and an emptydir item of its own stayed behind after a
@@ -120,4 +125,48 @@ def doctor_line(names: list[str] | None, udp: bool, path: Path | None = None) ->
         return OK, (f"pre-start: {who} (the session manager runs with --udp: their shadow servers serve QUIC "
                     "from the first connect)"), ""
     return WARN, (f"pre-start: {who}, but the session manager runs without --udp, which pre-start needs: "
-                  "nobody is pre-started"), f"{TOOL} install --enable-udp --bind <address>"
+                  "nobody is pre-started"), f"{TOOL} install --enable-udp"
+
+NOT_UP = ("Your server hasn't answered yet, so the link may not work at once. To see why:", f"{TOOL} doctor")
+
+
+def desktop_runs(uid: int) -> bool:
+    """A desktop of this user runs, as the session manager looks for one (its has_process: name and real uid)."""
+    for status in PROC.glob("[0-9]*/status"):
+        try:
+            text = status.read_text(encoding="utf-8", errors="replace")
+        except OSError:  # it ended meanwhile
+            continue
+        name = re.search(r"^Name:\t(.*)$", text, re.M)
+        real = re.search(r"^Uid:\t(\d+)", text, re.M)
+        if name and name[1] in DESKTOPS and real and int(real[1]) == uid:
+            return True
+    return False
+
+
+def missing_setting(names: list[str] | None, udp: bool, udp_off: bool, user: str) -> tuple[str, str] | None:
+    """What install left out that the first connection of all needs to be a browser's (prestart_due in sesman.c:
+    --udp, and the user on the list): (why, the one command that adds it), None when nothing is missing."""
+    listed_ = names is None or user in names
+    if udp and listed_:
+        return None
+    if udp:
+        why = f"You are not on the session manager's pre-start list. {TCP_FIRST}"
+    elif udp_off:
+        why = f"UDP was turned off with --disable-udp. {TCP_FIRST}"
+    else:
+        why = f"RDP's own UDP is off, and the session manager needs it to start your server ahead of time. {TCP_FIRST}"
+    options = ([] if udp else ["--enable-udp"]) + ([] if listed_ else ["--enable-prestart"])
+    return f"{why} To have it work from the first one:", f"{TOOL} install {' '.join(options)}"
+
+
+def missing_desktop(headless: bool, made: bool) -> tuple[str, str]:
+    """No desktop of the user runs, so the session manager starts nothing ahead of time (the product owner's words,
+    2026-12-22). headless: in the group whose desktop the first connection starts. made: the link is there already."""
+    none = "No desktop of yours is running on this computer"
+    if headless:
+        text = f"{none}: your first connection starts it, and that one has to come over TCP. "
+        text += "After it, the link works." if made else "Connect once, then run link again."
+    else:
+        text = f"{none}. Log in to it once, then " + ("the link works." if made else "run link again.")
+    return text, "" if made else f"{TOOL} link"

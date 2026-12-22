@@ -730,6 +730,15 @@ class Plan:
     prestart_on: bool = True
     prestart_change: str = ""
     prestart_pending: bool = False  # the file or the record's choice changes (even when nothing else does)
+    # the session manager: --disable-udp's choice for the record (record.udp_off), and whether --enable-quic turns
+    # UDP on here (the product owner, 2026-12-22: QUIC's first connect needs it)
+    udp_off: bool | None = False
+    udp_with_quic: bool = False
+
+    @property
+    def choice_pending(self) -> bool:
+        """Only the record or the pre-start list changes: no restart for it."""
+        return self.prestart_pending or bool(self.old and self.old.udp_off != self.udp_off)
 
 
 def plan(mode: str, port: int | None, server: Server, headless_user: str | None = None,
@@ -774,7 +783,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
         # the product owner's words; its session manager's --help has no --socket
         raise Stop("this release's server can't listen on a socket yet; use --bind/--port "
                    "(the default is 127.0.0.1:3388)")
-    udp = (old.udp if old else False) if udp is None else udp
+    udp_asked, udp = udp, (old.udp if old else False) if udp is None else udp
     chosen = codecs.merged(codecs.of(old) if old else None, video or {})
     camera_on = (old.camera if old else False) if camera is None else camera
     cc_chosen = tcp_congestion or (old.tcp_congestion if old else "")
@@ -804,6 +813,13 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
         raise Stop(qc.SOCKET)
     if quic_on and not server_has_quic(server.path, mode == "sesman"):
         raise Stop(qc.MISSING)
+    # --enable-quic, typed, on the shared port: RDP's UDP too, without which the session manager starts no server
+    # ahead of time, so a browser could never be the first to connect; not over a --disable-udp, now or earlier
+    udp_off = (old.udp_off if old else False) if udp_asked is None or mode != "sesman" else not udp_asked
+    udp_with_quic = mode == "sesman" and bool(quic) and quic_on == listen.port and not udp and not udp_off \
+        and udp_asked is None and sesman_has_udp(server.path) and shadow_has_udp(server.path)
+    if udp_with_quic:
+        udp, udp_off = True, False
     if web_origins is not None and not quic_on:
         raise Stop("--web-origins: WebTransport rides on QUIC: add --enable-quic")
     if web_host is not None and not quic_on:
@@ -864,7 +880,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
                 camera_on, usb_on, cc_on, tcp_congestion, cc_chosen, firewall, headless_user, for_user, unit_now,
                 text, dropins, connected_count(lis.of(old)) if drops and not unchanged else 0,
                 keeps_previous, unchanged, cc_fallback, doomed_dropins(dropins, opt, server.path, keeps_previous),
-                render_group, render_users, prestart_on, prestart_change, prestart_pending)
+                render_group, render_users, prestart_on, prestart_change, prestart_pending, udp_off, udp_with_quic)
 
 
 def prestart_who(for_user: str | None) -> str | None:
@@ -919,16 +935,30 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
                       tcp_congestion, usb, quic, web_origins, web_host, prestart))
 
 
+def udp_with_quic_lines(p: Plan, unrecorded: bool) -> list[str]:
+    """That --enable-quic turned UDP on (the product owner's words), and for a record from before the choice was
+    kept, that a --disable-udp of then is not known here."""
+    if not p.udp_with_quic:
+        return []
+    return [f"QUIC shares UDP port {p.quic} with RDP's own UDP, so that is on too (--disable-udp turns it off).",
+            *(["The earlier install didn't record whether UDP was turned off on purpose, so it counts as never "
+               "chosen."] if unrecorded else [])]
+
+
 def apply(p: Plan) -> rec.Record:
     """Carry out what plan decided."""
     if p.unchanged and p.old:  # the same server and settings, running: no restart, nothing written
         if p.prestart_pending:  # but the pre-start list: the session manager re-reads it, no restart
             _prestart(p, p.old)
+        if p.old.udp_off != p.udp_off:  # or only that UDP, off already, is off by choice
+            p.old.udp_off = p.udp_off
+            p.old.save()
         say(previous.nothing_to_change(p.old))
         return p.old
     mode, scope, opt, units, unit, server, old = p.mode, p.scope, p.opt, p.units, p.unit, p.server, p.old
     listen, udp, chosen = p.listen, p.udp, p.chosen
     agreed = settle_doomed(p)  # first: a refusal here changes nothing
+    unrecorded = bool(old) and old.udp_off is None  # read before the record changes
     if p.hand:  # the kit's own install by hand: replaced now, after every other check
         hand_install(opt, units / unit, mode)  # no client since the plan
         take_over(p.hand, unit, scope)
@@ -939,7 +969,7 @@ def apply(p: Plan) -> rec.Record:
                 raise Stop(f"{why}. Stop it, or choose another: {TOOL} install --port <port> "
                            "(never 3389)" + (" or --socket <path>" if mode == "sesman" else ""))
         record = rec.new(p.folder, mode=mode, port=listen.port, server_version=server.version,
-                         kit_release=server.kit_release, udp=udp, quic=p.quic)
+                         kit_release=server.kit_release, udp=udp, udp_off=p.udp_off, quic=p.quic)
         lis.store(record, listen)
         codecs.store(record, chosen)
         record.save()
@@ -964,6 +994,8 @@ def apply(p: Plan) -> rec.Record:
             say((f"== QUIC: on UDP {p.quic} now, the one port with TCP" if p.quic == listen.port
                  else f"== QUIC: on UDP {p.quic} now")
                 if p.quic else "== QUIC: off now")
+        if old.quic and not p.quic and udp and mode == "sesman":
+            say("== RDP's own UDP stays on (--disable-udp turns it off)")
         if codecs.of(old) != chosen:
             say(f"== {codecs.summary(chosen, 'linux')} now")
         if codecs.migrated_line(old, "linux"):  # 20261130.14's --max-chroma / --max-bit-depth, once
@@ -973,9 +1005,13 @@ def apply(p: Plan) -> rec.Record:
         record.updating_to(server.version, server.kit_release)
         lis.store(record, listen)
         record.udp = udp
+        record.udp_off = p.udp_off
         record.quic = p.quic
         codecs.store(record, chosen)
         record.save()
+
+    for line in udp_with_quic_lines(p, unrecorded):
+        say(f"== {line}")
 
     def done(kind: str, **what) -> None:
         if not any(i["kind"] == kind and all(i.get(k) == v for k, v in what.items())
@@ -1126,6 +1162,7 @@ def describe(p: Plan) -> list[str]:
             *previous.record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder),
                                    p.cc if p.mode == "sesman" else None,
                                    p.camera_on if p.mode == "sesman" else None, "linux")]
+    out += [f"   {line}" for line in udp_with_quic_lines(p, bool(old) and old.udp_off is None)]
     if p.old and p.old.usb != p.usb_on:  # the product owner's words (C9)
         out.append(f"   USB devices: {', '.join(p.old.usb) or 'off'} → {', '.join(p.usb_on) or 'off'}")
     elif not p.old and p.usb_on:
@@ -1884,6 +1921,7 @@ SHADOW_SOCKET = "freerdp-sesman-shadow.sock"  # in /run/user/<uid>: each user's 
 PROC_NET_UNIX = Path("/proc/net/unix")
 RUN_USER = Path("/run/user")
 CONNECTED = "03"  # SS_CONNECTED in /proc/net/unix's St column (a listener is 01)
+LISTENS, LISTENER = "00010000", "01"  # its flags (__SO_ACCEPTCON) and state for a socket that listens
 
 
 def unix_connected(path: str, table: str | None = None) -> int:
@@ -1900,6 +1938,16 @@ def unix_connected(path: str, table: str | None = None) -> int:
         if len(fields) == 8 and fields[7] == path and fields[5] == CONNECTED:
             count += 1
     return count
+
+
+def unix_listens(path: str) -> bool:
+    """A server listens on the socket at `path` now (the kernel's list: the file alone may be a stopped one's)."""
+    try:
+        table = PROC_NET_UNIX.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    fields = [line.split(None, 7) for line in table.splitlines()[1:]]
+    return any(len(f) == 8 and f[7] == path and f[3] == LISTENS and f[5] == LISTENER for f in fields)
 
 
 PROC = Path("/proc")
@@ -2039,22 +2087,87 @@ def running_check(record: rec.Record, active: str, enabled: str) -> Check:
     return Check("running", FIX, "the server is stopped", f"{TOOL} restart   (why it stopped: {log})")
 
 
+@dataclass
+class Web:
+    """What `link` and the end of install need of this install and one user's server, from the unit on disk."""
+    host: str
+    port: int  # QUIC's, 0 without WebTransport
+    hashes: Path
+    cert: Path
+    setting: tuple[str, str] | None  # prestart.missing_setting: what the install left out
+    desktop: bool  # one of the user's runs (the session manager looks for it; the user unit doesn't care)
+    headless: bool
+    socket: Path | None  # the user's shadow server's, behind the session manager
+
+    def ready(self) -> bool:
+        """The certificates are there, and behind the session manager the user's server is up."""
+        return wt.made(self.hashes, self.cert) and (self.socket is None or unix_listens(str(self.socket)))
+
+    def stands(self) -> tuple[str, str] | None:
+        """What stands between a browser and this server until the user does something."""
+        if not self.desktop:
+            return pre.missing_desktop(self.headless, wt.made(self.hashes, self.cert))
+        return self.setting
+
+
+def web_of(record: rec.Record, who: str) -> Web:
+    sesman = record.mode == "sesman"
+    unit = (SYSTEM_UNITS if sesman else user_units()) / (SESMAN if sesman else USER_UNIT)
+    try:
+        text = unit.read_text(encoding="utf-8")
+    except OSError:
+        text = None
+    port = qc.port_of(text) if text is not None else record.quic
+    if not wt.origins_of(text):
+        port = 0  # QUIC without WebTransport
+    # under `sudo rdp-kit-server install` the user's folder, not root's
+    home = _home(who) if who != getpass.getuser() else None
+    shadow = (home / ".config" if home else web_config_dirs(False)[0]) / "freerdp" / "shadow"
+    setting, desktop, headless, sock = None, True, False, None
+    if sesman:
+        setting = pre.missing_setting(pre.users(), offers_udp(text) if text is not None else record.udp,
+                                      bool(record.udp_off), who)
+        headless = who in _group_members(HEADLESS)
+        try:
+            uid = pwd.getpwnam(who).pw_uid
+        except KeyError:
+            pass  # an account this computer can't look up: nothing more to say about it
+        else:
+            desktop = pre.desktop_runs(uid)
+            sock = RUN_USER / str(uid) / SHADOW_SOCKET
+    return Web(wt.host_of(text), port, shadow / "webtransport" / "hashes.json", shadow / "shadow.crt", setting,
+               desktop, headless, sock)
+
+
 def link(record: rec.Record, user: str) -> tuple[list[str], int]:
     """`link` (cli.py): what a FreeRDP Web page on any computer needs to reach this user's server, from the unit on
     disk (QUIC's port, the pages, the address browsers reach) and this user's FreeRDP folder (the WebTransport
-    certificates' hashes.json, the TLS certificate shadow.crt that the shadow server presents), read-only."""
-    sesman = record.mode == "sesman"
-    unit = SESMAN if sesman else USER_UNIT
-    try:
-        unit_text = ((SYSTEM_UNITS if sesman else user_units()) / unit).read_text(encoding="utf-8")
-    except OSError:
-        unit_text = None
-    quic_port = qc.port_of(unit_text) if unit_text is not None else record.quic
-    if not wt.origins_of(unit_text):
-        quic_port = 0  # QUIC without WebTransport
-    shadow = web_config_dirs(False)[0] / "freerdp" / "shadow"
-    return wt.link_lines(wt.host_of(unit_text), quic_port, shadow / "webtransport" / "hashes.json",
-                         shadow / "shadow.crt", user)
+    certificates' hashes.json, the TLS certificate shadow.crt that the shadow server presents), read-only. It waits
+    for a server that is starting, and says at once what waiting can't bring."""
+    return _link(web_of(record, getpass.getuser()), user)[:2]
+
+
+def _link(web: Web, user: str) -> tuple[list[str], int, tuple[str, str] | None]:
+    stands = web.stands()
+    if web.port and web.host and not stands and not wt.wait_for(web.ready) and wt.made(web.hashes, web.cert):
+        stands = pre.NOT_UP
+    return (*wt.link_lines(web.host, web.port, web.hashes, web.cert, user, stands=stands), stands)
+
+
+def link_after_install(record: rec.Record, who: str, asked: bool) -> tuple[list[str], bool]:
+    """The end of install with QUIC. asked: --enable-quic was typed: the link itself, or the reason and the one
+    command. Otherwise only what the install lacks for a browser to be the first to connect; an update changes
+    nothing by itself. -> (the lines, whether they end with a link that works now)"""
+    web = web_of(record, who)
+    if not (web.port and web.host):
+        return [], False
+    if not asked:
+        return (["", web.setting[0], f"  {web.setting[1]}"], False) if web.setting else ([], False)
+    lines, code, stands = _link(web, who)
+    if code:
+        return ["", *lines[next((i for i, line in enumerate(lines) if line.startswith("No link yet.")), 0):]], False
+    before = [stands[0], *([f"  {stands[1]}"] if stands[1] else [])] if stands else []
+    return ["", *before, wt.LINK_TITLE, lines[-1]], not stands
 
 def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     checks = []

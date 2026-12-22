@@ -429,7 +429,7 @@ def test_link_without_webtransport_says_why_and_gives_no_link(tmp_path):
                                 now=500)
     assert code == 1
     assert any("--enable-quic" in line for line in lines)
-    assert lines[-1] == "Ready link: none until the parts above are there."
+    assert lines[-2].startswith("No link yet. QUIC is off") and lines[-1].endswith("--enable-quic")
     lines, code = wt.link_lines("", 3388, shadow / "webtransport" / "hashes.json", shadow / "shadow.crt", now=500)
     assert code == 1 and any("--web-host" in line for line in lines)
 
@@ -438,7 +438,7 @@ def test_link_with_no_certificates_yet(tmp_path):
     lines, code = wt.link_lines("[2001:db8::7]", 3388, tmp_path / "none.json", tmp_path / "none.crt", now=500)
     assert code == 1
     text = "\n".join(lines)
-    assert "none yet in" in text and "none in" in text and "Ready link: none" in text
+    assert lines[-2:] == [f"No link yet. {wt.NOT_YET}", "  uvx rdp-kit-server doctor"] and "none" not in text
 
 
 @linux_only

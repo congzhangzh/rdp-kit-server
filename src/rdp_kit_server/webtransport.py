@@ -26,11 +26,13 @@ import hashlib
 import ipaddress
 import json
 import re
+import time
 import urllib.parse
 from pathlib import Path
 
+from rdp_kit_server import TOOL
 from rdp_kit_server.checks import OFF, OK, WARN, Check
-from rdp_kit_server.util import Stop
+from rdp_kit_server.util import Stop, say
 
 DEFAULT_ORIGINS = "https://congzhangzh.github.io"
 # the shadow server's options this module writes, in the session manager's part after "--" or the user
@@ -250,53 +252,82 @@ def live_hashes(data: dict, now: float) -> tuple[list[str], float | None]:
     return out, last
 
 
+# how long `link` and the end of install wait for a server that is starting (the product owner, 2026-12-22)
+WAIT = 30.0
+NOT_YET = "The server makes its certificates when it starts, and they aren't there yet. To see why:"
+
+
+# the end of install, when the link works now (the product owner, 2026-12-22)
+LINK_TITLE = "== The link for a browser on another computer (no gateway needed):"
+NEXT = "Next: open the ready link above in a browser."
+
+
+def wait_for(ready, seconds: float | None = None, what: str = "the server to start and make its certificates") -> bool:
+    """Wait until ready() says yes, up to `seconds`, with a line that it waits; at once when it is ready."""
+    seconds = WAIT if seconds is None else seconds
+    if ready():
+        return True
+    if seconds > 0:
+        say(f"Waiting for {what} (up to {seconds:.0f} s) ...")
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        time.sleep(0.5)
+        if ready():
+            return True
+    return False
+
+
+def made(hashes_json: Path, cert: Path) -> bool:
+    """The server has made both certificates the link names."""
+    return bool(live_hashes(_read(hashes_json) or {}, time.time())[0]) and cert.exists()
+
+
 def link_lines(host: str, quic_port: int, hashes_json: Path, cert: Path, user: str = "",
-               now: float | None = None, page: str = PAGE) -> tuple[list[str], int]:
-    """`link`'s text: each value under its own title, then the ready link; exit 0, or 1 when a part is missing
-    (each missing part says why)."""
+               now: float | None = None, page: str = PAGE,
+               stands: tuple[str, str] | None = None) -> tuple[list[str], int]:
+    """`link`'s text: each value under its own title, then the ready link; or, without one, the reason and the one
+    command that cures it, never "none" (the product owner, 2026-12-22). Exit 0, or 1 when a part is missing.
+    stands: (why, command) of what stands between a browser and this server now: the reason when there is no link
+    yet, a warning above the link when there is one."""
     now = dt.datetime.now(dt.timezone.utc).timestamp() if now is None else now
     day = lambda t: dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%d")  # noqa: E731
-    lines = ["What a FreeRDP Web page needs to reach this server, from any computer. Nothing here is secret (every",
-             "client sees these when it connects); it names the server's address, so share it where you'd share that.",
-             ""]
-    missing = False
-    if quic_port and host:
-        address = f"{host}:{quic_port}"
-        lines += ["WebTransport address:", f"  {address}"]
-    else:
-        address = ""
-        missing = True
-        why = ("WebTransport is off: install again with --enable-quic" if not quic_port else
-               "no address browsers reach (an SSH tunnel carries no UDP): install again with --web-host <name or IP>")
-        lines += ["WebTransport address:", f"  none ({why})"]
+    parts = []
+    address = f"{host}:{quic_port}" if quic_port and host else ""
+    if address:
+        parts += ["WebTransport address:", f"  {address}"]
     data = _read(hashes_json)
     hashes, last = live_hashes(data, now) if data else ([], None)
     if hashes:
         until = f", valid until {day(last)}" if last else ""
-        lines += [f"WebTransport certificate SHA-256 ({len(hashes)}{until}; the server renews them; the page takes "
+        parts += [f"WebTransport certificate SHA-256 ({len(hashes)}{until}; the server renews them; the page takes "
                   "them all, comma-separated):", "  " + ",".join(hashes)]
-    else:
-        missing = True
-        lines += ["WebTransport certificate SHA-256:",
-                  f"  none yet in {hashes_json} (the server makes them at its first start with WebTransport)"]
     try:
         pin = tls_sha256(cert.read_text(encoding="utf-8"))
     except OSError:
         pin = None
     if pin:
-        lines += ["RDP server certificate SHA-256 (TLS; with it the page refuses any other certificate, even on the "
+        parts += ["RDP server certificate SHA-256 (TLS; with it the page refuses any other certificate, even on the "
                   "first connection):", f"  {pin}"]
-    else:
-        missing = True
-        lines += ["RDP server certificate SHA-256 (TLS):",
-                  f"  none in {cert} (the server makes it at its first start)"]
-    lines.append("")
+    lines = ["What a FreeRDP Web page needs to reach this server, from any computer. Nothing here is secret (every",
+             "client sees these when it connects); it names the server's address, so share it where you'd share that.",
+             "", *parts, ""] if parts else []
     if address and hashes:
-        parts = [("wt", address), ("hashes", ",".join(hashes))] + ([("pin", pin)] if pin else []) + \
-                ([("user", user)] if user else [])
-        frag = urllib.parse.urlencode(parts, safe=":,[]")
-        lines += ["Ready link (open it in a browser: it sets the host up; the part after # never leaves the browser):",
-                  f"  {page}#{frag}"]
+        if not pin:
+            lines += [f"The server hasn't made its TLS certificate yet ({cert}), so the link doesn't name it.", ""]
+        if stands:
+            lines += [stands[0], *([f"  {stands[1]}"] if stands[1] else []), ""]
+        values = [("wt", address), ("hashes", ",".join(hashes))] + ([("pin", pin)] if pin else []) + \
+                 ([("user", user)] if user else [])
+        frag = urllib.parse.urlencode(values, safe=":,[]")
+        return [*lines, "Ready link (open it in a browser: it sets the host up; the part after # never leaves the "
+                        "browser):", f"  {page}#{frag}"], 0 if pin else 1
+    if not quic_port:
+        why, command = ("QUIC is off on this server, so a browser reaches it only through a gateway. To turn it on:",
+                        f"{TOOL} install --bind <an address browsers reach> --enable-quic")
+    elif not host:
+        why, command = ("This server has no address browsers reach (an SSH tunnel carries no UDP). Give it one "
+                        "(or --web-host <name or IP> when a NAT or a port forward leads here):",
+                        f"{TOOL} install --bind <an address browsers reach>")
     else:
-        lines += ["Ready link: none until the parts above are there."]
-    return lines, 1 if missing else 0
+        why, command = stands or (NOT_YET, f"{TOOL} doctor")
+    return [*lines, f"No link yet. {why}", *([f"  {command}"] if command else [])], 1
