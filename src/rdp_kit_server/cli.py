@@ -36,6 +36,14 @@ def plat():
     return p
 
 
+# what each mode lets a person do (the product owner, 2026-12-22). The session manager starts a desktop only for the
+# group --mode headless puts them in, so a plain install must not promise a connection before anyone is logged in
+GNOME_LINE = ("mode: session manager. Connect while you're logged in to GNOME on this computer. To connect when nobody is "
+              f"logged in, for example after a restart: {TOOL} install --mode headless")
+HEADLESS_LINE = ("mode: session manager. When you aren't logged in on this computer, it starts a desktop for you "
+                 "(--mode headless)")
+
+
 def pick_mode(asked: str | None) -> tuple[str, bool, str]:
     """(mode, headless, why): Windows and macOS have one way; Linux picks by the desktop
     (the PO's decision, 2026-11-28: beginners never choose), --mode overrides."""
@@ -44,14 +52,18 @@ def pick_mode(asked: str | None) -> tuple[str, bool, str]:
     if sys.platform == "darwin":
         return "daemon", False, ""
     if asked == "headless":
-        return "sesman", True, "mode: session manager, with a headless GNOME of your own (--mode headless)"
+        return "sesman", True, HEADLESS_LINE
     if asked == "sesman":
         return "sesman", False, "mode: session manager (--mode sesman)"
     if asked == "user-unit":
         return "user-unit", False, "mode: your own desktop (--mode user-unit)"
     desktop = _desktop()
     if "GNOME" in desktop.upper() or (not desktop and shutil.which("gnome-shell")):
-        return "sesman", False, "mode: session manager (GNOME sessions, also before anyone logs in)"
+        from rdp_kit_server.linux import HEADLESS, _group_members
+
+        if installing_user() in _group_members(HEADLESS):  # chosen earlier: an update keeps it
+            return "sesman", False, HEADLESS_LINE
+        return "sesman", False, GNOME_LINE
     if desktop:
         return "user-unit", False, (f"mode: your own desktop (this desktop is {desktop}; "
                                     "the session manager serves GNOME only)")

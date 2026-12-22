@@ -117,7 +117,8 @@ Our server can run beside xrdp, so you can try it and keep xrdp as the way back.
 
 What changes:
 
-- **Your desktop:** you log in straight into your own GNOME session. There's no xrdp login screen; to start KDE Plasma
+- **Your desktop:** you log in straight into your own GNOME session. You must be logged in to it on this computer; to
+  have one started for you, as xrdp does, install with `--mode headless`. There's no xrdp login screen; to start KDE Plasma
   or sway instead of GNOME, see "Choose your desktop". On an X11 desktop (Xfce, MATE…), install shares the desktop
   you're logged in to; it doesn't start X11 sessions of its own.
 - **Files:** copy and paste files and pictures both ways, in GNOME too (xrdp does that only in Xorg sessions).
@@ -144,8 +145,10 @@ It removes exactly what install added (it kept a record), nothing else.
 
 ## Notes
 
-- **Linux:** install picks the mode itself: on GNOME the session manager (sessions also before anyone logs in);
-  on another desktop, your own desktop. `--mode sesman|user-unit|headless` chooses it yourself.
+- **Linux:** install picks the mode itself. On GNOME that's the session manager: you can connect while you're logged in
+  to your desktop on this computer. To connect when nobody is logged in, for example after a restart, run
+  `uvx rdp-kit-server install --mode headless` once; the server then starts a desktop for you. On another desktop,
+  install shares your own desktop. `--mode sesman|user-unit|headless` chooses it yourself.
 - **macOS:** FreeRDP Shadow needs two permissions, Screen & System Audio Recording and Accessibility; when they're
   missing and you're at the Mac, install opens System Settings at both for you: allow FreeRDP Shadow there. `doctor`
   says when one is still missing. Signed with a Developer ID: later updates should keep the permissions. The first
@@ -209,7 +212,7 @@ It removes exactly what install added (it kept a record), nothing else.
   `sysctl net.ipv4.tcp_congestion_control` shows it), and `bbr` goes back. The server of your own desktop
   (`--mode user-unit`) can't choose it per connection: `--tcp-congestion bbr` there prints the command to set it for the
   whole computer.
-- **Choose your desktop:** a session the session manager starts for you is GNOME unless you choose another: `uvx rdp-kit-server desktop plasma` (or `sway`, or `gnome`), and your next new session uses it; a session you already have keeps its desktop until you sign out of it. If that desktop is missing or too old here, the command says so, with the command to fix it; `uvx rdp-kit-server desktop` alone says which one you have. **KDE Plasma** (KWin 6.8 or newer) has the picture, keys and pointer, resizing and several monitors, the clipboard (text both ways, and files from your computer), sound, your shared drives, and reconnecting to the same session. With KDE, the main monitor's desktop can come out a little smaller than your window: up to 7 pixels narrower and 1 pixel shorter, and that thin edge stays black. It doesn't have yet: unlocking a locked desktop with your RDP login. Without a GPU, KWin draws in software through `/dev/udmabuf`, and your account must be able to open it: `ls -l /dev/udmabuf` shows its group (often `kvm`); add yourself with `sudo usermod -aG kvm $USER` (that group's name), then sign out and in again. **sway** (1.12 or newer): `uvx rdp-kit-server desktop sway`. It has the picture, keys and pointer, resizing and several monitors, the clipboard (text both ways, and files from your computer), sound, your shared drives, and reconnecting to the same session. The mouse pointer is part of the picture, so it looks a little soft and can trail your hand slightly on a slow connection (on GNOME and KDE your own computer draws it). Other compositors built on wlroots may work too, with one monitor, but only sway is tested. Not yet: unlocking a locked desktop with your RDP login.
+- **Choose your desktop:** a session the session manager starts for you (after `install --mode headless`) is GNOME unless you choose another: `uvx rdp-kit-server desktop plasma` (or `sway`, or `gnome`), and your next new session uses it; a session you already have keeps its desktop until you sign out of it. If that desktop is missing or too old here, the command says so, with the command to fix it; `uvx rdp-kit-server desktop` alone says which one you have. **KDE Plasma** (KWin 6.8 or newer) has the picture, keys and pointer, resizing and several monitors, the clipboard (text both ways, and files from your computer), sound, your shared drives, and reconnecting to the same session. With KDE, the main monitor's desktop can come out a little smaller than your window: up to 7 pixels narrower and 1 pixel shorter, and that thin edge stays black. It doesn't have yet: unlocking a locked desktop with your RDP login. Without a GPU, KWin draws in software through `/dev/udmabuf`, and your account must be able to open it: `ls -l /dev/udmabuf` shows its group (often `kvm`); add yourself with `sudo usermod -aG kvm $USER` (that group's name), then sign out and in again. **sway** (1.12 or newer): `uvx rdp-kit-server desktop sway`. It has the picture, keys and pointer, resizing and several monitors, the clipboard (text both ways, and files from your computer), sound, your shared drives, and reconnecting to the same session. The mouse pointer is part of the picture, so it looks a little soft and can trail your hand slightly on a slow connection (on GNOME and KDE your own computer draws it). Other compositors built on wlroots may work too, with one monitor, but only sway is tested. Not yet: unlocking a locked desktop with your RDP login.
 - **Your own Plasma or sway:** if you're already logged in to KDE Plasma or sway on this computer, the session manager
   shares that desktop as it is: its own monitors, which your client scales. The computer's own screen shows everything
   you do, so anyone sitting at it can see and use it. If that desktop is locked, you see its lock screen and type your
@@ -296,7 +299,7 @@ UDP 不能穿过 SSH 隧道，所以网页只在浏览器能通过 UDP 到达的
 
 有什么不同：
 
-- **你的桌面：** 直接登录进你自己的 GNOME 会话。没有 xrdp 的登录界面；想启动 KDE Plasma 或 sway 而不是 GNOME，请看“选择你的桌面”。在 X11 桌面（Xfce、MATE 等）上，install 会共享你已经登录的桌面，但不会自己启动 X11 会话。
+- **你的桌面：** 直接登录进你自己的 GNOME 会话。你需要先在这台电脑上登录它；如果想像 xrdp 那样由服务器为你启动，请用 `--mode headless` 安装。没有 xrdp 的登录界面；想启动 KDE Plasma 或 sway 而不是 GNOME，请看“选择你的桌面”。在 X11 桌面（Xfce、MATE 等）上，install 会共享你已经登录的桌面，但不会自己启动 X11 会话。
 - **文件：** 文件和图片可以双向复制粘贴，GNOME 里也可以（xrdp 只在 Xorg 会话里可以）。
 - **你的驱动器：** 客户端共享的驱动器出现在 `~/RemoteDrives/<名字>`（xrdp 是 `~/thinclient_drives`）。
 - **回到同一个会话：** 重新连接会回到你离开的会话，和 xrdp 一样。
@@ -316,7 +319,7 @@ uvx rdp-kit-server uninstall
 
 ## 说明
 
-- **Linux：** 安装时自动选择模式：GNOME 上用会话管理器（登录前也能连接）；其他桌面用你自己的桌面。用 `--mode sesman|user-unit|headless` 可自行指定。
+- **Linux：** 安装时自动选择模式。GNOME 上用会话管理器：你在这台电脑上登录了桌面时，就可以连接。如果想在没有人登录时也能连接（例如重启之后），请运行一次 `uvx rdp-kit-server install --mode headless`，服务器就会为你启动一个桌面。其他桌面则共享你自己的桌面。用 `--mode sesman|user-unit|headless` 可自行指定。
 - **macOS：** FreeRDP Shadow 需要两项权限：“录屏与系统录音”和“辅助功能”。缺少时，如果你就在这台 Mac 前，install 会替你打开“系统设置”里的这两处，在那里允许 FreeRDP Shadow 即可。尚未允许时 `doctor` 会提示。已使用 Developer ID 签名：之后的更新应当会保留权限。从较早的未签名版本第一次更新时会再询问一次：先删除旧的 FreeRDP Shadow 条目（−），再允许新的。
 - **更新：** 再次运行 install 会就地更新，并保留你的选择。使用会话管理器时，更新会让已连接的客户端短暂断开；会话本身还在，可以马上重新连接。有客户端连接时，install 会先问你。新设置会在用户的服务器下次启动时生效：没有客户端连接的用户在下次连接时生效，其他用户在注销之后生效。如果你以前的某个设置文件会让新选项不起作用，install 会先问你，再把它移到一边；uninstall 会把它放回去。
 - **安全地更新。** 想先看看更新会改什么、又不做任何改动：`uvx rdp-kit-server install --dry-run`（不需要管理员权限）。在 Linux 和 Windows 上，每次更新都会保留之前的版本；macOS 上暂时还不会：在那里 `rollback` 会打印出安装之前版本的命令。`uvx rdp-kit-server rollback` 一条命令就能换回（`rollback --dry-run` 显示它会做什么；再运行一次 `rollback` 就回到较新的版本）。你的桌面选择和会话永远不会被动；已连接的客户端会断开片刻。
@@ -328,7 +331,7 @@ uvx rdp-kit-server uninstall
 - **其他地址或端口：** `--bind <地址> --port <端口>`（默认 127.0.0.1 和 3388）。如果地址不是 127.0.0.1 或 ::1，其他电脑可以不经 SSH 直接连到这台服务器；这时密码是唯一的锁；`doctor` 会对此发出警告。Windows 和 macOS 上也一样，加 `--enable-udp` 可使用 RDP 的 UDP。请绑定你的组网或 VPN 地址，而不是 `0.0.0.0`：那会在这台电脑所在的每个网络上打开它，包括咖啡馆的 Wi-Fi。除非你加上 `--open-firewall`，否则不会改动防火墙（Windows：为这个地址加一条规则，只用于专用网络和域网络；macOS：让应用程序防火墙放行服务器），uninstall 会再把它删掉。在 Linux 上，`--open-firewall` 会在正在运行的防火墙（firewalld 或 ufw）里放行这个端口。
 - **多个地址：** `uvx rdp-kit-server install --bind 127.0.0.1,192.0.2.20` 同时在两个地址上监听（最多 5 个），TCP 和 UDP 都有。如果服务器启动时某个地址还不存在（比如之后才连上的 VPN 或 mesh 网络），服务器会先服务其他地址，并每 5 秒重试一次；加 `--missing-address error` 则改为拒绝启动。
 - **BBR（Linux，会话管理器）：** 客户端的连接默认使用 BBR，这是一种拥塞控制，在有丢包的线路上（Wi-Fi、移动网络、远距离）能让画面保持流畅（我们的测试中，1% 丢包时每秒 27-30 帧，而不是 13 帧）。在与别人的下载共用的慢速线路上，它会占去大部分带宽（我们的测试中，当路由器缓冲区较小时，其他下载只剩下不到三分之一的带宽）：这时用 `uvx rdp-kit-server install --tcp-congestion cubic` 给它们留出空间；`system` 使用这台电脑自己的设置（大多数 Linux 上是 CUBIC；`sysctl net.ipv4.tcp_congestion_control` 可以查看），`bbr` 改回来。共享你自己桌面的服务器（`--mode user-unit`）不能为每个连接单独选择它：在那里 `--tcp-congestion bbr` 会打印为整台电脑设置它的命令。
-- **选择你的桌面：** 会话管理器为你启动的会话默认是 GNOME，除非你选择别的：`uvx rdp-kit-server desktop plasma`（或 `sway`、`gnome`），你的下一个新会话就会使用它；已经有的会话会保留它的桌面，直到你注销它。如果这台电脑上没有那个桌面或版本太旧，这个命令会告诉你，并给出修好它的命令；只运行 `uvx rdp-kit-server desktop` 会告诉你现在选的是哪一个。**KDE Plasma**（KWin 6.8 或更新）支持画面、键盘和鼠标、调整大小和多个显示器、剪贴板（双向文字，以及从你的电脑复制的文件）、声音、你共享的驱动器，以及重新连接到同一个会话。使用 KDE 时，主显示器的桌面可能比你的窗口略小：最多窄 7 个像素、矮 1 个像素，那条细边保持黑色。暂时还不支持：用 RDP 登录解锁已锁定的桌面。没有 GPU 时，KWin 通过 `/dev/udmabuf` 用软件绘制，你的账户必须能打开它：`ls -l /dev/udmabuf` 会显示它的用户组（通常是 `kvm`）；用 `sudo usermod -aG kvm $USER`（换成那个组的名字）把自己加进去，然后注销再重新登录。 **sway**（1.12 或更新）：`uvx rdp-kit-server desktop sway`。它支持画面、键盘和鼠标、调整大小和多个显示器、剪贴板（双向文字，以及从你的电脑复制的文件）、声音、你共享的驱动器，以及重新连接到同一个会话。鼠标指针是画面的一部分，所以看起来稍微模糊，在慢速连接上会比你的手稍慢一点（在 GNOME 和 KDE 上，指针由你自己的电脑来画）。其他基于 wlroots 的合成器也许也能用，但只有一个显示器，而且只有 sway 经过测试。暂时还不支持：用 RDP 登录解锁已锁定的桌面。
+- **选择你的桌面：** 会话管理器为你启动的会话（需先运行 `install --mode headless`）默认是 GNOME，除非你选择别的：`uvx rdp-kit-server desktop plasma`（或 `sway`、`gnome`），你的下一个新会话就会使用它；已经有的会话会保留它的桌面，直到你注销它。如果这台电脑上没有那个桌面或版本太旧，这个命令会告诉你，并给出修好它的命令；只运行 `uvx rdp-kit-server desktop` 会告诉你现在选的是哪一个。**KDE Plasma**（KWin 6.8 或更新）支持画面、键盘和鼠标、调整大小和多个显示器、剪贴板（双向文字，以及从你的电脑复制的文件）、声音、你共享的驱动器，以及重新连接到同一个会话。使用 KDE 时，主显示器的桌面可能比你的窗口略小：最多窄 7 个像素、矮 1 个像素，那条细边保持黑色。暂时还不支持：用 RDP 登录解锁已锁定的桌面。没有 GPU 时，KWin 通过 `/dev/udmabuf` 用软件绘制，你的账户必须能打开它：`ls -l /dev/udmabuf` 会显示它的用户组（通常是 `kvm`）；用 `sudo usermod -aG kvm $USER`（换成那个组的名字）把自己加进去，然后注销再重新登录。 **sway**（1.12 或更新）：`uvx rdp-kit-server desktop sway`。它支持画面、键盘和鼠标、调整大小和多个显示器、剪贴板（双向文字，以及从你的电脑复制的文件）、声音、你共享的驱动器，以及重新连接到同一个会话。鼠标指针是画面的一部分，所以看起来稍微模糊，在慢速连接上会比你的手稍慢一点（在 GNOME 和 KDE 上，指针由你自己的电脑来画）。其他基于 wlroots 的合成器也许也能用，但只有一个显示器，而且只有 sway 经过测试。暂时还不支持：用 RDP 登录解锁已锁定的桌面。
 - **你自己的 Plasma 或 sway：** 如果你已经在这台电脑上登录了 KDE Plasma 或 sway，会话管理器会按原样共享那个桌面：用它自己的显示器，由你的客户端缩放。这台电脑自己的屏幕会显示你做的一切，坐在它前面的任何人都能看到并使用。如果那个桌面已锁定，你会看到它的锁屏，并在那里输入密码；RDP 登录不能解锁 KDE 或 sway。断开连接时，连接时已锁定的 KDE 桌面会重新锁定。sway 桌面不会替你锁定，所以如果可能有人在那台电脑前，请在断开之前自己锁定它。
 
 ---
@@ -410,7 +413,7 @@ UDPはSSHトンネルを通らないので、ページがWebTransportを使う�
 
 変わること：
 
-- **デスクトップ：** 自分の GNOME セッションに直接ログインします。xrdp のログイン画面はありません。GNOME の代わりに KDE Plasma や sway を始めるには、「デスクトップを選ぶ」を見てください。X11 のデスクトップ（Xfce、MATE など）では、install はログイン中のデスクトップを共有しますが、X11 のセッションを自分で起動することはありません。
+- **デスクトップ：** 自分の GNOME セッションに直接ログインします。このコンピューターでログインしている必要があります。xrdp のようにサーバーに起動させるには、`--mode headless` でインストールしてください。xrdp のログイン画面はありません。GNOME の代わりに KDE Plasma や sway を始めるには、「デスクトップを選ぶ」を見てください。X11 のデスクトップ（Xfce、MATE など）では、install はログイン中のデスクトップを共有しますが、X11 のセッションを自分で起動することはありません。
 - **ファイル：** ファイルや画像を双方向にコピー＆ペーストでき、GNOME でも使えます（xrdp は Xorg のセッションだけ）。
 - **ドライブ：** クライアントが共有したドライブは `~/RemoteDrives/<名前>` に現れます（xrdp は `~/thinclient_drives`）。
 - **同じセッションに戻る：** 再接続すると、xrdp と同じく、離れたセッションに戻ります。
@@ -430,7 +433,7 @@ uvx rdp-kit-server uninstall
 
 ## 注意
 
-- **Linux：** モードは自動で選びます。GNOME ではセッションマネージャー（ログイン前でも接続可能）、ほかのデスクトップでは自分のデスクトップ。`--mode sesman|user-unit|headless` で自分で選べます。
+- **Linux：** モードは自動で選びます。GNOME ではセッションマネージャーになり、このコンピューターで自分のデスクトップにログインしている間、接続できます。誰もログインしていないとき（再起動の後など）にも接続するには、`uvx rdp-kit-server install --mode headless` を一度実行してください。サーバーがデスクトップを起動します。ほかのデスクトップでは、自分のデスクトップを共有します。`--mode sesman|user-unit|headless` で自分で選べます。
 - **macOS：** FreeRDP Shadow には二つの許可が必要です：画面収録とシステムオーディオ録音、およびアクセシビリティ。足りないときに Mac の前にいれば、install がシステム設定の両方の画面を開くので、そこで FreeRDP Shadow を許可してください。未許可なら `doctor` が知らせます。Developer ID で署名済み：以降の更新では許可が保持されるはずです。署名のない以前の版からの最初の更新では、もう一度確認されます。古い FreeRDP Shadow の項目を削除し（−）、新しいものを許可してください。
 - **更新：** install をもう一度実行すると、その場で更新され、選んだ設定は保たれます。セッションマネージャーでは、更新すると接続中のクライアントが一瞬切断されます。セッションはそのまま残り、すぐに接続し直せます。クライアントが接続しているときは、install が先に確認します。新しい設定は、そのユーザーのサーバーが次に起動したときに反映されます。クライアントが接続していないユーザーは次の接続で、ほかのユーザーはサインアウトした後です。以前の設定ファイルのせいで新しいオプションが効かない場合、install は確認してからそれを脇へ移し、uninstall で元に戻します。
 - **安全に更新する。** 何も変えずに、更新で何が変わるかを見るには：`uvx rdp-kit-server install --dry-run`（管理者権限は不要）。Linux と Windows では、更新のたびに前のバージョンが保存されます。macOS ではまだです。macOS の `rollback` は、前のバージョンを入れるコマンドを表示します。`uvx rdp-kit-server rollback` の一つのコマンドで戻せます（`rollback --dry-run` で何をするかを表示、もう一度 `rollback` で新しい方に戻ります）。デスクトップの選択とセッションには一切触れません。接続中のクライアントは一瞬切断されます。
@@ -442,7 +445,7 @@ uvx rdp-kit-server uninstall
 - **別のアドレスやポート：** `--bind <アドレス> --port <番号>`（既定は 127.0.0.1 と 3388）。127.0.0.1 や ::1 以外のアドレスにすると、他のコンピューターが SSH を通さずに直接このサーバーに接続できます。その場合、パスワードが唯一の鍵です。`doctor` が警告します。Windows と macOS でも同じで、`--enable-udp` で RDP の UDP を使えます。`0.0.0.0` ではなく、メッシュや VPN のアドレスを指定してください。`0.0.0.0` だと、カフェの Wi-Fi も含め、このコンピューターがつながっているすべてのネットワークに開きます。ファイアウォールは `--open-firewall` を付けない限り変更しません（Windows：そのアドレスに規則を1つ、プライベートとドメインのネットワークだけ。macOS：アプリケーションファイアウォールがサーバーを通します）。uninstall でまた取り除かれます。Linux では、`--open-firewall` が、動いているファイアウォール（firewalld か ufw）でポートを開けます。
 - **複数のアドレス：** `uvx rdp-kit-server install --bind 127.0.0.1,192.0.2.20` で両方のアドレス（最大 5 つ）で、TCP と UDP の両方を待ち受けます。サーバーの起動時にまだないアドレス（後からつながる VPN やメッシュなど）があれば、ほかのアドレスで先に動き、そのアドレスを 5 秒ごとに再試行します。`--missing-address error` を付けると、代わりに起動を拒否します。
 - **BBR（Linux、セッションマネージャー）：** クライアントの接続は既定で BBR を使います。BBR は、損失のある回線（Wi-Fi、モバイル、長距離）でも画面をなめらかに保つ輻輳制御です（私たちのテストでは、1% の損失で毎秒 13 フレームではなく 27〜30 フレーム）。ほかの人のダウンロードと共有する遅い回線では、帯域の大半を使います（私たちのテストでは、ルーターのバッファーが小さい回線で、ほかのダウンロードに残ったのは帯域の 3 分の 1 未満でした）。そこでは `uvx rdp-kit-server install --tcp-congestion cubic` で、ほかのダウンロードに帯域を残せます。`system` はコンピューター自身の設定を使います（たいていの Linux では CUBIC で、`sysctl net.ipv4.tcp_congestion_control` で確認できます）。`bbr` で戻せます。自分のデスクトップのサーバー（`--mode user-unit`）は接続ごとには選べないので、そこで `--tcp-congestion bbr` を指定すると、install がコンピューター全体に設定するコマンドを表示します。
-- **デスクトップを選ぶ：** セッションマネージャーが始めるセッションは、別のものを選ばない限り GNOME です。`uvx rdp-kit-server desktop plasma`（または `sway`、`gnome`）を実行すると、次の新しいセッションから使われます。すでにあるセッションは、サインアウトするまで今のデスクトップのままです。そのデスクトップがこのコンピューターにないか古すぎる場合は、直すためのコマンドと一緒にそう表示します。`uvx rdp-kit-server desktop` だけを実行すると、今どれを選んでいるかを表示します。**KDE Plasma**（KWin 6.8以降）では、画面、キーとポインター、サイズ変更と複数のモニター、クリップボード（双方向のテキストと、自分のコンピューターからのファイル）、音、共有したドライブ、同じセッションへの再接続が使えます。KDE では、メインのモニターのデスクトップがウィンドウより少し小さくなることがあり（幅が最大7ピクセル、高さが1ピクセル）、その細い縁は黒いままです。まだできないこと：RDP のログインでロックされたデスクトップを解除すること。GPU がない場合、KWin は `/dev/udmabuf` を使ってソフトウェアで描画するため、自分のアカウントがそれを開ける必要があります。`ls -l /dev/udmabuf` でグループ（多くは `kvm`）を確認し、`sudo usermod -aG kvm $USER`（そのグループ名で）で自分を加えてから、サインアウトしてもう一度サインインしてください。 **sway**（1.12以降）：`uvx rdp-kit-server desktop sway` を実行します。画面、キーとポインター、サイズ変更と複数のモニター、クリップボード（双方向のテキストと、自分のコンピューターからのファイル）、音、共有したドライブ、同じセッションへの再接続が使えます。マウスポインターは画面の一部として送られるので、少しぼやけて見え、遅い接続では手の動きより少し遅れることがあります（GNOME と KDE では、自分のコンピューターがポインターを描きます）。wlroots を使うほかのコンポジターでも動くかもしれませんが、モニターは1つだけで、テストしているのは sway だけです。まだできないこと：RDP のログインでロックされたデスクトップを解除すること。
+- **デスクトップを選ぶ：** セッションマネージャーが始めるセッション（`install --mode headless` を実行した場合）は、別のものを選ばない限り GNOME です。`uvx rdp-kit-server desktop plasma`（または `sway`、`gnome`）を実行すると、次の新しいセッションから使われます。すでにあるセッションは、サインアウトするまで今のデスクトップのままです。そのデスクトップがこのコンピューターにないか古すぎる場合は、直すためのコマンドと一緒にそう表示します。`uvx rdp-kit-server desktop` だけを実行すると、今どれを選んでいるかを表示します。**KDE Plasma**（KWin 6.8以降）では、画面、キーとポインター、サイズ変更と複数のモニター、クリップボード（双方向のテキストと、自分のコンピューターからのファイル）、音、共有したドライブ、同じセッションへの再接続が使えます。KDE では、メインのモニターのデスクトップがウィンドウより少し小さくなることがあり（幅が最大7ピクセル、高さが1ピクセル）、その細い縁は黒いままです。まだできないこと：RDP のログインでロックされたデスクトップを解除すること。GPU がない場合、KWin は `/dev/udmabuf` を使ってソフトウェアで描画するため、自分のアカウントがそれを開ける必要があります。`ls -l /dev/udmabuf` でグループ（多くは `kvm`）を確認し、`sudo usermod -aG kvm $USER`（そのグループ名で）で自分を加えてから、サインアウトしてもう一度サインインしてください。 **sway**（1.12以降）：`uvx rdp-kit-server desktop sway` を実行します。画面、キーとポインター、サイズ変更と複数のモニター、クリップボード（双方向のテキストと、自分のコンピューターからのファイル）、音、共有したドライブ、同じセッションへの再接続が使えます。マウスポインターは画面の一部として送られるので、少しぼやけて見え、遅い接続では手の動きより少し遅れることがあります（GNOME と KDE では、自分のコンピューターがポインターを描きます）。wlroots を使うほかのコンポジターでも動くかもしれませんが、モニターは1つだけで、テストしているのは sway だけです。まだできないこと：RDP のログインでロックされたデスクトップを解除すること。
 - **自分の Plasma または sway：** このコンピューターで KDE Plasma または sway にすでにログインしている場合、セッションマネージャーはそのデスクトップをそのまま共有します。そのデスクトップ自身のモニターを使い、クライアントが拡大縮小します。このコンピューター自体の画面には操作がすべて表示されるので、その前にいる人は誰でも見たり操作したりできます。そのデスクトップがロックされていれば、ロック画面が表示されるので、そこでパスワードを入力します。RDP のログインでは KDE や sway のロックは解除できません。切断すると、接続したときにロックされていた KDE のデスクトップは再びロックされます。sway のデスクトップは自動ではロックされないので、コンピューターの前に誰かがいるかもしれない場合は、切断する前に自分でロックしてください。
 
 ---
@@ -571,9 +574,10 @@ Notre serveur peut tourner à côté de xrdp : essayez-le, et gardez xrdp comme 
 
 Ce qui change :
 
-- **Votre bureau :** vous entrez directement dans votre propre session GNOME. Pas d’écran de connexion xrdp ; pour
-  lancer KDE Plasma ou sway au lieu de GNOME, voir « Choisir votre bureau ». Sur un bureau X11 (Xfce, MATE…), install
-  partage le bureau sur lequel vous êtes connecté ; il ne lance pas de session X11 lui-même.
+- **Votre bureau :** vous entrez directement dans votre propre session GNOME. Elle doit être ouverte sur cet
+  ordinateur ; pour qu’elle soit lancée pour vous, comme avec xrdp, installez avec `--mode headless`. Pas d’écran de
+  connexion xrdp ; pour lancer KDE Plasma ou sway au lieu de GNOME, voir « Choisir votre bureau ». Sur un bureau X11
+  (Xfce, MATE…), install partage le bureau sur lequel vous êtes connecté ; il ne lance pas de session X11 lui-même.
 - **Les fichiers :** copiez-collez fichiers et images dans les deux sens, sous GNOME aussi (xrdp ne le fait que dans
   les sessions Xorg).
 - **Vos lecteurs :** un lecteur partagé par le client apparaît dans `~/RemoteDrives/<nom>` (xrdp :
@@ -602,9 +606,11 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
 
 ## Remarques
 
-- **Linux :** l’installation choisit le mode elle-même : sous GNOME, le gestionnaire de sessions (sessions possibles
-  avant toute connexion) ; sur un autre bureau, votre propre bureau. `--mode sesman|user-unit|headless` le choisit à
-  votre place.
+- **Linux :** l’installation choisit le mode elle-même. Sous GNOME, c’est le gestionnaire de sessions : vous pouvez vous
+  connecter tant que votre session est ouverte sur cet ordinateur. Pour vous connecter quand personne n’a ouvert de
+  session, par exemple après un redémarrage, lancez une fois `uvx rdp-kit-server install --mode headless` ; le serveur
+  démarre alors un bureau pour vous. Sur un autre bureau, l’installation partage votre propre bureau.
+  `--mode sesman|user-unit|headless` le choisit à votre place.
 - **macOS :** FreeRDP Shadow a besoin de deux autorisations, Enregistrement de l’écran et de l’audio système, et
   Accessibilité ; quand elles manquent et que vous êtes devant le Mac, install ouvre pour vous Réglages Système à ces
   deux endroits : autorisez-y FreeRDP Shadow. `doctor` signale ce qui manque encore. Signée avec un Developer ID : les
@@ -675,7 +681,7 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
   `sysctl net.ipv4.tcp_congestion_control` l’affiche), et `bbr` revient en arrière. Le serveur de votre propre bureau
   (`--mode user-unit`) ne peut pas le choisir par connexion : là, `--tcp-congestion bbr` affiche la commande pour le
   régler sur tout l’ordinateur.
-- **Choisir votre bureau :** une session que le gestionnaire de sessions lance pour vous est GNOME, sauf si vous en choisissez un autre : `uvx rdp-kit-server desktop plasma` (ou `sway`, ou `gnome`), et votre prochaine nouvelle session l’utilise ; une session que vous avez déjà garde son bureau jusqu’à ce que vous vous en déconnectiez. Si ce bureau manque ou est trop ancien ici, la commande le dit, avec la commande pour y remédier ; `uvx rdp-kit-server desktop` seul indique celui que vous avez. **KDE Plasma** (KWin 6.8 ou plus récent) a l’image, le clavier et le pointeur, le redimensionnement et plusieurs écrans, le presse-papiers (le texte dans les deux sens, et les fichiers venant de votre ordinateur), le son, vos lecteurs partagés et la reconnexion à la même session. Avec KDE, le bureau de l’écran principal peut être un peu plus petit que votre fenêtre : jusqu’à 7 pixels plus étroit et 1 pixel moins haut, et ce fin bord reste noir. Il n’a pas encore : le déverrouillage d’un bureau verrouillé par votre connexion RDP. Sans GPU, KWin dessine en logiciel grâce à `/dev/udmabuf`, et votre compte doit pouvoir l’ouvrir : `ls -l /dev/udmabuf` montre son groupe (souvent `kvm`) ; ajoutez-vous avec `sudo usermod -aG kvm $USER` (le nom de ce groupe), puis déconnectez-vous et reconnectez-vous. **sway** (1.12 ou plus récent) : `uvx rdp-kit-server desktop sway`. Il a l’image, le clavier et le pointeur, le redimensionnement et plusieurs écrans, le presse-papiers (le texte dans les deux sens, et les fichiers venant de votre ordinateur), le son, vos lecteurs partagés et la reconnexion à la même session. Le pointeur de la souris fait partie de l’image : il paraît un peu flou et peut suivre votre main avec un léger retard sur une connexion lente (sous GNOME et KDE, c’est votre propre ordinateur qui le dessine). D’autres compositeurs basés sur wlroots peuvent aussi marcher, avec un seul écran, mais seul sway est testé. Pas encore : le déverrouillage d’un bureau verrouillé par votre connexion RDP.
+- **Choisir votre bureau :** une session que le gestionnaire de sessions lance pour vous (après `install --mode headless`) est GNOME, sauf si vous en choisissez un autre : `uvx rdp-kit-server desktop plasma` (ou `sway`, ou `gnome`), et votre prochaine nouvelle session l’utilise ; une session que vous avez déjà garde son bureau jusqu’à ce que vous vous en déconnectiez. Si ce bureau manque ou est trop ancien ici, la commande le dit, avec la commande pour y remédier ; `uvx rdp-kit-server desktop` seul indique celui que vous avez. **KDE Plasma** (KWin 6.8 ou plus récent) a l’image, le clavier et le pointeur, le redimensionnement et plusieurs écrans, le presse-papiers (le texte dans les deux sens, et les fichiers venant de votre ordinateur), le son, vos lecteurs partagés et la reconnexion à la même session. Avec KDE, le bureau de l’écran principal peut être un peu plus petit que votre fenêtre : jusqu’à 7 pixels plus étroit et 1 pixel moins haut, et ce fin bord reste noir. Il n’a pas encore : le déverrouillage d’un bureau verrouillé par votre connexion RDP. Sans GPU, KWin dessine en logiciel grâce à `/dev/udmabuf`, et votre compte doit pouvoir l’ouvrir : `ls -l /dev/udmabuf` montre son groupe (souvent `kvm`) ; ajoutez-vous avec `sudo usermod -aG kvm $USER` (le nom de ce groupe), puis déconnectez-vous et reconnectez-vous. **sway** (1.12 ou plus récent) : `uvx rdp-kit-server desktop sway`. Il a l’image, le clavier et le pointeur, le redimensionnement et plusieurs écrans, le presse-papiers (le texte dans les deux sens, et les fichiers venant de votre ordinateur), le son, vos lecteurs partagés et la reconnexion à la même session. Le pointeur de la souris fait partie de l’image : il paraît un peu flou et peut suivre votre main avec un léger retard sur une connexion lente (sous GNOME et KDE, c’est votre propre ordinateur qui le dessine). D’autres compositeurs basés sur wlroots peuvent aussi marcher, avec un seul écran, mais seul sway est testé. Pas encore : le déverrouillage d’un bureau verrouillé par votre connexion RDP.
 - **Votre propre Plasma ou sway :** si vous êtes déjà connecté à KDE Plasma ou sway sur cet ordinateur, le gestionnaire
   de sessions partage ce bureau tel quel : avec ses propres écrans, que votre client met à l’échelle. L’écran de
   l’ordinateur lui-même montre tout ce que vous faites : toute personne devant lui peut le voir et s’en servir. Si ce
