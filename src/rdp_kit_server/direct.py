@@ -11,7 +11,6 @@ The same switches, defaults and words as on Linux (quic.py, webtransport.py). Wh
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -115,28 +114,25 @@ def link(options: list[str] | None, shadow: Path, user: str, system: str) -> tup
                 f"  {TOOL} install --bind <an address browsers reach> --enable-quic"], 1
     if not is_admin():
         return [needs_rights(system)], 1
-    return wt.link_lines(now.host, now.port, shadow / "webtransport" / "hashes.json",
-                         shadow / "shadow.crt", user)
+    files = shadow / "webtransport" / "hashes.json", shadow / "shadow.crt"
+    if now.host:
+        wt.wait_for(lambda: wt.made(*files))
+    return wt.link_lines(now.host, now.port, *files, user)
 
 
 def link_after_install(options: list[str] | None, shadow: Path, user: str, system: str,
-                       wait: float = 10.0) -> tuple[list[str], bool]:
+                       wait: float | None = None) -> tuple[list[str], bool]:
     """The end of the part of install that has the rights: the ready link itself, once the server has made its
     certificates (at its start), so a newcomer needs no second command. Nothing without WebTransport or
     without an address browsers reach. -> (the lines, whether the link is in them)"""
     now = of(options)
     if not (now.port and now.origins and now.host):
         return [], False
-    deadline = time.monotonic() + wait
-    while True:
-        lines, code = wt.link_lines(now.host, now.port, shadow / "webtransport" / "hashes.json",
-                                    shadow / "shadow.crt", user)
-        if code == 0:
-            return ["", "== The link for a browser on another computer (no gateway needed):", lines[-1]], True
-        if time.monotonic() >= deadline:
-            return ["", "== The link for a browser isn't ready yet: the server makes its certificates when it starts. "
-                    f"Once it runs, {ADMIN_WINDOWS + ': ' if system == 'windows' else ''}{link_command(system)}"], False
-        time.sleep(0.5)
+    files = shadow / "webtransport" / "hashes.json", shadow / "shadow.crt"
+    if wt.wait_for(lambda: wt.made(*files), wait):
+        return ["", wt.LINK_TITLE, wt.link_lines(now.host, now.port, *files, user)[0][-1]], True
+    return ["", "== The link for a browser isn't ready yet: the server makes its certificates when it starts. "
+            f"Once it runs, {ADMIN_WINDOWS + ': ' if system == 'windows' else ''}{link_command(system)}"], False
 
 
 def doctor_checks(where: lis.Listen, options: list[str] | None, shadow: Path, system: str) -> list[Check]:

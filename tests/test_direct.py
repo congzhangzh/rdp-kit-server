@@ -75,7 +75,7 @@ def pc(monkeypatch, tmp_path):
     monkeypatch.setattr(windows, "service_environment", lambda: [])
     monkeypatch.setattr(windows, "listens", lambda port, host="127.0.0.1": False)
     monkeypatch.setattr(windows, "wait_listens", lambda port, seconds, host="127.0.0.1": True)
-    monkeypatch.setattr(direct.time, "sleep", lambda s: None)
+    monkeypatch.setattr(wt.time, "sleep", lambda s: None)
     return m
 
 
@@ -86,7 +86,7 @@ def install(m, **switches):
 def certificates(folder, days=30):
     """What the server writes at its start: hashes.json and its TLS certificate."""
     (folder / "webtransport").mkdir(parents=True, exist_ok=True)
-    now = direct.time.time()
+    now = wt.time.time()
     (folder / "webtransport" / "hashes.json").write_text(json.dumps(
         {"validUntil": now + days * 86400, "hashes": [{"sha256": "ab" * 32, "notAfter": now + days * 86400}]}),
         encoding="utf-8")
