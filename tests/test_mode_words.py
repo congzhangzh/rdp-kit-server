@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from rdp_kit_server import cli, desktop, linux, prestart
+from rdp_kit_server import cli, desktop, drive, linux, prestart
 
 README = Path(__file__).parents[1] / "README.md"
 
@@ -44,11 +44,28 @@ def test_mode_headless_says_it_starts_a_desktop_and_which(gnome, monkeypatch, tm
     monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")  # install sets it for the new sessions
     assert cli.pick_mode("headless")[2] == headless("KDE Plasma")
     monkeypatch.setattr(cli.rec, "find", lambda: [SimpleNamespace(mode="sesman")])
-    assert cli.pick_mode("headless")[2] == headless("GNOME")  # an update sets nothing: the session manager's default
+    assert cli.pick_mode("headless")[2] == headless("KDE Plasma")  # after a plain install, the same
+    monkeypatch.setattr(linux, "_group_members", lambda group: ["mia"])
+    assert cli.pick_mode("headless")[2] == headless("GNOME")  # has sessions already: they stay the default's
     desktop.choose(tmp_path, "sway")
     assert cli.pick_mode("headless")[2] == headless("sway")
     monkeypatch.setattr(cli, "is_admin", lambda: True)  # sudo: root's home doesn't hold the user's choice
     assert cli.pick_mode("headless")[2].endswith("(--mode headless); choose which with uvx rdp-kit-server desktop")
+
+
+@pytest.mark.parametrize("admin", [False, True])
+def test_a_desktop_that_cant_start_here_is_never_promised(gnome, monkeypatch, admin):
+    monkeypatch.delenv("XDG_CURRENT_DESKTOP")  # over SSH or with sudo, no choice made
+    monkeypatch.setattr(cli, "is_admin", lambda: admin)
+    monkeypatch.setattr(drive, "distro", lambda: "apt")
+    have = {"plasma": (6, 8)}
+    monkeypatch.setattr(desktop, "version_of", have.get)
+    end = "; GNOME isn't installed here; choose a desktop with uvx rdp-kit-server desktop plasma"
+    assert cli.pick_mode("headless")[2].endswith(end)
+    have["gnome"] = (44, 0)
+    assert "; GNOME here is too old for it; choose a desktop with" in cli.pick_mode("headless")[2]
+    have.clear()
+    assert cli.pick_mode("headless")[2].endswith("; GNOME isn't installed here: sudo apt install gnome-shell")
 
 
 @pytest.mark.parametrize("word, name", [("KDE", "KDE Plasma"), ("sway:wlroots", "sway")])

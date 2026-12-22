@@ -45,16 +45,24 @@ def shared_line(name: str) -> str:
 
 
 def headless_line() -> str:
-    """Names the desktop a new session really gets: the choice, else the one this install sets, else GNOME."""
-    from rdp_kit_server import desktop
+    """Names the desktop a new session really gets: the choice, else the one this install sets, else GNOME; or one that
+    is there, when that one can't start here."""
+    from rdp_kit_server import desktop, drive
 
     line = "mode: session manager. When you aren't logged in on this computer, it starts a desktop for you (--mode headless)"
-    if is_admin():  # sudo: the choice is in the home of the user, not in root's
-        return f"{line}; choose which with {TOOL} desktop"
-    now = desktop.chosen(Path.home())
-    before = any(record.mode == "sesman" for record in rec.find())
-    word = now if now in desktop.WORDS else desktop_to_set("sesman", before, installing_user()) or "gnome"
-    return f"{line}; it is {desktop.NAMES[word]}, change it with {TOOL} desktop"
+    word = "gnome"
+    if not is_admin():  # with sudo the choice is in the home of the user, not in root's
+        now = desktop.chosen(Path.home())
+        before = any(record.mode == "sesman" for record in rec.find())
+        word = now if now in desktop.WORDS else \
+            desktop_to_set("sesman", True, before, installing_user()) or "gnome"
+    name, stops = desktop.NAMES[word], desktop.readiness(word, drive.distro())
+    if not stops:
+        return f"{line}; " + (f"choose which with {TOOL} desktop" if is_admin() else
+                              f"it is {name}, change it with {TOOL} desktop")
+    why = f"{name} isn't installed here" if desktop.version_of(word) is None else f"{name} here is too old for it"
+    there = next((w for w in desktop.WORDS if w != word and desktop.readiness(w, drive.distro()) is None), None)
+    return f"{line}; {why}" + (f"; choose a desktop with {TOOL} desktop {there}" if there else f": {stops.fix}")
 
 
 def sesman_line(name: str) -> str:
@@ -126,11 +134,17 @@ def pick_by_desktop() -> tuple[str, bool, str]:
     return "sesman", False, sesman_line(name)
 
 
-def desktop_to_set(mode: str, before, who: str) -> str | None:
-    """The desktop install chooses for this user's new sessions (the PO, 2026-12-22): a first install of
-    the session manager on KDE Plasma or sway, for the user who runs it; never at an update, never root's."""
-    if not sys.platform.startswith("linux") or mode != "sesman" or before or who == "root" or is_admin():
+def desktop_to_set(mode: str, headless: bool, before, who: str) -> str | None:
+    """The desktop install chooses for this user's new sessions (the PO, 2026-12-22): on KDE Plasma or sway, for the
+    user who runs it, when the session manager is installed first, or when --mode headless lets this user have such
+    sessions for the first time; an update never changes the sessions a person already gets. Never root's."""
+    if not sys.platform.startswith("linux") or mode != "sesman" or who == "root" or is_admin():
         return None
+    if before:
+        from rdp_kit_server.linux import HEADLESS, _group_members
+
+        if not headless or who in _group_members(HEADLESS):
+            return None
     from pathlib import Path
 
     from rdp_kit_server import desktop
@@ -263,7 +277,7 @@ def cmd_install(args) -> int:
         say(f"--disable-h264: {codecs.H264_OFF}")
     elif video.get("h264_chroma") == 444 and system_name() in codecs.H264_444:
         say(f"--enable-h264={args.h264}: {codecs.H264_444[system_name()]}")
-    new_desktop = desktop_to_set(mode, before, who)
+    new_desktop = desktop_to_set(mode, headless, before, who)
     if args.dry_run:
         code = dry_run(p, args, mode, server, asked, who, headless_user)
         if new_desktop and code == 0:

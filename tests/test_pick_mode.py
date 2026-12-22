@@ -110,20 +110,31 @@ def home(monkeypatch, tmp_path):
 def test_install_sets_it_for_a_first_install_only(here, home):
     here("KDE", version=(6, 8))
     ask = cli.desktop_to_set
-    assert ask("sesman", None, "mia") == "plasma"
-    assert ask("sesman", SimpleNamespace(mode="sesman"), "mia") is None  # an update
-    assert ask("user-unit", None, "mia") is None
-    assert ask("sesman", None, "root") is None
+    assert ask("sesman", False, None, "mia") == "plasma"
+    assert ask("sesman", False, SimpleNamespace(mode="sesman"), "mia") is None  # an update
+    assert ask("user-unit", False, None, "mia") is None
+    assert ask("sesman", False, None, "root") is None
     here("KDE", version=(6, 7))
-    assert ask("sesman", None, "mia") is None  # too old for a session
+    assert ask("sesman", False, None, "mia") is None  # too old for a session
     here("GNOME", version=(48, 0))
-    assert ask("sesman", None, "mia") is None  # the default already
+    assert ask("sesman", False, None, "mia") is None  # the default already
+
+
+def test_the_first_time_a_person_gets_sessions_sets_it_at_an_update_too(here, home, monkeypatch):
+    here("KDE", version=(6, 8))
+    ask, installed = cli.desktop_to_set, SimpleNamespace(mode="sesman")
+    assert ask("sesman", True, installed, "mia") == "plasma"  # plain install, now --mode headless
+    choice.choose(home, "gnome")
+    assert ask("sesman", True, installed, "mia") is None  # a choice wins
+    choice.path(home).unlink()
+    monkeypatch.setattr("rdp_kit_server.linux._group_members", lambda group: ["mia"])
+    assert ask("sesman", True, installed, "mia") is None  # has such sessions already
 
 
 def test_root_for_somebody_else_writes_nothing(here, home, monkeypatch):
     here("KDE", version=(6, 8))
     monkeypatch.setattr(cli, "is_admin", lambda: True)
-    assert cli.desktop_to_set("sesman", None, "mia") is None
+    assert cli.desktop_to_set("sesman", False, None, "mia") is None
 
 
 @pytest.mark.parametrize("word", ["gnome\n", "sway\n", ""])
@@ -131,7 +142,7 @@ def test_a_choice_that_is_there_stays(here, home, word):
     here("KDE", version=(6, 8))
     choice.path(home).parent.mkdir(parents=True)
     choice.path(home).write_text(word, encoding="utf-8")
-    assert cli.desktop_to_set("sesman", None, "mia") is None
+    assert cli.desktop_to_set("sesman", False, None, "mia") is None
 
 
 def test_uninstall_takes_back_only_what_install_wrote(home):
