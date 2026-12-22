@@ -108,6 +108,15 @@ names it to the server by itself: the first `--bind` address other computers rea
 it, and `--web-host auto` goes back to the `--bind` address. With only 127.0.0.1 (the SSH way) the page stays on the
 gateway, with no wait. `doctor` says the address.
 
+On **Windows and macOS** the same command turns QUIC on, and browsers connect directly from the first time. The session
+manager, the pre-start list and the first connection through TCP or the gateway described above are for Linux only. Install
+prints a ready link near its end: open it in a browser on the other computer. To see it again, run
+`uvx rdp-kit-server link` in an administrator's PowerShell on Windows, or `sudo uvx rdp-kit-server link` on a Mac: only
+administrators can read the server's certificates. Windows Firewall usually keeps other computers out: add
+`--open-firewall` to the install command and it lets TCP and UDP in on that port, on private and domain networks only. If
+Windows treats your network as public, `doctor` says so and shows the command that changes it. If the Mac's own firewall
+is on, the same switch lets the server in.
+
 ## Reach it by an ID, through a hub of your own (Linux, a preview)
 
 No VPN, no address to remember and no router settings at the computer you reach. One of your Linux
@@ -319,6 +328,8 @@ uvx rdp-kit-server install --bind <这台电脑在那个网络里的地址> --en
 
 UDP 不能穿过 SSH 隧道，所以网页只在浏览器能通过 UDP 到达的地址上使用 WebTransport。这个地址由工具自己告诉服务器：取 `--bind` 里第一个其他电脑能到达的地址（mesh 或局域网地址）。`--web-host <名称>` 可以指定另一个地址，用于工具看不到的路径（NAT 或端口转发）；更新时会保留它，`--web-host auto` 则改回 `--bind` 的地址。只有 127.0.0.1 时（SSH 的用法），网页一直走网关，不会等待。`doctor` 会显示这个地址。
 
+在 **Windows 和 macOS** 上，用同一条命令打开 QUIC，浏览器从第一次起就能直接连接。上面说的会话管理器、预启动名单，以及第一次连接要走 TCP 或网关，都只适用于 Linux。install 快结束时会打印一个现成的链接：在另一台电脑的浏览器里打开它就行。想再看一次：Windows 上在管理员 PowerShell 里运行 `uvx rdp-kit-server link`，Mac 上运行 `sudo uvx rdp-kit-server link`，因为只有管理员能读取服务器的证书。Windows 防火墙通常会挡住其他电脑：在 install 命令后加上 `--open-firewall`，它就会在那个端口上放行 TCP 和 UDP，只限专用网络和域网络。如果 Windows 把你的网络当作公用网络，`doctor` 会指出来，并给出更改它的命令。如果 Mac 自带的防火墙开着，同一个开关会让它放行服务器。
+
 ## 用 ID 连接，通过你自己的 hub（Linux，预览版）
 
 不需要 VPN，不用记地址，被连接的电脑也不用改路由器设置。你的一台 Linux 电脑运行 hub（中转站），其他设备必须能访问它的 UDP 端口 3395（如果它在家用路由器后面，请在那里开放这一个端口）。所有数据都经过 hub，网络必须允许 UDP。
@@ -449,6 +460,8 @@ uvx rdp-kit-server install --bind <そのネットワークでのこのコンピ
 Webクライアントも、WebTransportとして同じUDPポートでQUICでつながります。間にゲートウェイは入りません。`--enable-quic`と一緒に有効になり(専用のスイッチはありません)、Webクライアント自身のページで使えます。`--web-origins https://rdp.example.org`でほかのページを指定できます(カンマ区切り)。使えるのはhttpsのページか、このコンピューター上のページ(http://localhost)だけです。ブラウザーの決まりです。まずゲートウェイ経由で一度接続すると、サーバーがポートと証明書をページに伝え、次の接続からは自動でWebTransportを使います(ページの詳細設定の「自動」は、失敗するとゲートウェイに戻り、理由を表示します)。サーバーは一年分の証明書を持ち、自分で更新します。`doctor`が有効期限を表示します。
 
 UDPはSSHトンネルを通らないので、ページがWebTransportを使うのは、ブラウザーがUDPで届くアドレスだけです。このアドレスはツールが自分でサーバーに伝えます。`--bind`のうち、ほかのコンピューターから届く最初のアドレス(メッシュやLANのアドレス)です。`--web-host <名前>`で別のアドレスを指定できます。ツールから見えない経路(NATやポート転送)のためです。更新しても保たれ、`--web-host auto`で`--bind`のアドレスに戻ります。127.0.0.1だけのとき(SSHの使い方)は、ページはゲートウェイのままで、待ち時間はありません。`doctor`がアドレスを表示します。
+
+**WindowsとmacOS**でも同じコマンドでQUICが有効になり、ブラウザーは最初から直接つながります。上で説明したセッションマネージャー、事前起動の一覧、最初の接続がTCPやゲートウェイを通ることは、Linuxだけの話です。installは終わり近くに、そのまま使えるリンクを表示します。別のコンピューターのブラウザーで開いてください。もう一度見るには、Windowsでは管理者のPowerShellで`uvx rdp-kit-server link`を、Macでは`sudo uvx rdp-kit-server link`を実行します。サーバーの証明書を読めるのは管理者だけだからです。Windowsファイアウォールは、ふつうほかのコンピューターからの接続を止めます。installのコマンドに`--open-firewall`を付けると、そのポートのTCPとUDPを、プライベートネットワークとドメインネットワークに限って通します。Windowsがネットワークをパブリックとして扱っている場合は、`doctor`がそれを知らせ、変更するコマンドを表示します。Mac自身のファイアウォールがオンのときは、同じスイッチでサーバーが許可されます。
 
 ## ID で接続する：自分のハブを通して（Linux、プレビュー版）
 
@@ -623,6 +636,16 @@ en UDP. L’outil la donne lui-même au serveur : la première adresse de `--bin
 pas (un NAT ou une redirection de port) ; une mise à jour la garde, et `--web-host auto` revient à l’adresse de
 `--bind`. Avec seulement 127.0.0.1 (la façon SSH), la page reste sur la passerelle, sans attente. `doctor` dit
 l’adresse.
+
+Sous **Windows et macOS**, la même commande active QUIC, et les navigateurs se connectent directement dès la première
+fois. Le gestionnaire de sessions, la liste de prédémarrage et la première connexion en TCP ou par la passerelle, décrits
+plus haut, ne concernent que Linux. Vers la fin, install affiche un lien prêt à l’emploi : ouvrez-le dans un navigateur
+sur l’autre ordinateur. Pour le revoir, lancez `uvx rdp-kit-server link` dans un PowerShell administrateur sous Windows,
+ou `sudo uvx rdp-kit-server link` sur un Mac : seuls les administrateurs peuvent lire les certificats du serveur. Le
+pare-feu de Windows bloque en général les autres ordinateurs : ajoutez `--open-firewall` à la commande d’installation, et
+il laisse entrer TCP et UDP sur ce port, sur les réseaux privés et de domaine seulement. Si Windows considère votre réseau
+comme public, `doctor` le signale et donne la commande pour le changer. Si le pare-feu du Mac est actif, la même option
+laisse entrer le serveur.
 
 ## S'y connecter par un ID, à travers votre propre hub (Linux, version préliminaire)
 
