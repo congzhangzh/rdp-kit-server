@@ -98,7 +98,8 @@ there's no QUIC.
 The web client connects over QUIC too, as WebTransport, on the same UDP port: no gateway in between. It comes with
 `--enable-quic` (no switch of its own), for the web client's own page; `--web-origins https://rdp.example.org` names
 other pages (comma separated). Only https pages, or a page on this computer (http://localhost), can use it: a
-browser's rule. While your desktop session runs, install ends with a ready link: open it in a browser on the other
+browser's rule. Your browser may ask whether the page may reach your local network. Choose Allow: your server is
+there. While your desktop session runs, install ends with a ready link: open it in a browser on the other
 computer, and it connects directly from the first time (`uvx rdp-kit-server link` shows it again, or says what is
 missing). A connection through the gateway does it too: the server tells the page its port and certificates, and the
 next connects use WebTransport by themselves (Automatic, in the page's Advanced settings, falls back to the gateway
@@ -326,7 +327,7 @@ uvx rdp-kit-server install --bind <这台电脑在那个网络里的地址> --en
 
 一个端口通用：服务器在它的 TCP 端口（3388）的 UDP 上接收 QUIC，和 RDP 自己的 UDP 共用，地址就是它监听 TCP 的那些地址，所以只要转发这一个端口的 TCP 和 UDP 就够了。以前装在 UDP 3387（QUIC 以前的端口）上的，更新时会自动移到这个统一的端口；还在连 3387 的旧版客户端会改用 TCP 连接，所以客户端也请一起更新（用 `--enable-quic=<端口>` 可以让 QUIC 用另一个端口）。在 RDP Kit Client 里勾选**服务器支持时使用 QUIC**（“高级”页）；客户端会在连接本身的端口上尝试 QUIC，那里没有回应时照旧用 TCP 连接。使用会话管理器时，QUIC 连接也能启动你的桌面，重启或注销之后也一样：一个不带桌面的小服务器在等你，登录成功后才启动桌面。为此，你自己的后台服务（`systemctl --user`）从电脑启动时就开始运行，注销后也继续运行；`--enable-quic=off` 会把这一点也关掉。刚装好的电脑，最初的第一次连接走 TCP（请用“自动”）；同一台电脑上还有别的账户使用或可以使用我们的服务器时，或者你的主目录在登录之前是锁着的，重启或注销后的第一次连接也走 TCP。会话管理器的安装会把你加入它的预启动名单（`/etc/freerdp/sesman/prestart`，每行一个用户名），这样在你的桌面会话运行时它就先启动你的服务器，重启后的第一次连接也走 QUIC（需要 RDP 自己的 UDP：`--enable-quic` 会一起打开它，除非你用过 `--disable-udp`；`--disable-prestart` 不加入，卸载只删掉你那一行；`doctor` 显示名单上有谁）。`doctor` 会显示 “QUIC on UDP 3388, ..., the one port with TCP”，有防火墙运行时还会给出放行的命令（`--open-firewall` 会替你做）。使用会话管理器时，同一时间只有一个用户能用 QUIC：其他用户的会话照旧用 TCP。QUIC 用 BBR 发送：在有丢包的线路上画面保持流畅，但在和别人的下载共用的慢速线路上会占去大部分带宽；客户端加上 `/quic-cc:cubic` 就会给它们留出余地。`--enable-quic=off` 可以再关掉它。使用 `--socket` 时没有 QUIC。
 
-网页客户端也通过 QUIC 连接，用的是 WebTransport，在同一个 UDP 端口上，中间不经过网关。它随 `--enable-quic` 一起打开（没有单独的开关），供网页客户端自己的页面使用；`--web-origins https://rdp.example.org` 可以指定其他页面（用逗号分隔）。只有 https 页面，或这台电脑上的页面（http://localhost），才能使用它：这是浏览器的规定。在你的桌面会话运行时，install 最后会给出一个现成的链接：在另一台电脑的浏览器里打开它，从第一次起就直接连接（`uvx rdp-kit-server link` 会再显示一次，或者说明还缺什么）。通过网关连接一次也可以：服务器会把它的端口和证书告诉页面，之后的连接就会自己使用 WebTransport（页面“高级”设置里的“自动”在失败时退回网关，并说明原因）。服务器保存一年的证书，并自己更新；`doctor` 会显示证书的有效期。
+网页客户端也通过 QUIC 连接，用的是 WebTransport，在同一个 UDP 端口上，中间不经过网关。它随 `--enable-quic` 一起打开（没有单独的开关），供网页客户端自己的页面使用；`--web-origins https://rdp.example.org` 可以指定其他页面（用逗号分隔）。只有 https 页面，或这台电脑上的页面（http://localhost），才能使用它：这是浏览器的规定。浏览器可能会问是否允许这个网页访问你的本地网络。请选“允许”：你的服务器就在那里。在你的桌面会话运行时，install 最后会给出一个现成的链接：在另一台电脑的浏览器里打开它，从第一次起就直接连接（`uvx rdp-kit-server link` 会再显示一次，或者说明还缺什么）。通过网关连接一次也可以：服务器会把它的端口和证书告诉页面，之后的连接就会自己使用 WebTransport（页面“高级”设置里的“自动”在失败时退回网关，并说明原因）。服务器保存一年的证书，并自己更新；`doctor` 会显示证书的有效期。
 
 UDP 不能穿过 SSH 隧道，所以网页只在浏览器能通过 UDP 到达的地址上使用 WebTransport。这个地址由工具自己告诉服务器：取 `--bind` 里第一个其他电脑能到达的地址（mesh 或局域网地址）。`--web-host <名称>` 可以指定另一个地址，用于工具看不到的路径（NAT 或端口转发）；更新时会保留它，`--web-host auto` 则改回 `--bind` 的地址。只有 127.0.0.1 时（SSH 的用法），网页一直走网关，不会等待。`doctor` 会显示这个地址。
 
@@ -459,7 +460,7 @@ uvx rdp-kit-server install --bind <そのネットワークでのこのコンピ
 
 ひとつのポートですべて:サーバーはTCPポート(3388)のUDPでQUICを受け、RDP自身のUDPと共有します。アドレスはTCPで待ち受けているものと同じなので、そのひとつのポートのTCPとUDPを転送すれば十分です。以前のQUICのポートUDP 3387で入れていたものは、更新するとひとつのポートに自動で移ります。まだ3387につなぐ古いクライアントはTCPで接続するので、クライアントも更新してください(`--enable-quic=<ポート>`でQUICを別のポートにできます)。RDP Kit Clientで**サーバーが対応していればQUICを使う**にチェックを入れます(「詳細」タブ)。クライアントは接続そのもののポートでQUICを試し、応答がなければこれまでどおりTCPで接続します。セッションマネージャーでは、QUICの接続でもデスクトップを起動できます。再起動やログアウトの後も同じです。デスクトップなしの小さなサーバーが待っていて、ログインに成功してからデスクトップを起動します。そのため、あなた自身のバックグラウンドサービス(`systemctl --user`)がコンピューターの起動時から動き、ログアウトの後も動き続けます。`--enable-quic=off`でこれも止まります。設定したばかりのコンピューターへの最初の接続はTCPです(「自動」を使ってください)。同じコンピューターで別のアカウントも私たちのサーバーを使う(または使える)場合や、ホームフォルダーがログインするまでロックされている場合は、再起動やログアウトの後の最初の接続もTCPです。セッションマネージャーのインストールは、あなたを事前起動リスト(`/etc/freerdp/sesman/prestart`、1行に1ユーザー名)に加えます。デスクトップセッションが動いている間にサーバーを先に起動するので、再起動後の最初の接続からQUICになります(RDP自身のUDPが必要ですが、`--disable-udp`を選んでいなければ`--enable-quic`が一緒にオンにします。`--disable-prestart`で加えません。アンインストールはあなたの行だけを消します。`doctor`がリストにいる人を表示します)。`doctor`は「QUIC on UDP 3388, ..., the one port with TCP」と表示し、ファイアウォールが動いていれば、通すコマンドも示します(`--open-firewall`を付ければ代わりに行います)。セッションマネージャーでは、QUICを使えるのは一度に一人のユーザーだけです。ほかのユーザーのセッションはTCPのままです。QUICはBBRで送ります。パケットが失われる回線でも映像は滑らかですが、ほかの人のダウンロードと共有する遅い回線では帯域の大半を使います。クライアントに`/quic-cc:cubic`を付ければ、ほかの通信に余地を残せます。`--enable-quic=off`で再びオフにできます。`--socket`ではQUICは使えません。
 
-Webクライアントも、WebTransportとして同じUDPポートでQUICでつながります。間にゲートウェイは入りません。`--enable-quic`と一緒に有効になり(専用のスイッチはありません)、Webクライアント自身のページで使えます。`--web-origins https://rdp.example.org`でほかのページを指定できます(カンマ区切り)。使えるのはhttpsのページか、このコンピューター上のページ(http://localhost)だけです。ブラウザーの決まりです。デスクトップセッションが動いていれば、installは最後にそのまま使えるリンクを表示します。別のコンピューターのブラウザーで開くと、最初から直接つながります(`uvx rdp-kit-server link`でもう一度表示するか、足りないものを示します)。ゲートウェイ経由で一度接続しても同じです。サーバーがポートと証明書をページに伝え、次の接続からは自動でWebTransportを使います(ページの詳細設定の「自動」は、失敗するとゲートウェイに戻り、理由を表示します)。サーバーは一年分の証明書を持ち、自分で更新します。`doctor`が有効期限を表示します。
+Webクライアントも、WebTransportとして同じUDPポートでQUICでつながります。間にゲートウェイは入りません。`--enable-quic`と一緒に有効になり(専用のスイッチはありません)、Webクライアント自身のページで使えます。`--web-origins https://rdp.example.org`でほかのページを指定できます(カンマ区切り)。使えるのはhttpsのページか、このコンピューター上のページ(http://localhost)だけです。ブラウザーの決まりです。ブラウザーが、このページにローカルネットワークへのアクセスを許可するか尋ねることがあります。「許可」を選んでください。サーバーはそこにあります。デスクトップセッションが動いていれば、installは最後にそのまま使えるリンクを表示します。別のコンピューターのブラウザーで開くと、最初から直接つながります(`uvx rdp-kit-server link`でもう一度表示するか、足りないものを示します)。ゲートウェイ経由で一度接続しても同じです。サーバーがポートと証明書をページに伝え、次の接続からは自動でWebTransportを使います(ページの詳細設定の「自動」は、失敗するとゲートウェイに戻り、理由を表示します)。サーバーは一年分の証明書を持ち、自分で更新します。`doctor`が有効期限を表示します。
 
 UDPはSSHトンネルを通らないので、ページがWebTransportを使うのは、ブラウザーがUDPで届くアドレスだけです。このアドレスはツールが自分でサーバーに伝えます。`--bind`のうち、ほかのコンピューターから届く最初のアドレス(メッシュやLANのアドレス)です。`--web-host <名前>`で別のアドレスを指定できます。ツールから見えない経路(NATやポート転送)のためです。更新しても保たれ、`--web-host auto`で`--bind`のアドレスに戻ります。127.0.0.1だけのとき(SSHの使い方)は、ページはゲートウェイのままで、待ち時間はありません。`doctor`がアドレスを表示します。
 
@@ -627,7 +628,8 @@ autres ; `/quic-cc:cubic` côté client leur laisse de la place. `--enable-quic=
 Le client web se connecte aussi en QUIC, en WebTransport, sur le même port UDP : sans passerelle. Il vient avec
 `--enable-quic` (pas d’interrupteur à lui), pour la page du client web ; `--web-origins https://rdp.example.org` nomme
 d’autres pages (séparées par des virgules). Seules les pages https, ou une page sur cet ordinateur
-(http://localhost), peuvent l’utiliser : c’est une règle des navigateurs. Quand votre session de bureau
+(http://localhost), peuvent l’utiliser : c’est une règle des navigateurs. Votre navigateur peut
+demander si la page peut accéder à votre réseau local. Choisissez « Autoriser » : votre serveur s’y trouve. Quand votre session de bureau
 tourne, install se termine par un lien prêt à l’emploi : ouvrez-le dans un navigateur sur l’autre ordinateur, et il se
 connecte directement dès la première fois (`uvx rdp-kit-server link` le montre à nouveau, ou dit ce qui manque). Une
 connexion par la passerelle convient aussi : le serveur donne à la page son port et ses certificats, et les connexions suivantes passent en WebTransport d’elles-mêmes
