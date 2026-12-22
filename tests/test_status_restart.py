@@ -7,6 +7,8 @@ the platform's own restart with rights where install needed them, and the server
 
 from __future__ import annotations
 
+import os
+import signal
 import subprocess
 
 import pytest
@@ -65,21 +67,76 @@ def test_restart_of_the_users_own_desktop_needs_no_rights(linux_cli, capsys):
     assert "Restarted: the server is running again, listening on 127.0.0.1:3388." in capsys.readouterr().out
 
 
-def _while_stopped(ran, start):
+SESMAN = "freerdp-shadow-sesman.service"
+
+
+def _while_stopped(ran):
     """The users' idle servers stop between the session manager's stop and its start: it gives QUIC to the one
     that runs at its start, and looks again only 10 s later."""
-    unit = "freerdp-shadow-sesman.service"
-    return ran.index(["systemctl", "stop", unit]) < ran.index(["idle"]) < ran.index(["systemctl", *start, unit])
+    return ran.index(["systemctl", "stop", SESMAN]) < ran.index(["idle"]) < ran.index(["systemctl", "start", SESMAN])
+
+
+def _update(u):
+    u.linux.install("sesman", None, u.server, for_user="alice", udp=True)
+
+
+def _rollback(u):
+    u.linux.rollback(u.linux.back_plan("sesman"))
+
+
+def _restart(u):
+    u.linux.restart(rec.load(u.tmp / "system"))
+
+
+@pytest.fixture(params=[_update, _rollback, _restart])
+def again(request, linux_cli):
+    """What stops the session manager and starts it again, after an install and an update."""
+    u = linux_cli
+    u.linux.install("sesman", None, u.server, for_user="alice")
+    if request.param is not _update:
+        _update(u)
+    u.ran.clear()
+    return lambda: request.param(u)
 
 
 @linux_only
-def test_an_update_stops_idle_users_before_the_session_manager_starts(linux_cli, monkeypatch):
+def test_idle_users_stop_before_the_session_manager_starts(linux_cli, again, monkeypatch):
     u = linux_cli
-    u.linux.install("sesman", None, u.server, for_user="alice")
     monkeypatch.setattr(u.linux, "stop_idle_shadows", lambda table=None, why="update": u.ran.append(["idle"]))
-    u.ran.clear()
-    u.linux.install("sesman", None, u.server, for_user="alice", udp=True)
-    assert _while_stopped(u.ran, ["enable", "--now"])
+    again()
+    assert _while_stopped(u.ran)
+
+
+@linux_only
+def test_the_server_starts_again_when_the_step_between_fails(linux_cli, again, monkeypatch):
+    u = linux_cli
+
+    def fails(table=None, why="update"):
+        u.ran.append(["idle"])
+        raise OSError("the terminal is gone")
+
+    monkeypatch.setattr(u.linux, "stop_idle_shadows", fails)
+    with pytest.raises(OSError):
+        again()
+    assert _while_stopped(u.ran)
+
+
+@linux_only
+@pytest.mark.parametrize("name", ["SIGINT", "SIGQUIT", "SIGHUP", "SIGTERM"])
+def test_no_signal_comes_between_the_stop_and_the_start(linux_cli, again, monkeypatch, name):
+    u, number = linux_cli, getattr(signal, name)
+    before = signal.getsignal(number)
+
+    def closed(table=None, why="update"):
+        os.kill(os.getpid(), number)  # a Ctrl-C, a closed terminal
+        # what systemctl gets from us: ignored there too
+        assert subprocess.run(["sh", "-c", f"kill -{name[3:]} $$; echo alive"], capture_output=True,
+                              encoding="utf-8").stdout == "alive\n"
+        u.ran.append(["idle"])
+
+    monkeypatch.setattr(u.linux, "stop_idle_shadows", closed)
+    again()
+    assert _while_stopped(u.ran) and signal.getsignal(number) == before
 
 
 @linux_only
@@ -92,7 +149,7 @@ def test_restart_of_the_session_manager_asks_for_rights_once_and_restarts_idle_u
     u.ran.clear()
     assert cli.main(["restart"]) == 0
     assert u.asked and u.asked[0][0] == ["_do", "restart", "--mode", "sesman"]
-    assert stopped == ["restart"] and _while_stopped(u.ran, ["start"])
+    assert stopped == ["restart"] and _while_stopped(u.ran)
 
 
 @linux_only

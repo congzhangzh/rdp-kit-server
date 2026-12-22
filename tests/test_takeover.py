@@ -58,6 +58,26 @@ def test_only_idle_shadow_servers_are_stopped(box, monkeypatch, capsys):
     assert "had no client: stopped, it starts with the new settings at the next connection" in capsys.readouterr().out
 
 
+@linux_only
+def test_the_wait_for_clients_is_one_for_all_users(box, monkeypatch, capsys):
+    """Nobody can log in while it waits: two users with a client that stays cost 3 s, not 6."""
+    linux = box.linux
+    table = BUSY.splitlines()[:1]
+    for uid in (0, 1):  # root and daemon, on every Linux
+        sock = box.tmp / "run-user" / str(uid) / linux.SHADOW_SOCKET
+        sock.parent.mkdir(parents=True)
+        sock.write_text("", encoding="utf-8")
+        table += BUSY.replace(SOCK, str(sock)).splitlines()[1:3]
+    monkeypatch.setattr(linux, "PROC_NET_UNIX", box.tmp / "unix")
+    linux.PROC_NET_UNIX.write_text("\n".join(table) + "\n", encoding="utf-8")
+    clock = [100.0]
+    monkeypatch.setattr(linux.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(linux.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    linux.stop_idle_shadows()
+    assert clock[0] == 103.0 and not any("stop" in c for c in box.ran)
+    assert capsys.readouterr().out.count("shadow server had a client") == 2
+
+
 # --- C7 -------------------------------------------------------------------------------------
 
 PIN = "[Service]\nExecStart=\nExecStart=/opt/freerdp-host/bin/freerdp-shadow-sesman -- /gfx-av1\n"

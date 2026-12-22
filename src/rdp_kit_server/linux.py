@@ -19,9 +19,11 @@ import posixpath
 import pwd
 import re
 import shutil
+import signal
 import socket
 import stat
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -1115,9 +1117,30 @@ def apply(p: Plan) -> rec.Record:
         fw.open_port(record, listen, udp, p.quic)
     # a user-unit install's --open-firewall is its own step with root rights (firewall_step), after this
     if mode == "sesman" and old:
-        stop_idle_shadows()
+        with _started_after(scope, unit):
+            stop_idle_shadows()
     _start(scope, unit, mode, listen)
     return record
+
+
+@contextmanager
+def _started_after(scope: str, unit: str):
+    """For a step while the server is stopped: however the step ends, the server starts again, or a person who
+    works on this computer from elsewhere is locked out. Ctrl-C, a terminal that closes (SIGHUP) and SIGTERM
+    are ignored until then, by systemctl too, which inherits that; and nothing is printed before the start: to
+    a terminal that is gone it would raise."""
+    kept = {s: signal.signal(s, signal.SIG_IGN)
+            for s in (signal.SIGINT, signal.SIGQUIT, signal.SIGHUP, signal.SIGTERM)}
+    try:
+        try:
+            yield
+        finally:
+            run([*_systemd(scope), "daemon-reload"], check=False, quiet=True)
+            run([*_systemd(scope), "reset-failed", unit], check=False, quiet=True)  # a start limit hit earlier
+            run([*_systemd(scope), "start", unit], quiet=True)
+    finally:
+        for s, was in kept.items():
+            signal.signal(s, was if was is not None else signal.SIG_DFL)
 
 
 def _start(scope: str, unit: str, mode: str, listen: lis.Listen) -> None:
@@ -1382,12 +1405,12 @@ def restart(record: rec.Record) -> None:
     scope, unit, _ = _scope_unit(record)
     where = lis.of(record)
     say(f"== restarting {unit}")
-    run([*_systemd(scope), "reset-failed", unit], check=False, quiet=True)  # a start limit hit earlier
     if record.mode == "sesman":
-        run([*_systemd(scope), "stop", unit], check=False)
-        stop_idle_shadows(why="restart")
-        run([*_systemd(scope), "start", unit])
+        with _started_after(scope, unit):
+            run([*_systemd(scope), "stop", unit], check=False)
+            stop_idle_shadows(why="restart")
     else:
+        run([*_systemd(scope), "reset-failed", unit], check=False, quiet=True)  # a start limit hit earlier
         run([*_systemd(scope), "restart", unit])
     if not _wait_listen(where, 15):
         raise Stop(f"{unit} started but does not listen on {where.text()}: {TOOL} doctor")
@@ -1501,7 +1524,8 @@ def rollback(b: Back) -> rec.Record:
     say(f"== Your saved choices from {since} are back. FreeRDP {b.live.server_version} is kept: `{TOOL} rollback` "
         "again brings it back.")
     if b.mode == "sesman":
-        stop_idle_shadows()
+        with _started_after(b.scope, b.unit):
+            stop_idle_shadows()
     _start(b.scope, b.unit, b.mode, now)
     say(f"== The server is running, listening on {now.text()}.")
     if any(i["kind"] == "camera-file" for i in b.removed):
@@ -2023,6 +2047,9 @@ def quic_connected(listen: lis.Listen) -> int:
     return count
 
 
+RELAYS_END = 3.0  # seconds, for all users together
+
+
 def stop_idle_shadows(table: str | None = None, why: str = "update") -> None:
     """After an update of the session manager: each user's shadow server with no client is
     stopped, so the session manager starts it at the next connection with the new arguments
@@ -2031,7 +2058,8 @@ def stop_idle_shadows(table: str | None = None, why: str = "update") -> None:
 
     Called while the session manager is stopped: at its start it hands QUIC to the user's server that
     runs then, and looks again only 10 s later. One stopped after that start left browsers without a
-    server for those 10 s."""
+    server for those 10 s. Nobody can log in meanwhile, so the wait below is one for all users."""
+    servers: list[tuple[str, Path]] = []
     for uid_dir in sorted(RUN_USER.glob("[0-9]*")):
         sock = uid_dir / SHADOW_SOCKET
         try:
@@ -2043,12 +2071,13 @@ def stop_idle_shadows(table: str | None = None, why: str = "update") -> None:
             name = pwd.getpwuid(int(uid_dir.name)).pw_name
         except (KeyError, ValueError):
             continue
+        servers.append((name, sock))
+    # the relays the stop killed: their ends close within a moment (KillMode=process keeps them: no end comes)
+    deadline = time.monotonic() + RELAYS_END
+    while table is None and any(unix_connected(str(sock)) for _, sock in servers) and time.monotonic() < deadline:
+        time.sleep(0.5)
+    for name, sock in servers:
         busy = unix_connected(str(sock), table)
-        for _ in range(6 if table is None and busy else 0):  # the relays the restart killed: their
-            time.sleep(0.5)                                  # ends close within a moment
-            busy = unix_connected(str(sock))
-            if not busy:
-                break
         if busy and why == "restart":  # the product owner's words (status/restart 12)
             say(f"== {name}'s shadow server is in use: its client was disconnected for a moment and the session "
                 f"stays; that server keeps its old settings until {name} signs out.")
@@ -2058,7 +2087,7 @@ def stop_idle_shadows(table: str | None = None, why: str = "update") -> None:
                 f"stays); this server keeps its old settings until it starts again (after {name} signs out).")
             continue
         out = run(["systemctl", "--user", f"--machine={name}@.host", "stop", "freerdp-sesman-shadow.service"],
-                  check=False, quiet=True)
+                  check=False, quiet=True, timeout=10)  # one user's hanging systemd must not keep everybody out
         if out.returncode == 0:
             say(f"== {name}'s shadow server was idle: stopped; it starts with the new settings at the next "
                 "connection." if why == "restart" else
