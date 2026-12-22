@@ -30,7 +30,7 @@ for _ in $(seq 60); do [ "$(systemctl is-system-running 2> /dev/null)" != starti
 # what rdp-kit-server could leave behind, before and after
 snapshot() {
     {
-        find /opt /etc /usr/local /var/lib/rdp-kit-server /run/freerdp-sesman /home/tester/.config/freerdp \
+        find /opt /etc /usr/local /var/lib/rdp-kit-server /var/lib/freerdp-shadow-sesman /run/freerdp-sesman /home/tester/.config/freerdp \
             /home/tester/.local/opt /home/tester/.local/state/rdp-kit-server /home/tester/.config/systemd 2> /dev/null |
             grep -vE '^/etc/(ld\.so\.cache|machine-id|\.pwd\.lock|shadow-|gshadow-|passwd-|group-|subuid-|subgid-)' |
             grep -vE '^/etc/colord' |  # GNOME's colour daemon, from the session the test logs in to
@@ -456,13 +456,24 @@ SHADOW_DIR=/home/tester/.config/freerdp/shadow
 had_cert=$(ls "$SHADOW_DIR"/shadow.crt "$SHADOW_DIR"/shadow.key 2> /dev/null | wc -l)
 as "mkdir -p $SHADOW_DIR && printf 'FREERDP_SHADOW_USB=off\n' > $SHADOW_DIR/shadow.conf"
 
+# the folder systemd makes for the session manager's unit (StateDirectory=, its QUIC key) and never removes itself
+STATE=/var/lib/freerdp-shadow-sesman
+declares_state=$(grep -c "^StateDirectory=" $UNIT)
+had_state=$(find $STATE -maxdepth 0 2> /dev/null | wc -l)
+
 # uninstall: everything it put here, the headless session too
 as "$TOOL uninstall --end-sessions" > "$OUT/uninstall.log" 2>&1
+code=$?
 as "$TOOL status" > "$OUT/status-none.log" 2>&1
 status_none=$?
-code=$?
 cat "$OUT/uninstall.log"
 check "uninstall: exit 0" '[ $code = 0 ]' "exit $code"
+if [ "$declares_state" -gt 0 ]; then
+    check "uninstall: the session manager's folder in /var/lib was there before, and is gone" \
+        '[ "$had_state" = 1 ] && [ ! -e $STATE ]' "there before: $had_state"
+else
+    echo "INFO  uninstall: this kit's session manager unit has no StateDirectory yet, so no folder to remove"
+fi
 check "uninstall keeps the administrator's shadow.conf and removes the server's certificate" \
     '[ "$had_cert" = 2 ] && [ "$(cat $SHADOW_DIR/shadow.conf 2> /dev/null)" = FREERDP_SHADOW_USB=off ] &&
      [ ! -e $SHADOW_DIR/shadow.crt ] && [ ! -e $SHADOW_DIR/shadow.key ] && grep -q "kept $SHADOW_DIR: shadow.conf" "$OUT/uninstall.log"' \

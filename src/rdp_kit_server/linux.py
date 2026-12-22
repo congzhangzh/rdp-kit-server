@@ -44,6 +44,9 @@ SESMAN = "freerdp-shadow-sesman.service"
 USER_UNIT = "freerdp-shadow.service"
 OPT = Path("/opt/freerdp-host")
 SYSTEM_UNITS = Path("/etc/systemd/system")
+# the unit's StateDirectory= (kits after 20261222.1): systemd makes it, root's alone, for the key of the session
+# manager's QUIC resets, and never removes it
+SESMAN_STATE = Path("/var/lib/freerdp-shadow-sesman")
 HEADLESS = "freerdp-headless"
 # the first GPU's render node: the VA-API video encoders (AV1, HEVC 4:2:0) open it, so a user whose
 # server encodes there must be able to (its group: render on most systems)
@@ -149,10 +152,23 @@ def sweep_user_stores(config_dirs: list[Path]) -> list[str]:
     return out
 
 
+def sweep_sesman_state() -> list[str]:
+    """The session manager's own folder in /var/lib. No record names it (systemd made it, maybe for a unit that an
+    older rdp-kit-server installed), so it is looked for by its name; a link there is not systemd's."""
+    if SESMAN_STATE.is_symlink() or not SESMAN_STATE.is_dir():
+        return []
+    try:
+        shutil.rmtree(SESMAN_STATE)
+    except OSError as e:
+        return [f"   could not remove {SESMAN_STATE}: {e}"]
+    return [f"== removed {SESMAN_STATE} (the session manager's QUIC key)"]
+
+
 def sweep_stores(record: rec.Record) -> list[str]:
-    """uninstall's last step (cli.py): in session manager mode, every user's stores (web_config_dirs: the list doctor
-    shows); nothing for a user unit (its own state item takes its folder)."""
-    return sweep_user_stores(web_config_dirs(True)) if record.mode == "sesman" else []
+    """uninstall's last step (cli.py), once the unit is stopped and gone: in session manager mode, its own folder in
+    /var/lib and every user's stores (web_config_dirs: the list doctor shows); nothing for a user unit (its own state
+    item takes its folder). Update and rollback never call it."""
+    return [*sweep_sesman_state(), *sweep_user_stores(web_config_dirs(True))] if record.mode == "sesman" else []
 
 
 def user_units() -> Path:

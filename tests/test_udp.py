@@ -174,6 +174,7 @@ def box(monkeypatch, tmp_path):
     monkeypatch.setattr(linux, "user_units", lambda: tmp_path / "home" / ".config" / "systemd" / "user")
     monkeypatch.setattr(linux, "OPT", tmp_path / "opt" / "freerdp-host")
     monkeypatch.setattr(linux, "SYSTEM_UNITS", tmp_path / "units")
+    monkeypatch.setattr(linux, "SESMAN_STATE", tmp_path / "var-lib" / "freerdp-shadow-sesman")
     monkeypatch.setattr(linux, "_has_systemd", lambda: True)
     monkeypatch.setattr(linux, "RUN_USER", tmp_path / "run-user")  # no user's shadow server here
     monkeypatch.setattr(linux, "_home", lambda user: None)
