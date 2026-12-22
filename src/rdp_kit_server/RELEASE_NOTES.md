@@ -6,6 +6,13 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261222.1
+
+- The server of rdp-release-kit 20261222.1 (FreeRDP 20261222.1): QUIC comes back after the session manager restarts. Until
+  now, when only the session manager restarted, every client used TCP until the desktop's own server ended too.
+  <!-- on update: The server restarts once to take the new version; clients connected now reconnect. -->
+- Web clients are told of QUIC only while the server serves it.
+
 ## 20261218.2
 
 - The server of rdp-release-kit 20261218.2 (FreeRDP 20261218.4): a large picture copied on the server no longer hangs the
