@@ -21,6 +21,7 @@ def here(monkeypatch):
         for name, value in (("XDG_CURRENT_DESKTOP", desktop), ("XDG_SESSION_TYPE", session)):
             monkeypatch.setenv(name, value) if value else monkeypatch.delenv(name, raising=False)
         monkeypatch.setattr(choice, "version_of", lambda word: version)
+        monkeypatch.setattr("rdp_kit_server.linux._group_members", lambda group: [])
         monkeypatch.setattr(cli.rec, "find", lambda: [SimpleNamespace(mode=m) for m in installed])
         monkeypatch.setattr(cli.shutil, "which", lambda name: "/usr/bin/gnome-shell" if gnome_shell else None)
 
@@ -33,7 +34,7 @@ def test_plasma_and_sway_new_enough_get_the_session_manager(here, desktop, versi
     here(desktop, version=version)
     mode, headless, why = cli.pick_mode(None)
     assert (mode, headless) == ("sesman", False)
-    assert why == f"mode: session manager ({choice.NAMES[word]} sessions, also before anyone logs in)"
+    assert why == cli.shared_line(choice.NAMES[word])
 
 
 @pytest.mark.parametrize("desktop, version, words", [
@@ -57,7 +58,7 @@ def test_gnome_is_as_before(here):
     for desktop, session, shell in (("GNOME", "wayland", False), ("ubuntu:GNOME", "x11", False), ("", "tty", True)):
         here(desktop, session=session, gnome_shell=shell)
         assert cli.pick_mode(None) == (
-            "sesman", False, "mode: session manager (GNOME sessions, also before anyone logs in)")
+            "sesman", False, cli.shared_line("GNOME"))
 
 
 def test_another_desktop_a_console_and_a_version_nobody_can_read(here):
@@ -109,21 +110,20 @@ def home(monkeypatch, tmp_path):
 def test_install_sets_it_for_a_first_install_only(here, home):
     here("KDE", version=(6, 8))
     ask = cli.desktop_to_set
-    assert ask("sesman", False, None, "mia") == "plasma"
-    assert ask("sesman", False, SimpleNamespace(mode="sesman"), "mia") is None  # an update
-    assert ask("sesman", True, None, "mia") is None  # a headless GNOME was asked for
-    assert ask("user-unit", False, None, "mia") is None
-    assert ask("sesman", False, None, "root") is None
+    assert ask("sesman", None, "mia") == "plasma"
+    assert ask("sesman", SimpleNamespace(mode="sesman"), "mia") is None  # an update
+    assert ask("user-unit", None, "mia") is None
+    assert ask("sesman", None, "root") is None
     here("KDE", version=(6, 7))
-    assert ask("sesman", False, None, "mia") is None  # too old for a session
+    assert ask("sesman", None, "mia") is None  # too old for a session
     here("GNOME", version=(48, 0))
-    assert ask("sesman", False, None, "mia") is None  # the default already
+    assert ask("sesman", None, "mia") is None  # the default already
 
 
 def test_root_for_somebody_else_writes_nothing(here, home, monkeypatch):
     here("KDE", version=(6, 8))
     monkeypatch.setattr(cli, "is_admin", lambda: True)
-    assert cli.desktop_to_set("sesman", False, None, "mia") is None
+    assert cli.desktop_to_set("sesman", None, "mia") is None
 
 
 @pytest.mark.parametrize("word", ["gnome\n", "sway\n", ""])
@@ -131,7 +131,7 @@ def test_a_choice_that_is_there_stays(here, home, word):
     here("KDE", version=(6, 8))
     choice.path(home).parent.mkdir(parents=True)
     choice.path(home).write_text(word, encoding="utf-8")
-    assert cli.desktop_to_set("sesman", False, None, "mia") is None
+    assert cli.desktop_to_set("sesman", None, "mia") is None
 
 
 def test_uninstall_takes_back_only_what_install_wrote(home):
@@ -174,7 +174,7 @@ def test_the_whole_install_and_uninstall(here, home, monkeypatch, capsys, dry_ru
     monkeypatch.setattr(cli, "plat", lambda: p)
     assert cli.main(["install", *(["--dry-run"] if dry_run else [])]) == 0
     said = capsys.readouterr().out
-    assert "KDE Plasma sessions" in said and "desktop gnome|sway" in said
+    assert "while you're logged in to KDE Plasma" in said and "desktop gnome|sway" in said
     assert choice.path(home).exists() is not dry_run
     if dry_run:
         assert "It would also make your new sessions start KDE Plasma" in said

@@ -10,6 +10,7 @@ import platform
 import shutil
 import sys
 from dataclasses import asdict
+from pathlib import Path
 
 from rdp_kit_server import DEFAULT_PORT, TOOL, __version__, bundle, codecs
 from rdp_kit_server import congestion as cc
@@ -38,10 +39,29 @@ def plat():
 
 # what each mode lets a person do (the product owner, 2026-12-22). The session manager starts a desktop only for the
 # group --mode headless puts them in, so a plain install must not promise a connection before anyone is logged in
-GNOME_LINE = ("mode: session manager. Connect while you're logged in to GNOME on this computer. To connect when nobody is "
-              f"logged in, for example after a restart: {TOOL} install --mode headless")
-HEADLESS_LINE = ("mode: session manager. When you aren't logged in on this computer, it starts a desktop for you "
-                 "(--mode headless)")
+def shared_line(name: str) -> str:
+    return (f"mode: session manager. Connect while you're logged in to {name} on this computer. To connect when nobody is "
+            f"logged in, for example after a restart: {TOOL} install --mode headless")
+
+
+def headless_line() -> str:
+    """Names the desktop a new session really gets: the choice, else the one this install sets, else GNOME."""
+    from rdp_kit_server import desktop
+
+    line = "mode: session manager. When you aren't logged in on this computer, it starts a desktop for you (--mode headless)"
+    if is_admin():  # sudo: the choice is in the home of the user, not in root's
+        return f"{line}; choose which with {TOOL} desktop"
+    now = desktop.chosen(Path.home())
+    before = any(record.mode == "sesman" for record in rec.find())
+    word = now if now in desktop.WORDS else desktop_to_set("sesman", before, installing_user()) or "gnome"
+    return f"{line}; it is {desktop.NAMES[word]}, change it with {TOOL} desktop"
+
+
+def sesman_line(name: str) -> str:
+    """A plain install; who chose --mode headless earlier is in its group, and stays in it."""
+    from rdp_kit_server.linux import HEADLESS, _group_members
+
+    return headless_line() if installing_user() in _group_members(HEADLESS) else shared_line(name)
 
 
 KEPT_LINE = {"sesman": "mode: session manager, as you installed it",
@@ -63,7 +83,7 @@ def pick_mode(asked: str | None) -> tuple[str, bool, str]:
     if sys.platform == "darwin":
         return "daemon", False, ""
     if asked == "headless":
-        return "sesman", True, HEADLESS_LINE
+        return "sesman", True, headless_line()
     if asked == "sesman":
         return "sesman", False, "mode: session manager (--mode sesman)"
     if asked == "user-unit":
@@ -84,7 +104,7 @@ def pick_by_desktop() -> tuple[str, bool, str]:
 
     desktop, word = _desktop(), choice.running()
     if word == "gnome" or (not desktop and shutil.which("gnome-shell")):
-        return "sesman", False, "mode: session manager (GNOME sessions, also before anyone logs in)"
+        return "sesman", False, sesman_line("GNOME")
     if not desktop:
         return "user-unit", False, ("mode: your own desktop (no desktop session here now and no GNOME: "
                                     "it starts with your desktop)")
@@ -103,13 +123,13 @@ def pick_by_desktop() -> tuple[str, bool, str]:
         raise Stop(f"{name} here is {label.split()[0]} {have[0]}.{have[1]}; on Wayland the server needs "
                    f"{label} or newer. Update it from your distribution, or sign in to an X11 session, then run "
                    "install again.\nNothing was changed.")
-    return "sesman", False, f"mode: session manager ({name} sessions, also before anyone logs in)"
+    return "sesman", False, sesman_line(name)
 
 
-def desktop_to_set(mode: str, headless: bool, before, who: str) -> str | None:
+def desktop_to_set(mode: str, before, who: str) -> str | None:
     """The desktop install chooses for this user's new sessions (the PO, 2026-12-22): a first install of
     the session manager on KDE Plasma or sway, for the user who runs it; never at an update, never root's."""
-    if not sys.platform.startswith("linux") or mode != "sesman" or headless or before or who == "root" or is_admin():
+    if not sys.platform.startswith("linux") or mode != "sesman" or before or who == "root" or is_admin():
         return None
     from pathlib import Path
 
@@ -243,7 +263,7 @@ def cmd_install(args) -> int:
         say(f"--disable-h264: {codecs.H264_OFF}")
     elif video.get("h264_chroma") == 444 and system_name() in codecs.H264_444:
         say(f"--enable-h264={args.h264}: {codecs.H264_444[system_name()]}")
-    new_desktop = desktop_to_set(mode, headless, before, who)
+    new_desktop = desktop_to_set(mode, before, who)
     if args.dry_run:
         code = dry_run(p, args, mode, server, asked, who, headless_user)
         if new_desktop and code == 0:
@@ -1131,9 +1151,10 @@ def parser() -> argparse.ArgumentParser:
                    help=f"listen on a Unix socket instead of a port (default {lis.DEFAULT_SOCKET}; "
                         f"Linux session manager; group {lis.SOCKET_GROUP})")
     i.add_argument("--mode", choices=["sesman", "user-unit", "headless"],
-                   help="Linux only; install picks it by your desktop: sesman (the session manager: GNOME, "
-                        "every user), user-unit (your own desktop session, no root: any X11 desktop or "
-                        "GNOME), headless (the session manager, and you get a headless GNOME)")
+                   help="Linux only; install picks it by your desktop. sesman: the session manager, shares the GNOME, "
+                        "KDE Plasma or sway you're logged in to, for every user. headless: the same, and starts a desktop "
+                        "for you when you aren't logged in. user-unit: your own desktop only, no root; also for X11 "
+                        "desktops.")
     add_switches(i, with_help=True)
     i.add_argument("--dry-run", action="store_true",
                    help="show what install would change here, and change nothing (no administrator rights)")

@@ -4,23 +4,25 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-pytest.importorskip("grp")  # Linux only: what install says there
-
-from rdp_kit_server import cli, linux  # noqa: E402
-from rdp_kit_server import record as rec  # noqa: E402
+from rdp_kit_server import cli, desktop, linux, prestart
 
 README = Path(__file__).parents[1] / "README.md"
 
 
 @pytest.fixture
 def gnome(monkeypatch, tmp_path):
-    monkeypatch.setattr(rec, "system_dir", lambda: tmp_path / "system")
-    monkeypatch.setattr(rec, "user_dir", lambda: tmp_path / "user")
     monkeypatch.setattr(cli.sys, "platform", "linux")
-    monkeypatch.setattr(cli, "_desktop", lambda: "ubuntu:GNOME")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")
+    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(cli, "is_admin", lambda: False)
+    monkeypatch.setattr(cli.rec, "find", lambda: [])
+    monkeypatch.setattr(desktop, "version_of", lambda word: (99, 0))
+    monkeypatch.setattr(prestart, "desktop_runs", lambda uid: False)
     monkeypatch.setattr(cli, "installing_user", lambda: "mia")
     monkeypatch.setattr(linux, "_group_members", lambda group: [])
 
@@ -32,35 +34,57 @@ def test_a_plain_install_names_the_condition_and_the_way_out(gnome):
                    "is logged in, for example after a restart: uvx rdp-kit-server install --mode headless")
 
 
-def test_mode_headless_says_it_starts_a_desktop(gnome):
-    assert cli.pick_mode("headless") == (
-        "sesman", True, "mode: session manager. When you aren't logged in on this computer, it starts a desktop for you "
-        "(--mode headless)")
+def headless(name):
+    return ("mode: session manager. When you aren't logged in on this computer, it starts a desktop for you "
+            f"(--mode headless); it is {name}, change it with uvx rdp-kit-server desktop")
+
+
+def test_mode_headless_says_it_starts_a_desktop_and_which(gnome, monkeypatch, tmp_path):
+    assert cli.pick_mode("headless") == ("sesman", True, headless("GNOME"))
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")  # install sets it for the new sessions
+    assert cli.pick_mode("headless")[2] == headless("KDE Plasma")
+    monkeypatch.setattr(cli.rec, "find", lambda: [SimpleNamespace(mode="sesman")])
+    assert cli.pick_mode("headless")[2] == headless("GNOME")  # an update sets nothing: the session manager's default
+    desktop.choose(tmp_path, "sway")
+    assert cli.pick_mode("headless")[2] == headless("sway")
+    monkeypatch.setattr(cli, "is_admin", lambda: True)  # sudo: root's home doesn't hold the user's choice
+    assert cli.pick_mode("headless")[2].endswith("(--mode headless); choose which with uvx rdp-kit-server desktop")
+
+
+@pytest.mark.parametrize("word, name", [("KDE", "KDE Plasma"), ("sway:wlroots", "sway")])
+def test_plasma_and_sway_name_the_condition_too(gnome, monkeypatch, word, name):
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", word)
+    assert cli.pick_mode(None)[2].startswith(f"mode: session manager. Connect while you're logged in to {name} on this")
+
+
+def test_doctor_says_whether_you_can_connect_now(gnome, monkeypatch):
+    ask = linux._session_check
+    assert ask("plasma", "KDE", "mia").text == "KDE Plasma session: the session manager hands you yours"
+    other = ask(None, "XFCE", "mia")
+    assert other.text == "the session manager shares GNOME, KDE Plasma and sway on Wayland (this desktop: XFCE)"
+    assert other.fix == ("share this desktop: uvx rdp-kit-server uninstall, then uvx rdp-kit-server install "
+                         "--mode user-unit")
+    none = ask(None, "", "mia")
+    assert none.text == "no desktop of yours is running, so you can't connect now"
+    assert none.fix == ("log in on this computer, or let the server start a desktop for you: uvx rdp-kit-server install "
+                        "--mode headless")
+    monkeypatch.setattr(prestart, "desktop_runs", lambda uid: True)  # doctor over SSH, the desktop on the screen
+    assert ask(None, "", "mia").status == linux.OK
+    monkeypatch.setattr(prestart, "desktop_runs", lambda uid: False)
+    monkeypatch.setattr(linux, "_group_members", lambda group: ["mia"])
+    assert ask(None, "", "mia").status == linux.OK
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+    assert "this desktop: KDE on X11" in ask("plasma", "KDE", "mia").text
 
 
 def test_an_update_doesnt_send_a_person_to_what_they_chose(gnome, monkeypatch):
     monkeypatch.setattr(linux, "_group_members", lambda group: ["mia"] if group == linux.HEADLESS else [])
-    assert cli.pick_mode(None) == ("sesman", False, cli.HEADLESS_LINE)
-
-
-@pytest.mark.parametrize("desktop, had, other", [
-    ("KDE", "sesman", "user-unit"), ("sway", "sesman", "user-unit"), ("", "sesman", "user-unit"),
-    ("ubuntu:GNOME", "user-unit", "sesman")])
-def test_an_update_keeps_the_mode_it_finds(gnome, monkeypatch, desktop, had, other):
-    """It stopped with "run uninstall first", which loses the address, UDP and QUIC (2026-12-23)."""
-    monkeypatch.setattr(cli, "_desktop", lambda: desktop)
-    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
-    assert cli.pick_mode(None)[0] == other  # a first install
-    folder = {"sesman": rec.system_dir, "user-unit": rec.user_dir}
-    rec.new(folder[had](), mode=had, server_version="x", kit_release="y", port=3388).save()
-    assert cli.pick_mode(None) == (had, False, cli.KEPT_LINE[had])
-    assert cli.pick_mode(other)[0] == other  # asked for: install stops and says what to do
-    rec.new(folder[other](), mode=other, server_version="x", kit_release="y", port=3388).save()
-    assert cli.pick_mode(None)[0] == other  # both: as without a record, install stops
+    assert cli.pick_mode(None) == ("sesman", False, headless("GNOME"))
 
 
 def test_nothing_promises_a_login_before_anyone_is_there():
-    old = ("before anyone logs in", "登录前也能连接", "ログイン前でも接続可能", "avant toute connexion")
+    old = ("before anyone logs in", "登录前也能连接", "ログイン前でも接続可能", "avant toute connexion",
+           "serves GNOME only", "serves GNOME sessions only")
     texts = [README, *(Path(cli.__file__).parent.glob("*.py"))]
     assert not [(t.name, o) for t in texts for o in old if o in " ".join(t.read_text(encoding="utf-8").split())]
     assert README.read_text(encoding="utf-8").count("install --mode headless") >= 8  # each language: Notes, Choose your desktop

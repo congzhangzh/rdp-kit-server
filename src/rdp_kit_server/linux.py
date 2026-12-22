@@ -193,10 +193,31 @@ def needs_admin(mode: str) -> bool:
     return mode in ("sesman", CAMERA, FIREWALL, USB)
 
 
+def _session_check(word: str | None, desktop: str, me: str) -> Check:
+    """doctor: can this user connect now (the product owner's words, 2026-12-22)? The session manager shares the
+    desktop that runs, and starts one only for the group of --mode headless."""
+    from rdp_kit_server import desktop as choice
+    from rdp_kit_server import prestart
+
+    x11 = os.environ.get("XDG_SESSION_TYPE", "").lower() == "x11"
+    if word and (word == "gnome" or not x11):
+        return Check("session", OK, f"{choice.NAMES[word]} session: the session manager hands you yours")
+    if desktop:
+        return Check("session", INFO, "the session manager shares GNOME, KDE Plasma and sway on Wayland "
+                     f"(this desktop: {desktop}{' on X11' if word else ''})",
+                     f"share this desktop: {TOOL} uninstall, then {TOOL} install --mode user-unit")
+    if prestart.desktop_runs(os.getuid()):  # over SSH the desktop's variables aren't here
+        return Check("session", OK, "your desktop is running: the session manager hands you yours")
+    if me and me in _group_members(HEADLESS):
+        return Check("session", OK, f"{me} is in {HEADLESS}: the server starts a desktop for you when you have none")
+    return Check("session", INFO, "no desktop of yours is running, so you can't connect now",
+                 f"log in on this computer, or let the server start a desktop for you: {TOOL} install --mode headless")
+
+
 def why_admin(mode: str, port: int, headless_user: str | None) -> list[str]:
     why = [f"copy the server to {OPT}", f"add the system unit {SESMAN}"]
     if headless_user:
-        why.append(f"let {headless_user} have a headless GNOME session (the group {HEADLESS})")
+        why.append(f"let {headless_user} have a desktop started when not logged in here (the group {HEADLESS})")
     return why + ["keep a record of what it added (so uninstall removes exactly that)"]
 
 SESMAN_LISTEN = re.compile(r"--bind \S+ --port \d+(?: --missing-address \S+)?")
@@ -2270,18 +2291,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
         from rdp_kit_server import desktop as choice  # "desktop" below is the running one's name
 
         checks.extend(choice.doctor_checks(Path.home(), drive.distro()))
-        headless = me and me in _group_members(HEADLESS)
-        if "GNOME" in desktop.upper():
-            checks.append(Check("session", OK, "GNOME session: the session manager hands you yours"))
-        elif headless:
-            checks.append(Check("session", OK, f"{me} is in {HEADLESS}: a headless GNOME when you have none"))
-        else:
-            checks.append(Check(
-                "session", INFO,
-                "the session manager serves GNOME sessions only"
-                + (f" (this desktop: {desktop})" if desktop else ""),
-                f"another desktop (Xfce, MATE, KDE on X11): {TOOL} uninstall, then "
-                f"{TOOL} install --mode user-unit; no desktop session: {TOOL} install --mode headless"))
+        checks.append(_session_check(choice.running(), desktop, me))
     else:
         target = run(["systemctl", "--user", "is-active", "graphical-session.target"],
                      check=False, quiet=True).stdout.strip()
