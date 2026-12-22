@@ -337,9 +337,9 @@ def item_diff(live: list[dict], kept: list[dict]) -> tuple[list[dict], list[dict
 
 def record_lines(old: rec.Record | None, server, listen, udp: bool, chosen, record_path: Path,
                  tcp_cc: str | None = None, camera: bool | None = None, system: str = "linux",
-                 free_memory: int | None = None) -> list[str]:
+                 free_memory: int | None = None, quic: int | None = None) -> list[str]:
     """The dry run's "Your saved choices": each that changes, old -> new (tcp_cc, camera: Linux's
-    session manager only, None elsewhere; system: linux, windows or macos)."""
+    session manager only, None elsewhere; quic: Windows and macOS; system: linux, windows or macos)."""
     from rdp_kit_server import codecs
     from rdp_kit_server import listen as lis
 
@@ -366,8 +366,13 @@ def record_lines(old: rec.Record | None, server, listen, udp: bool, chosen, reco
         pairs.append(("the picture's memory is given back", fm.name_of(old.free_memory_after), fm.name_of(free_memory)))
     if camera is not None:
         pairs.append(("camera", on[old.camera], on[camera]))
+    if quic is not None:
+        pairs.append(("QUIC", *(f"on UDP {port}" if port else "off" for port in (old.quic, quic))))
     lines = [f"   {name}: {a} -> {b}" for name, a, b in pairs if a != b]
     return lines or ["   no change"]
+
+
+QUIC_UNCOUNTED = "clients on QUIC can't be counted here; any would be disconnected for a moment too."
 
 
 def clients_now(count: int) -> str:

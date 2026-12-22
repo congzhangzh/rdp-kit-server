@@ -237,14 +237,6 @@ def cmd_install(args) -> int:
             raise Stop(fm.ELSEWHERE)
         say(fm.NOTHING_ELSEWHERE)
         args.free_memory_after = None
-    if args.quic is not None and not sys.platform.startswith("linux"):
-        if qc.parse(args.quic):
-            raise Stop(qc.ELSEWHERE)
-        say(qc.NOTHING_ELSEWHERE)
-        args.quic = None
-    for flag, value in (("--web-origins", args.web_origins), ("--web-host", getattr(args, "web_host", None))):
-        if value is not None and not sys.platform.startswith("linux"):
-            raise Stop(f"{flag}: only the Linux server takes WebTransport, with --enable-quic")
     if args.camera is not None and sys.platform == "darwin":
         if args.camera:
             raise Stop(MAC_NO_CAMERA)
@@ -397,7 +389,8 @@ def cmd_install(args) -> int:
         one = f", the one port with TCP (forward TCP and UDP {record.quic})" if record.quic == where.port else ""
         say(f"It takes RDP over QUIC on UDP {record.quic} too, on {where.addresses()}{one}, "
             'for clients that tick "Use QUIC" '
-            + ("(the first connection after the server starts has to come over TCP)."
+            + (f"({qc.FIRST_NOW})." if not linux
+               else "(the first connection after the server starts has to come over TCP)."
                if mode == "sesman" and not record.udp
                else "(from the first connect for users on the pre-start list; for others, the first connection after "
                     "the server starts may be TCP)."))
@@ -465,11 +458,9 @@ def plan_of(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None,
                       free_memory=getattr(args, "free_memory_after", None))
     had = rec.load(p.record_dir(mode))
     port = asked.port if asked else (had.port if had else DEFAULT_PORT)
-    if sys.platform == "win32":
-        return p.plan(mode, port, server, headless_user, who, video=video, listen=asked, udp=args.udp,
-                      firewall=args.open_firewall, camera=args.camera)
     return p.plan(mode, port, server, headless_user, who, video=video, listen=asked, udp=args.udp,
-                  firewall=args.open_firewall)
+                  firewall=args.open_firewall, quic=quic_asked(args), web_origins=web_asked(args),
+                  web_host=web_host_asked(args), **({"camera": args.camera} if sys.platform == "win32" else {}))
 
 
 def camera_switch(p, args, mode: str, server: bundle.Server, before) -> bool | None:
@@ -815,9 +806,9 @@ def cmd_link(args) -> int:
     if not records:
         say(previous.STATUS_NONE)
         return 4
-    if not hasattr(p, "link"):
-        raise Stop("link: only the Linux server takes WebTransport; the page reaches this one through a gateway")
-    lines, code = p.link(records[0], getpass.getuser() if args.user is None else args.user)
+    # Windows and macOS run it as an administrator: under sudo the link is still for the one who ran it
+    me = getpass.getuser() if sys.platform.startswith("linux") else installing_user()
+    lines, code = p.link(records[0], me if args.user is None else args.user)
     for line in lines:
         say(line)
     return code
@@ -1036,9 +1027,13 @@ def _do(args) -> int:
             else:  # an update without --port keeps the port it has, as on Linux
                 had = rec.load(p.record_dir(args.mode))
                 port = asked.port if asked else (had.port if had else DEFAULT_PORT)
-                p.install(args.mode, port, server, args.headless_user, args.for_user, video=video,
-                          listen=asked, udp=args.udp, firewall=args.open_firewall,
-                          **({"camera": args.camera} if sys.platform == "win32" else {}))
+                record = p.install(args.mode, port, server, args.headless_user, args.for_user, video=video,
+                                   listen=asked, udp=args.udp, firewall=args.open_firewall,
+                                   quic=quic_asked(args), web_origins=web_asked(args), web_host=web_host_asked(args),
+                                   **({"camera": args.camera} if sys.platform == "win32" else {}))
+                if quic_asked(args):  # with the rights to read the certificates: the link itself, now
+                    for line in p.link_after_install(record, args.for_user or ""):
+                        say(line)
             return 0
         record = rec.load(p.record_dir(args.mode))
         if not record:
