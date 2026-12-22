@@ -132,6 +132,7 @@ other_user() {  # other_user <tcp|quic> <address>
                echo "$told" | grep -q ERRINFO_SERVER_INSUFFICIENT_PRIVILEGES')" "server's log: ${before:-0} -> ${after:-0}; client: ${told:-no word}"
 }
 if listening 3388; then other_user tcp 127.0.0.1; fi
+info "NOT TESTED: the login of the screen's own user, over TCP and over QUIC: no one knows this runner account's password"
 
 # install again, nothing to change: said so, the daemon's server left running (no restart; the
 # product owner's live check of 20261202.1)

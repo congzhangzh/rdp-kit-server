@@ -87,12 +87,20 @@ function Client([string[]]$More, [string]$Log, [int]$Seconds) {
     if ($Seconds) { $p.WaitForExit($Seconds * 1000) | Out-Null }
     return $p
 }
+# the client's own word, never its exit code (/auth-only has ended with 1 after SUCCESS too), and only with NLA
+# (PROTOCOL_HYBRID): there the password is checked while connecting. Over TLS alone /auth-only ends before the
+# server has checked any, and a wrong password "logs in" as well
+function AuthWord([string]$Log) {
+    $word = Select-String -Path "$Out\$Log.wlog" -Pattern "Authentication only, exit status ([A-Z_]+)" -ErrorAction SilentlyContinue | Select-Object -Last 1
+    $nla = Select-String -Path "$Out\$Log.wlog" -Pattern "nego_security_connect with PROTOCOL_HYBRID" -Quiet -ErrorAction SilentlyContinue
+    "$(if ($word) { $word.Matches[0].Groups[1].Value } else { 'no word' })$(if (-not $nla) { ', without NLA' })"
+}
 Client @("/p:$pass", "/auth-only") "auth-good" 30 | Out-Null
-$said = Select-String -Path "$Out\auth-good.wlog" -Pattern "Authentication only, exit status (\w+)" -ErrorAction SilentlyContinue | Select-Object -Last 1
-Check "session: the right password logs in" ($said -and $said.Matches[0].Groups[1].Value -eq "SUCCESS") `
-    "client: $(if ($said) { $said.Matches[0].Groups[1].Value } else { 'no word' })"
-$bad = Client @("/p:wrong-$pass", "/auth-only") "auth-bad" 30
-Check "session: a wrong password does not" ($bad.HasExited -and $null -ne $bad.ExitCode -and $bad.ExitCode -ne 0) "exit $($bad.ExitCode)"
+$said = AuthWord "auth-good"
+Check "session: the right password logs in" ($said -eq "SUCCESS") "client: $said"
+Client @("/p:wrong-$pass", "/auth-only") "auth-bad" 30 | Out-Null
+$said = AuthWord "auth-bad"
+Check "session: a wrong password does not" ($said -eq "LOGON_FAILURE") "client: $said"
 $s = Client @("/p:$pass", "/gfx:AV1:on", "/size:1280x720") "session" 0
 Start-Sleep -Seconds 4
 1..3 | ForEach-Object { Start-Process notepad; Start-Sleep -Seconds 2; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
