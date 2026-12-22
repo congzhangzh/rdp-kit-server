@@ -13,8 +13,9 @@
 # new id (the kit's B5a): before that it is INFO.
 # What the runner allows (the kit's test/mac-daemon.sh): Screen Recording is granted to
 # /bin/bash, not to a program launchd starts, so the picture of the launchd agent is INFO
-# here; the runner account's password cannot be set, so the login is a second local account
-# made for the test (sysadminctl). Bash 3.2 (macOS's own) is enough.
+# here; the runner account's password cannot be set, so its own login is not tested: a second
+# local account made for the test (sysadminctl) is refused with its right password, because the
+# screen is the runner account's. Bash 3.2 (macOS's own) is enough.
 # shellcheck disable=SC2024
 set -u
 WHEELS=$(cd "$1" && pwd); CLIENTDIR=$(cd "$2" && pwd); OUT=$3
@@ -107,23 +108,30 @@ check "doctor: installed, running, version ok" \
     "$(ok '[ "$(status installed)" = ok ] && [ "$(status running)" = ok ] && [ "$(status version)" = ok ]')" \
     "$(status installed) $(status running) $(status version)"
 
-if [ $have_user = 1 ] && listening 3388; then
+# another local user, with the right password of their own account: refused, the screen is not theirs.
+# Not /auth-only: over TLS that ends before the server has checked any password, so it passes with a wrong one
+other_user() {  # other_user <tcp|quic> <address>
+    [ $have_user = 1 ] || return
+    local want log before after c told
+    want="login as 'kittest' refused: this screen belongs to '$(id -un)'"
+    log=$OUT/other-user-$1.wlog
+    before=$(sudo grep -cF "$want" /var/log/freerdp-shadow/daemon.log)
     WLOG_LEVEL=DEBUG WLOG_APPENDER=FILE WLOG_FILEAPPENDER_OUTPUT_FILE_PATH="$OUT" \
-        WLOG_FILEAPPENDER_OUTPUT_FILE_NAME=auth.wlog "$CLIENT" /v:127.0.0.1:3388 /u:kittest /p:"$PW" \
-        /cert:ignore /sec:tls /auth-only > "$OUT/auth.out" 2>&1
-    said=$(grep -oE "Authentication only, exit status [A-Z_]+" "$OUT/auth.wlog" 2> /dev/null | tail -1)
-    check "session: kittest logs in (PAM, the Mac's own accounts)" "$(ok '[ "${said##* }" = SUCCESS ]')" "${said:-no word}"
-    ( sleep 4; open -a Calculator; sleep 4; osascript -e 'quit app "Calculator"' ) > /dev/null 2>&1 &
-    WLOG_LEVEL=DEBUG WLOG_APPENDER=FILE WLOG_FILEAPPENDER_OUTPUT_FILE_PATH="$OUT" \
-        WLOG_FILEAPPENDER_OUTPUT_FILE_NAME=session.wlog "$CLIENT" /v:127.0.0.1:3388 /u:kittest /p:"$PW" \
-        /cert:ignore /sec:tls /size:1280x720 /gfx:AV2:off > "$OUT/session.out" 2>&1 &
+        WLOG_FILEAPPENDER_OUTPUT_FILE_NAME="other-user-$1.wlog" "$CLIENT" "/v:$2:3388" /u:kittest "/p:$PW" \
+        /cert:ignore /sec:tls /size:1280x720 "/transport:$1" > "$OUT/other-user-$1.out" 2>&1 &
     c=$!
-    sleep 15
-    frames=$(grep -c "Got GFX RDPGFX_CODECID_AV1" "$OUT/session.wlog" 2> /dev/null)
-    held=$(ok 'kill -0 $c 2> /dev/null')
-    info "session through launchd's agent: held=$held, ${frames:-0} AV1 frames (its picture needs the grant)"
-    kill $c 2> /dev/null; sleep 2
-fi
+    for _ in $(seq 20); do
+        grep -q ERRINFO_SERVER_INSUFFICIENT_PRIVILEGES "$log" 2> /dev/null && break
+        sleep 1
+    done
+    kill $c 2> /dev/null; wait $c 2> /dev/null
+    after=$(sudo grep -cF "$want" /var/log/freerdp-shadow/daemon.log)
+    told=$(grep -oE 'ERR(INFO|CONNECT)_[A-Z_]+' "$log" 2> /dev/null | sort -u | tr '\n' ' ')
+    check "login over $1: another user is refused with their own right password, and told so" \
+        "$(ok '[ "${after:-0}" -gt "${before:-0}" ] && ! grep -q "Got GFX" "$log" &&
+               echo "$told" | grep -q ERRINFO_SERVER_INSUFFICIENT_PRIVILEGES')" "server's log: ${before:-0} -> ${after:-0}; client: ${told:-no word}"
+}
+if listening 3388; then other_user tcp 127.0.0.1; fi
 
 # install again, nothing to change: said so, the daemon's server left running (no restart; the
 # product owner's live check of 20261202.1)
@@ -198,6 +206,7 @@ if "$APP/Contents/MacOS/freerdp-shadow-cli" /help 2>&1 | grep -q /quic-web; then
         sudo "$TOOL" link > "$OUT/link-sudo.log" 2>&1
         code=$?
         check "quic: sudo link prints it again" "$(ok '[ $code = 0 ] && grep -qE "#wt=$IP:3388&hashes=" "$OUT/link-sudo.log"')" "exit $code"
+        other_user quic "$IP"
     else
         info "quic: the daemon does not listen on this runner: its socket and the link are not checked"
     fi
