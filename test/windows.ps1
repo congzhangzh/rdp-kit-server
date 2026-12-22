@@ -230,6 +230,19 @@ if (((& $cliExe /help 2>&1) -join "`n") -match '/quic-web') {
     $q = @("quic", "webtransport", "webtransport-certs" | ForEach-Object { $id = $_; "$id $(($d.checks | Where-Object { $_.id -eq $id } | Select-Object -First 1).status)" })
     Check "quic: doctor: QUIC, WebTransport and its certificates ok" (($q -join ', ') -eq 'quic ok, webtransport ok, webtransport-certs ok' -and $dcode -eq 0) "$($q -join ', '); exit $dcode"
     & $tool doctor 2>&1 | Out-File "$Out\doctor-quic.txt"
+    # doctor's words about this network beside Windows' own; then the same question for a server on every address
+    foreach ($p in @(Get-NetIPAddress -AddressState Preferred | Sort-Object InterfaceIndex)) {
+        $of = (Get-NetConnectionProfile -InterfaceIndex $p.InterfaceIndex -ErrorAction SilentlyContinue).NetworkCategory
+        Write-Host "INFO  Windows lists: $($p.InterfaceAlias), $($p.AddressFamily): $(if ($of) { $of } else { 'none' })"
+    }
+    $kind = "$((Get-NetConnectionProfile -InterfaceIndex (Get-NetIPAddress -IPAddress $ip).InterfaceIndex -ErrorAction SilentlyContinue).NetworkCategory)"
+    $about = @(Get-Content "$Out\doctor-quic.txt" | Where-Object { $_ -match "firewall|this network|network of" })
+    foreach ($l in $about) { Write-Host "INFO  doctor: $($l.Trim())" }
+    $words = switch ($kind) { "Public" { "Windows treats this network as public" } "" { "no category, and the firewall rule covers" } default { "" } }
+    $right = if ($words) { [bool]($about -match $words) } else { -not ($about -match "as public|no category") }
+    Check "quic: doctor says what Windows makes of this network" $right "Windows: $(if ($kind) { $kind } else { 'none' })"
+    [IO.File]::WriteAllText("$Out\every.py", "from rdp_kit_server import listen, windows`nfor a in ('0.0.0.0', '::'):`n for c in windows.network_checks(listen.Listen(a)):`n  print(a, c.status, c.text, c.fix)")
+    foreach ($l in @(& (Join-Path (Split-Path $tool) "python.exe") "$Out\every.py" 2>&1)) { Write-Host "INFO  on every address: $l" }
     & $tool install --disable-hevc 2>&1 | Out-File "$Out\install-quic-kept.log"
     $code = $LASTEXITCODE
     Check "quic: an update without the switch keeps it, and says first that it can't count these clients" `
