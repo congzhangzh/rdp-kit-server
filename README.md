@@ -145,9 +145,9 @@ It removes exactly what install added (it kept a record), nothing else.
 
 ## Notes
 
-- **Linux:** install picks the mode itself: on Wayland with GNOME, KDE Plasma (KWin 6.8 or newer) or sway (1.12 or newer)
-  the session manager (sessions also before anyone logs in); on X11 or another desktop, your own desktop. An update keeps the
-  mode you have. `--mode sesman|user-unit|headless` chooses it yourself.
+- **Linux:** install picks the mode itself: on GNOME, and on Wayland with KDE Plasma (KWin 6.8 or newer) or sway (1.12 or
+  newer), the session manager (sessions also before anyone logs in); on another desktop, or KDE Plasma on X11, your own desktop.
+  An update keeps the mode you have. `--mode sesman|user-unit|headless` chooses it yourself.
 - **macOS:** FreeRDP Shadow needs two permissions, Screen & System Audio Recording and Accessibility; when they're
   missing and you're at the Mac, install opens System Settings at both for you: allow FreeRDP Shadow there. `doctor`
   says when one is still missing. Signed with a Developer ID: later updates should keep the permissions. The first
@@ -318,7 +318,7 @@ uvx rdp-kit-server uninstall
 
 ## 说明
 
-- **Linux：** 安装时自动选择模式：在 Wayland 上的 GNOME、KDE Plasma（KWin 6.8 或更新）和 sway（1.12 或更新）用会话管理器（登录前也能连接）；X11 或其他桌面用你自己的桌面。更新时保留已有的模式。用 `--mode sesman|user-unit|headless` 可自行指定。
+- **Linux：** 安装时自动选择模式：GNOME，以及 Wayland 上的 KDE Plasma（KWin 6.8 或更新）和 sway（1.12 或更新）用会话管理器（登录前也能连接）；其他桌面或 X11 上的 KDE Plasma 用你自己的桌面。更新时保留已有的模式。用 `--mode sesman|user-unit|headless` 可自行指定。
 - **macOS：** FreeRDP Shadow 需要两项权限：“录屏与系统录音”和“辅助功能”。缺少时，如果你就在这台 Mac 前，install 会替你打开“系统设置”里的这两处，在那里允许 FreeRDP Shadow 即可。尚未允许时 `doctor` 会提示。已使用 Developer ID 签名：之后的更新应当会保留权限。从较早的未签名版本第一次更新时会再询问一次：先删除旧的 FreeRDP Shadow 条目（−），再允许新的。
 - **更新：** 再次运行 install 会就地更新，并保留你的选择。使用会话管理器时，更新会让已连接的客户端短暂断开；会话本身还在，可以马上重新连接。有客户端连接时，install 会先问你。新设置会在用户的服务器下次启动时生效：没有客户端连接的用户在下次连接时生效，其他用户在注销之后生效。如果你以前的某个设置文件会让新选项不起作用，install 会先问你，再把它移到一边；uninstall 会把它放回去。
 - **安全地更新。** 想先看看更新会改什么、又不做任何改动：`uvx rdp-kit-server install --dry-run`（不需要管理员权限）。在 Linux 和 Windows 上，每次更新都会保留之前的版本；macOS 上暂时还不会：在那里 `rollback` 会打印出安装之前版本的命令。`uvx rdp-kit-server rollback` 一条命令就能换回（`rollback --dry-run` 显示它会做什么；再运行一次 `rollback` 就回到较新的版本）。你的桌面选择和会话永远不会被动；已连接的客户端会断开片刻。
@@ -432,7 +432,7 @@ uvx rdp-kit-server uninstall
 
 ## 注意
 
-- **Linux：** モードは自動で選びます。Wayland の GNOME、KDE Plasma（KWin 6.8 以降）、sway（1.12 以降）ではセッションマネージャー（ログイン前でも接続可能）、X11 やほかのデスクトップでは自分のデスクトップ。更新では今のモードを保ちます。`--mode sesman|user-unit|headless` で自分で選べます。
+- **Linux：** モードは自動で選びます。GNOME と、Wayland の KDE Plasma（KWin 6.8 以降）、sway（1.12 以降）ではセッションマネージャー（ログイン前でも接続可能）、ほかのデスクトップや X11 の KDE Plasma では自分のデスクトップ。更新では今のモードを保ちます。`--mode sesman|user-unit|headless` で自分で選べます。
 - **macOS：** FreeRDP Shadow には二つの許可が必要です：画面収録とシステムオーディオ録音、およびアクセシビリティ。足りないときに Mac の前にいれば、install がシステム設定の両方の画面を開くので、そこで FreeRDP Shadow を許可してください。未許可なら `doctor` が知らせます。Developer ID で署名済み：以降の更新では許可が保持されるはずです。署名のない以前の版からの最初の更新では、もう一度確認されます。古い FreeRDP Shadow の項目を削除し（−）、新しいものを許可してください。
 - **更新：** install をもう一度実行すると、その場で更新され、選んだ設定は保たれます。セッションマネージャーでは、更新すると接続中のクライアントが一瞬切断されます。セッションはそのまま残り、すぐに接続し直せます。クライアントが接続しているときは、install が先に確認します。新しい設定は、そのユーザーのサーバーが次に起動したときに反映されます。クライアントが接続していないユーザーは次の接続で、ほかのユーザーはサインアウトした後です。以前の設定ファイルのせいで新しいオプションが効かない場合、install は確認してからそれを脇へ移し、uninstall で元に戻します。
 - **安全に更新する。** 何も変えずに、更新で何が変わるかを見るには：`uvx rdp-kit-server install --dry-run`（管理者権限は不要）。Linux と Windows では、更新のたびに前のバージョンが保存されます。macOS ではまだです。macOS の `rollback` は、前のバージョンを入れるコマンドを表示します。`uvx rdp-kit-server rollback` の一つのコマンドで戻せます（`rollback --dry-run` で何をするかを表示、もう一度 `rollback` で新しい方に戻ります）。デスクトップの選択とセッションには一切触れません。接続中のクライアントは一瞬切断されます。
@@ -605,9 +605,9 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
 
 ## Remarques
 
-- **Linux :** l’installation choisit le mode elle-même : sous Wayland avec GNOME, KDE Plasma (KWin 6.8
+- **Linux :** l’installation choisit le mode elle-même : sous GNOME, et sous Wayland avec KDE Plasma (KWin 6.8
   ou plus récent) ou sway (1.12 ou plus récent), le gestionnaire de sessions (sessions possibles avant toute connexion) ;
-  sous X11 ou un autre bureau, votre propre bureau. Une mise à jour garde le mode en place. `--mode sesman|user-unit|headless` le choisit à
+  sous un autre bureau, ou KDE Plasma sous X11, votre propre bureau. Une mise à jour garde le mode en place. `--mode sesman|user-unit|headless` le choisit à
   votre place.
 - **macOS :** FreeRDP Shadow a besoin de deux autorisations, Enregistrement de l’écran et de l’audio système, et
   Accessibilité ; quand elles manquent et que vous êtes devant le Mac, install ouvre pour vous Réglages Système à ces

@@ -5,11 +5,14 @@ The session manager (FreeRDP release-20261201.1, sesman.c desktop_parse) reads t
 ~/.config/freerdp/sesman/desktop, as the user, when it starts a NEW session: `gnome`, `plasma`
 (`kde` means the same; one name here) or `sway`; no file means GNOME. A desktop the user is
 already running is shared as it is. It needs Mutter 45, KWin 6.8 or sway 1.12 or newer.
-The file is the user's own setting: written as the user, and not part of what uninstall removes.
+The file is the user's own setting, written as the user. A first install on KDE Plasma or sway writes
+it when there is none (the product owner, 2026-12-22), with a note beside the user's state: uninstall
+removes the choice only with that note, and only while it still says what install wrote.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from pathlib import Path
@@ -50,6 +53,67 @@ def choose(home: Path, word: str) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(word + "\n", encoding="utf-8")
     return target
+
+
+def note(home: Path) -> Path:
+    """What install wrote into the choice, for uninstall; gone once the user chooses."""
+    from rdp_kit_server import record
+
+    return record.user_dir() / "desktop-by-install"
+
+
+def running() -> str | None:
+    """The desktop of this login (XDG_CURRENT_DESKTOP) as one of WORDS, None for any other or none."""
+    names = os.environ.get("XDG_CURRENT_DESKTOP", "").upper().split(":")
+    for key, word in (("GNOME", "gnome"), ("KDE", "plasma"), ("SWAY", "sway")):
+        if any(key in name for name in names):
+            return word
+    return None
+
+
+def to_set(home: Path) -> str | None:
+    """The desktop a first install sets for new sessions: KDE Plasma or sway, when it is this login's,
+    new enough, and nothing is chosen yet. None: GNOME, the session manager's own default, or a choice."""
+    word = running()
+    if word not in ("plasma", "sway") or path(home).exists():
+        return None
+    have = version_of(word)
+    return word if have and have >= NEEDS[word][2] else None
+
+
+def choose_by_install(home: Path, word: str) -> Path:
+    target = choose(home, word)
+    mark = note(home)
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    mark.write_text(word + "\n", encoding="utf-8")
+    return target
+
+
+def forget_note(home: Path) -> None:
+    """The user chose: the file is theirs from now on, also when it says the same."""
+    note(home).unlink(missing_ok=True)
+
+
+def undo_install(home: Path) -> Path | None:
+    """uninstall: the choice install made, removed when nobody changed it since; the path removed."""
+    mark = note(home)
+    try:
+        wrote = mark.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    removed = None
+    try:
+        if path(home).read_text(encoding="utf-8", errors="replace") == wrote:
+            path(home).unlink()
+            removed = path(home)
+    except OSError:
+        pass
+    mark.unlink(missing_ok=True)
+    try:
+        mark.parent.rmdir()
+    except OSError:
+        pass
+    return removed
 
 
 def install_command(word: str, tool: str) -> str:

@@ -76,29 +76,25 @@ def pick_mode(asked: str | None) -> tuple[str, bool, str]:
 
 
 def pick_by_desktop() -> tuple[str, bool, str]:
-    """The PO's rule of 2026-12-22 for a new install on Linux: the session manager on Wayland with
-    GNOME, KDE Plasma (KWin 6.8) or sway (1.12), the desktops it serves since 2026-12-01; X11 is served
-    by the desktop's own server; an older KWin or sway stops with the version it needs."""
+    """The PO's rule of 2026-12-22 for a new install on Linux: the session manager for GNOME, and on
+    Wayland for KDE Plasma (KWin 6.8) and sway (1.12), which it serves since 2026-12-01; an X11 desktop
+    that isn't GNOME gets the desktop's own server; an older KWin or sway on Wayland stops with the
+    version it needs."""
     from rdp_kit_server import desktop as choice
 
-    desktop = _desktop()
-    names = desktop.upper().split(":")
-    word = next((w for key, w in (("GNOME", "gnome"), ("KDE", "plasma"), ("SWAY", "sway"))
-                 if any(key in name for name in names)), None)
-    if not desktop and shutil.which("gnome-shell"):
-        word = "gnome"
-    if not word:
-        if desktop:
-            return "user-unit", False, (f"mode: your own desktop (this desktop is {desktop}; the session manager "
-                                        "serves GNOME, KDE Plasma and sway)")
+    desktop, word = _desktop(), choice.running()
+    if word == "gnome" or (not desktop and shutil.which("gnome-shell")):
+        return "sesman", False, "mode: session manager (GNOME sessions, also before anyone logs in)"
+    if not desktop:
         return "user-unit", False, ("mode: your own desktop (no desktop session here now and no GNOME: "
                                     "it starts with your desktop)")
+    if not word:
+        return "user-unit", False, (f"mode: your own desktop (this desktop is {desktop}; the session manager "
+                                    "serves GNOME, KDE Plasma and sway)")
     name = choice.NAMES[word]
-    if desktop and os.environ.get("XDG_SESSION_TYPE", "").lower() == "x11":
+    if os.environ.get("XDG_SESSION_TYPE", "").lower() == "x11":
         return "user-unit", False, (f"mode: your own desktop ({name} runs on X11 here; "
-                                    "the session manager needs Wayland)")
-    if word == "gnome":
-        return "sesman", False, "mode: session manager (GNOME sessions, also before anyone logs in)"
+                                    "the session manager serves it on Wayland)")
     have, (_, _, oldest, label) = choice.version_of(word), choice.NEEDS[word]
     if have is None:
         return "user-unit", False, (f"mode: your own desktop (the session manager needs {label} or newer, and the "
@@ -107,8 +103,29 @@ def pick_by_desktop() -> tuple[str, bool, str]:
         raise Stop(f"{name} here is {label.split()[0]} {have[0]}.{have[1]}; on Wayland the server needs "
                    f"{label} or newer. Update it from your distribution, or sign in to an X11 session, then run "
                    "install again.\nNothing was changed.")
-    return "sesman", False, (f"mode: session manager ({name} sessions, also before anyone logs in; a new session is "
-                             f"GNOME unless you choose: {TOOL} desktop {word})")
+    return "sesman", False, f"mode: session manager ({name} sessions, also before anyone logs in)"
+
+
+def desktop_to_set(mode: str, headless: bool, before, who: str) -> str | None:
+    """The desktop install chooses for this user's new sessions (the PO, 2026-12-22): a first install of
+    the session manager on KDE Plasma or sway, for the user who runs it; never at an update, never root's."""
+    if not sys.platform.startswith("linux") or mode != "sesman" or headless or before or who == "root" or is_admin():
+        return None
+    from pathlib import Path
+
+    from rdp_kit_server import desktop
+
+    return desktop.to_set(Path.home())
+
+
+def desktop_line(word: str, done: bool) -> str:
+    from pathlib import Path
+
+    from rdp_kit_server import desktop
+
+    name, other = desktop.NAMES[word], "|".join(w for w in desktop.WORDS if w != word)
+    return (f"{'Your new sessions start' if done else 'It would also make your new sessions start'} {name} "
+            f"({desktop.path(Path.home())}). Another desktop: {TOOL} desktop {other}")
 
 
 def need_server() -> bundle.Server:
@@ -226,8 +243,12 @@ def cmd_install(args) -> int:
         say(f"--disable-h264: {codecs.H264_OFF}")
     elif video.get("h264_chroma") == 444 and system_name() in codecs.H264_444:
         say(f"--enable-h264={args.h264}: {codecs.H264_444[system_name()]}")
+    new_desktop = desktop_to_set(mode, headless, before, who)
     if args.dry_run:
-        return dry_run(p, args, mode, server, asked, who, headless_user)
+        code = dry_run(p, args, mode, server, asked, who, headless_user)
+        if new_desktop and code == 0:
+            say(desktop_line(new_desktop, False))
+        return code
     camera = camera_switch(p, args, mode, server, before)
     if before and camera is None and nothing_changes(p, args, mode, server, asked, who, headless_user):
         # the same server and settings, running: no administrator rights asked, no restart (his "update
@@ -268,6 +289,12 @@ def cmd_install(args) -> int:
         code = _do(_inner_parser().parse_args(inner[1:]))
     if code != 0:
         return code
+    if new_desktop:
+        from pathlib import Path
+
+        from rdp_kit_server import desktop
+
+        desktop.choose_by_install(Path.home(), new_desktop)
     record = rec.load(p.record_dir(mode))
     if record and mode == "user-unit" and args.open_firewall:
         code = _user_firewall(p, lis.of(record), record.udp, getattr(record, "quic", 0))
@@ -293,6 +320,8 @@ def cmd_install(args) -> int:
         if where.local():
             say("QUIC can't cross an SSH tunnel (ssh -L), so clients on the tunnel stay on TCP. For QUIC, bind an "
                 f"address they reach directly (your mesh): {TOOL} install --bind <mesh address>")
+    if new_desktop:
+        say(desktop_line(new_desktop, True))
     if record:
         for line in p.connect_lines(record):
             say(line)
@@ -769,6 +798,7 @@ def cmd_desktop(args) -> int:
                 f"Another: {TOOL} desktop plasma|sway")
         return 0
     target = desktop.choose(home, args.word)
+    desktop.forget_note(home)
     say(f"Your next new session from the session manager: {desktop.NAMES[args.word]} (written to {target}).")
     say("A session you already have keeps its desktop: sign out of it for the next one to be "
         f"{desktop.NAMES[args.word]}.")
@@ -812,6 +842,14 @@ def cmd_uninstall(args) -> int:
         else:
             code = _do(_inner_parser().parse_args(inner[1:]))
         worst = max(worst, code)
+        if code == 0 and record.mode == "sesman":
+            from pathlib import Path
+
+            from rdp_kit_server import desktop
+
+            gone = desktop.undo_install(Path.home())
+            if gone:
+                say(f"removed {gone} (install had chosen your desktop there)")
     return worst
 
 

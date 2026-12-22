@@ -33,7 +33,7 @@ def test_plasma_and_sway_new_enough_get_the_session_manager(here, desktop, versi
     here(desktop, version=version)
     mode, headless, why = cli.pick_mode(None)
     assert (mode, headless) == ("sesman", False)
-    assert choice.NAMES[word] in why and f"desktop {word}" in why and "GNOME only" not in why
+    assert why == f"mode: session manager ({choice.NAMES[word]} sessions, also before anyone logs in)"
 
 
 @pytest.mark.parametrize("desktop, version, words", [
@@ -46,16 +46,16 @@ def test_an_older_one_on_wayland_stops_and_says_the_version(here, desktop, versi
     assert all(w in str(stop.value) for w in (*words, "Nothing was changed."))
 
 
-@pytest.mark.parametrize("desktop", ["KDE", "sway", "ubuntu:GNOME"])
+@pytest.mark.parametrize("desktop", ["KDE", "XFCE", "MATE"])
 def test_x11_gets_its_own_desktops_server(here, desktop):
     here(desktop, session="x11", version=(1, 0))
     mode, _, why = cli.pick_mode(None)
-    assert mode == "user-unit" and "X11" in why
+    assert mode == "user-unit" and ("X11" in why or f"this desktop is {desktop}" in why)
 
 
 def test_gnome_is_as_before(here):
-    for desktop, shell in (("GNOME", False), ("ubuntu:GNOME", False), ("", True)):
-        here(desktop, session="wayland" if desktop else "tty", gnome_shell=shell)
+    for desktop, session, shell in (("GNOME", "wayland", False), ("ubuntu:GNOME", "x11", False), ("", "tty", True)):
+        here(desktop, session=session, gnome_shell=shell)
         assert cli.pick_mode(None) == (
             "sesman", False, "mode: session manager (GNOME sessions, also before anyone logs in)")
 
@@ -93,3 +93,94 @@ def test_with_both_installed_the_desktop_picks(here):
 def test_mode_wins(here, asked, want):
     here("KDE", version=(6, 0), installed=["sesman" if asked == "user-unit" else "user-unit"])
     assert cli.pick_mode(asked)[:2] == want
+
+
+# --- the desktop of a new session: install sets it on Plasma and sway when there is no choice ---------
+
+
+@pytest.fixture
+def home(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_STATE_HOME", raising=False)
+    monkeypatch.setattr(cli, "is_admin", lambda: False)
+    return tmp_path
+
+
+def test_install_sets_it_for_a_first_install_only(here, home):
+    here("KDE", version=(6, 8))
+    ask = cli.desktop_to_set
+    assert ask("sesman", False, None, "mia") == "plasma"
+    assert ask("sesman", False, SimpleNamespace(mode="sesman"), "mia") is None  # an update
+    assert ask("sesman", True, None, "mia") is None  # a headless GNOME was asked for
+    assert ask("user-unit", False, None, "mia") is None
+    assert ask("sesman", False, None, "root") is None
+    here("KDE", version=(6, 7))
+    assert ask("sesman", False, None, "mia") is None  # too old for a session
+    here("GNOME", version=(48, 0))
+    assert ask("sesman", False, None, "mia") is None  # the default already
+
+
+def test_root_for_somebody_else_writes_nothing(here, home, monkeypatch):
+    here("KDE", version=(6, 8))
+    monkeypatch.setattr(cli, "is_admin", lambda: True)
+    assert cli.desktop_to_set("sesman", False, None, "mia") is None
+
+
+@pytest.mark.parametrize("word", ["gnome\n", "sway\n", ""])
+def test_a_choice_that_is_there_stays(here, home, word):
+    here("KDE", version=(6, 8))
+    choice.path(home).parent.mkdir(parents=True)
+    choice.path(home).write_text(word, encoding="utf-8")
+    assert cli.desktop_to_set("sesman", False, None, "mia") is None
+
+
+def test_uninstall_takes_back_only_what_install_wrote(home):
+    choice.choose_by_install(home, "plasma")
+    assert choice.chosen(home) == "plasma"
+    assert choice.undo_install(home) == choice.path(home)
+    assert not choice.path(home).exists() and not choice.note(home).exists()
+    assert choice.undo_install(home) is None  # nothing left to take back
+
+
+def test_uninstall_leaves_a_choice_changed_since(home):
+    choice.choose_by_install(home, "plasma")
+    choice.path(home).write_text("gnome\n", encoding="utf-8")  # by hand
+    assert choice.undo_install(home) is None
+    assert choice.chosen(home) == "gnome" and not choice.note(home).exists()
+
+
+def test_the_users_own_command_makes_it_theirs(here, home, capsys):
+    here("KDE", version=(6, 8))
+    choice.choose_by_install(home, "plasma")
+    assert cli.main(["desktop", "plasma"]) == 0  # the same word, but chosen
+    assert choice.undo_install(home) is None and choice.chosen(home) == "plasma"
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_the_whole_install_and_uninstall(here, home, monkeypatch, capsys, dry_run):
+    """cmd_install and cmd_uninstall themselves, with the part that needs root played."""
+    here("KDE", version=(6, 8))
+    records = []
+    made = cli.rec.Record(mode="sesman", port=3388, server_version="1", kit_release="k1",
+                          path=home / "sys" / "install.json")
+    monkeypatch.setattr(cli.rec, "find", lambda: list(records))
+    monkeypatch.setattr(cli.rec, "load", lambda folder: records[0] if records else None)
+    monkeypatch.setattr(cli, "need_server", lambda: SimpleNamespace(path=home, version="1", kit_release="k1"))
+    monkeypatch.setattr(cli, "installing_user", lambda: "mia")
+    monkeypatch.setattr(cli, "run_as_admin", lambda inner, why: records.append(made) or 0)
+    monkeypatch.setattr(cli, "dry_run", lambda *a: 0)
+    p = SimpleNamespace(record_dir=lambda mode: home / "sys", needs_admin=lambda mode: True,
+                        why_admin=lambda *a: ["", ""], connect_lines=lambda record: [])
+    monkeypatch.setattr(cli, "plat", lambda: p)
+    assert cli.main(["install", *(["--dry-run"] if dry_run else [])]) == 0
+    said = capsys.readouterr().out
+    assert "KDE Plasma sessions" in said and "desktop gnome|sway" in said
+    assert choice.path(home).exists() is not dry_run
+    if dry_run:
+        assert "It would also make your new sessions start KDE Plasma" in said
+        return
+    assert "Your new sessions start KDE Plasma" in said
+    monkeypatch.setattr(cli, "_do", lambda args: 0)
+    assert cli.main(["uninstall"]) == 0
+    assert "install had chosen your desktop there" in capsys.readouterr().out
+    assert not choice.path(home).exists()
