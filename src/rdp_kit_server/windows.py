@@ -231,22 +231,24 @@ def has_firewall_rule() -> bool:
                check=False, quiet=True).returncode == 0
 
 
-def public_networks(listen: lis.Listen) -> list[tuple[str, str]]:
-    """The bound addresses whose network is Public to Windows, each with its adapter's name: a mesh or VPN
-    adapter often is, and the rule covers Private and Domain only. Empty when Windows doesn't say."""
+def closed_networks(listen: lis.Listen) -> list[tuple[str, str, str]]:
+    """The bound addresses whose network the rule doesn't cover (it covers Private and Domain only), each with
+    its adapter's name and "Public", or "none": Windows gives the networks of some virtual adapters no category
+    at all. A mesh or VPN adapter is often one of the two. Empty when Windows doesn't say."""
     found = []
     for address in listen.reachable():
         if address in lis.EVERY:
             continue
         ask = (f"Get-NetIPAddress -IPAddress '{address}' -ErrorAction SilentlyContinue | ForEach-Object "
-               "{ Get-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -ErrorAction SilentlyContinue } | "
-               "ForEach-Object { \"$($_.NetworkCategory)|$($_.InterfaceAlias)\" }")
+               "{ $n = Get-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -ErrorAction SilentlyContinue | "
+               "Select-Object -First 1; "
+               "\"$(if ($n) { $n.NetworkCategory } else { 'none' })|$($_.InterfaceAlias)\" }")
         out = run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ask],
                   check=False, quiet=True, timeout=30)
         for line in (out.stdout or "").splitlines():
             kind, _, name = line.strip().partition("|")
-            if kind == "Public":
-                found.append((address, name))
+            if kind in ("Public", "none") and name:
+                found.append((address, name, kind))
                 break
     return found
 
@@ -271,15 +273,37 @@ def firewall_checks(record: rec.Record, listen: lis.Listen) -> list[Check]:
                       f"{listen.port} in: other computers may be blocked",
                       f"{TOOL} install --bind {listen.bind} --open-firewall"  # the record's own list
                       + (" --enable-udp" if record.udp else ""))]
-    return [Check("firewall-public", WARN, f"The network of {address} is Public to Windows, and the rule doesn't "
-                  "cover Public networks.", "if you trust that network, in an administrator's PowerShell: "
-                  f"Set-NetConnectionProfile -InterfaceAlias '{ps_quoted(name)}' -NetworkCategory Private")
-            for address, name in public_networks(listen)]
+    return network_checks(listen)
+
+
+def network_checks(listen: lis.Listen) -> list[Check]:
+    """A network the rule doesn't cover, in words for a person (the product owner, 2026-12-22): the Settings
+    page first, the command for an adapter that has no page there. Said, never changed by us."""
+    checks = []
+    for address, name, kind in closed_networks(listen):
+        at = f" at {address}" if len(listen.reachable()) > 1 else ""
+        if kind == "Public":
+            checks.append(Check(
+                "firewall-public", WARN, "Windows treats this network as public, so other computers can't reach "
+                f"this server{at}. If it is your own network, set it to Private: Settings > Network & internet > "
+                "(your network) > Private network.",
+                f"(or, for {name}, in an administrator's PowerShell: "
+                f"Set-NetConnectionProfile -InterfaceAlias '{ps_quoted(name)}' -NetworkCategory Private)"))
+        else:
+            checks.append(Check(
+                "firewall-no-category", WARN, f"Windows gives the network of {address} ({name}) no category, and "
+                "the firewall rule covers private and domain networks only: other computers may not reach this "
+                f"server{at}."))
+    return checks
 
 
 def install_hints(record: rec.Record) -> list[Check]:
-    """What install says at its end: with QUIC, what may keep browsers out."""
-    return firewall_checks(record, lis.of(record)) if record.quic else []
+    """What install says at its end: with QUIC, what may keep browsers out; without it, still a network that
+    the rule asked for with --open-firewall doesn't cover."""
+    listen = lis.of(record)
+    if record.quic:
+        return firewall_checks(record, listen)
+    return network_checks(listen) if not listen.local() and has_firewall_rule() else []
 
 
 def service_exists() -> bool:

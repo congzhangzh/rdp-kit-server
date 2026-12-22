@@ -405,7 +405,8 @@ def cmd_install(args) -> int:
             say(line)
         for hint in getattr(p, "install_hints", lambda r: [])(record):
             say(f"Note: {hint.text}")
-            say(f"   -> {hint.fix}")
+            if hint.fix:
+                say(f"   -> {hint.fix}")
         getattr(p, "after_install", lambda r: None)(record)  # macOS: the permissions (C11)
     if before and record and getattr(p, "kept_check", lambda r: None)(record):
         # the product owner's end-of-update line (safe-update words)

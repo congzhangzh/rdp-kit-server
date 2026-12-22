@@ -199,19 +199,46 @@ def test_windows_firewall_words_and_ports():
     assert ports(MESH, True, 3388) == [("TCP", 3388), ("UDP", 3388)]
 
 
-def test_windows_says_when_the_network_is_public(pc):
-    record = install(pc, listen=MESH, quic=-1, firewall=True)
+@pytest.mark.parametrize("quic", [-1, None])  # with QUIC and without: TCP clients meet the same firewall
+def test_windows_says_when_the_network_is_public(pc, quic):
+    record = install(pc, listen=MESH, quic=quic, firewall=True)
     pc.kind = "Public"
     (check,) = windows.firewall_checks(record, MESH)
-    assert check.text == ("The network of 192.0.2.5 is Public to Windows, and the rule doesn't cover Public networks.")
+    assert windows.install_hints(record) == [check]  # doctor and install say the same
+    assert check.text == (
+        "Windows treats this network as public, so other computers can't reach this server. If it is your own network, "
+        "set it to Private: Settings > Network & internet > (your network) > Private network.")
     assert "Set-NetConnectionProfile -InterfaceAlias 'mesh' -NetworkCategory Private" in check.fix
     asked = next(c for c in pc.ran if c[0] == "powershell.exe")[-1]
     assert asked.count("{") == asked.count("}") and "'192.0.2.5'" in asked
     assert not [c for c in pc.ran if "Set-NetConnectionProfile" in " ".join(c)]  # said, never done
     assert windows.ps_quoted("Mia's \u2019mesh\u2019") == "Mia''s \u2019\u2019mesh\u2019\u2019"
-    for kind in ("Private", "DomainAuthenticated", ""):
-        pc.kind = kind
-        assert windows.firewall_checks(record, MESH) == []
+
+
+@pytest.mark.parametrize("quic", [-1, None])
+def test_windows_says_when_the_network_has_no_category(pc, quic):
+    record = install(pc, listen=MESH, quic=quic, firewall=True)
+    pc.kind = "none"
+    (check,) = windows.firewall_checks(record, MESH)
+    assert windows.install_hints(record) == [check]
+    assert check.text == (
+        "Windows gives the network of 192.0.2.5 (mesh) no category, and the firewall rule covers private and domain "
+        "networks only: other computers may not reach this server.")
+    assert check.fix == ""
+
+
+@pytest.mark.parametrize("kind", ["Private", "DomainAuthenticated", ""])  # "": Windows didn't say
+def test_windows_says_nothing_about_a_network_the_rule_covers(pc, kind):
+    record = install(pc, listen=MESH, quic=-1, firewall=True)
+    pc.kind = kind
+    assert windows.firewall_checks(record, MESH) == [] and windows.install_hints(record) == []
+
+
+def test_windows_with_two_addresses_names_the_closed_one(pc):
+    two = lis.Listen("192.0.2.5,192.0.2.6")
+    pc.kind = "Public"
+    assert [c.text.split(".")[0] for c in windows.network_checks(two)][0].endswith("can't reach this server at 192")
+    assert "at 192.0.2.6. If it is" in windows.network_checks(two)[1].text
 
 
 def test_windows_a_tunnel_only_server_has_no_firewall_lines(pc):
