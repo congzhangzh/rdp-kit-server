@@ -50,6 +50,18 @@ jobs:
             echo "test run of $sha on main: ${run:-none yet}"
             if [ "$status" = completed ]; then
               [ "$conclusion" = success ] && exit 0
+              # GitHub is at times short of Macs (2026-12-22: none in 15 min, twice in one run): a Mac job that
+              # never got a machine (cancelled, no runner, no step) doesn't hold the release; one that ran and
+              # failed does, and so does any other job that is not green
+              if bad=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" -q '
+                    .jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+                    | if (.name == "macos" or .name == "unit (macos-latest)") and .conclusion == "cancelled"
+                         and (.runner_name // "") == "" and (.steps | length) == 0
+                      then "nomac \(.name)" else "bad \(.name): \(.conclusion)" end') \
+                  && [ -n "$bad" ] && ! grep -v '^nomac ' <<< "$bad"; then
+                echo "::warning::released without a test on macOS, GitHub had no Mac for: $(sed 's/^nomac //' <<< "$bad" | paste -sd, -)"
+                exit 0
+              fi
               echo "::error::test run $id ended $conclusion: https://github.com/$GITHUB_REPOSITORY/actions/runs/$id"
               exit 1
             fi
