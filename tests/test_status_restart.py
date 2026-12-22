@@ -65,16 +65,34 @@ def test_restart_of_the_users_own_desktop_needs_no_rights(linux_cli, capsys):
     assert "Restarted: the server is running again, listening on 127.0.0.1:3388." in capsys.readouterr().out
 
 
+def _while_stopped(ran, start):
+    """The users' idle servers stop between the session manager's stop and its start: it gives QUIC to the one
+    that runs at its start, and looks again only 10 s later."""
+    unit = "freerdp-shadow-sesman.service"
+    return ran.index(["systemctl", "stop", unit]) < ran.index(["idle"]) < ran.index(["systemctl", *start, unit])
+
+
+@linux_only
+def test_an_update_stops_idle_users_before_the_session_manager_starts(linux_cli, monkeypatch):
+    u = linux_cli
+    u.linux.install("sesman", None, u.server, for_user="alice")
+    monkeypatch.setattr(u.linux, "stop_idle_shadows", lambda table=None, why="update": u.ran.append(["idle"]))
+    u.ran.clear()
+    u.linux.install("sesman", None, u.server, for_user="alice", udp=True)
+    assert _while_stopped(u.ran, ["enable", "--now"])
+
+
 @linux_only
 def test_restart_of_the_session_manager_asks_for_rights_once_and_restarts_idle_users(linux_cli, monkeypatch):
     u = linux_cli
     u.linux.install("sesman", None, u.server, for_user="alice")
     stopped = []
-    monkeypatch.setattr(u.linux, "stop_idle_shadows", lambda table=None, why="update": stopped.append(why))
+    monkeypatch.setattr(u.linux, "stop_idle_shadows",
+                        lambda table=None, why="update": (stopped.append(why), u.ran.append(["idle"])))
     u.ran.clear()
     assert cli.main(["restart"]) == 0
     assert u.asked and u.asked[0][0] == ["_do", "restart", "--mode", "sesman"]
-    assert ["systemctl", "restart", "freerdp-shadow-sesman.service"] in u.ran and stopped == ["restart"]
+    assert stopped == ["restart"] and _while_stopped(u.ran, ["start"])
 
 
 @linux_only

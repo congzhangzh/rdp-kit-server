@@ -1114,9 +1114,9 @@ def apply(p: Plan) -> rec.Record:
     if mode == "sesman" and (p.firewall or any(i["kind"] == fw.KIND for i in record.items)):
         fw.open_port(record, listen, udp, p.quic)
     # a user-unit install's --open-firewall is its own step with root rights (firewall_step), after this
-    _start(scope, unit, mode, listen)
     if mode == "sesman" and old:
         stop_idle_shadows()
+    _start(scope, unit, mode, listen)
     return record
 
 
@@ -1383,11 +1383,14 @@ def restart(record: rec.Record) -> None:
     where = lis.of(record)
     say(f"== restarting {unit}")
     run([*_systemd(scope), "reset-failed", unit], check=False, quiet=True)  # a start limit hit earlier
-    run([*_systemd(scope), "restart", unit])
+    if record.mode == "sesman":
+        run([*_systemd(scope), "stop", unit], check=False)
+        stop_idle_shadows(why="restart")
+        run([*_systemd(scope), "start", unit])
+    else:
+        run([*_systemd(scope), "restart", unit])
     if not _wait_listen(where, 15):
         raise Stop(f"{unit} started but does not listen on {where.text()}: {TOOL} doctor")
-    if record.mode == "sesman":
-        stop_idle_shadows(why="restart")
     say(f"Restarted: the server is running again, listening on {where.text()}.")
 
 
@@ -1497,9 +1500,9 @@ def rollback(b: Back) -> rec.Record:
     previous.write_back(b.kept, b.live_bytes, b.live_unit, b.live, b.live.path)
     say(f"== Your saved choices from {since} are back. FreeRDP {b.live.server_version} is kept: `{TOOL} rollback` "
         "again brings it back.")
-    _start(b.scope, b.unit, b.mode, now)
     if b.mode == "sesman":
         stop_idle_shadows()
+    _start(b.scope, b.unit, b.mode, now)
     say(f"== The server is running, listening on {now.text()}.")
     if any(i["kind"] == "camera-file" for i in b.removed):
         say(f"The camera was turned on again; check it with `{TOOL} doctor`.")
@@ -2024,7 +2027,11 @@ def stop_idle_shadows(table: str | None = None, why: str = "update") -> None:
     """After an update of the session manager: each user's shadow server with no client is
     stopped, so the session manager starts it at the next connection with the new arguments
     (it starts them with the arguments it has at that moment). One with a client keeps running,
-    and is named. The users' GNOME sessions aren't touched."""
+    and is named. The users' GNOME sessions aren't touched.
+
+    Called while the session manager is stopped: at its start it hands QUIC to the user's server that
+    runs then, and looks again only 10 s later. One stopped after that start left browsers without a
+    server for those 10 s."""
     for uid_dir in sorted(RUN_USER.glob("[0-9]*")):
         sock = uid_dir / SHADOW_SOCKET
         try:
