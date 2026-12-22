@@ -1,4 +1,4 @@
-"""Linux: install --enable-quic[=<port>|off], RDP over QUIC (Boss Cong, 2026-12-03: "make QUIC part
+"""install --enable-quic[=<port>|off], RDP over QUIC (Boss Cong, 2026-12-03: "make QUIC part
 of the product, so the next client and server can enable it easily").
 
 QUIC is our own transport, FreeRDP to FreeRDP (the kit's clients ask for it with /quic, RDP Kit
@@ -16,6 +16,7 @@ datagram. No other port (Boss Cong: "no need care about old clients"). Both mode
 --enable-quic=<port> still puts QUIC on another UDP port. Not with --socket (a
 Unix socket has no address). Off by default; the choice is recorded and kept by an update, which moves
 the old default, 3387, to the one port. Like RDP's UDP, it can't cross an SSH tunnel.
+On Windows and macOS the service's one server takes it, from its start: direct.py.
 """
 
 from __future__ import annotations
@@ -47,10 +48,9 @@ SOCKET = ("--enable-quic needs a network address, and a socket (--socket) has no
           "instead")
 MISSING = ("this host's server has no QUIC (FreeRDP built without WITH_QUIC, or a session manager without "
            "--quic): install a newer kit host (a newer rdp-kit-server carries it), or leave --enable-quic out")
-ELSEWHERE = ("--enable-quic: only the Linux server takes QUIC for now; the kit's clients (Linux, Windows, "
-             "macOS) can ask for it")
-NOTHING_ELSEWHERE = "--enable-quic=off: nothing to turn off: only the Linux server takes QUIC"
-HELP = ("Linux: also take RDP over QUIC, our own transport, from FreeRDP clients that tick Use QUIC "
+# the first connection, where one server serves everybody from the service's start (Windows, macOS)
+FIRST_NOW = "from the first connect"
+HELP = ("Also take RDP over QUIC, our own transport, from FreeRDP clients that tick Use QUIC "
         "(/quic), on the UDP of the TCP port, one port for all, and the addresses TCP listens on (not with "
         f"--socket). =<port>: on that UDP port instead; ={OFF_WORD} "
         "takes it back. Off by default; an update without it keeps what it has. QUIC can't cross an SSH "
@@ -137,19 +137,22 @@ def server_has(help_text: str, sesman: bool, sesman_help: str = "") -> bool:
 
 
 def doctor_checks(where: lis.Listen, port: int, firewall_hint: str | None = None,
-                  prestarted: bool | None = None) -> list[Check]:
+                  prestarted: bool | None = None, first: str = "") -> list[Check]:
     """doctor's QUIC lines: off, or the UDP port and addresses, with the firewall's commands when other
     computers reach it, and a warning when no client can (QUIC never crosses an SSH tunnel).
     prestarted: the session manager pre-starts this user's shadow server (it is on the pre-start list
     and the session manager runs with --udp), so QUIC works from the first connect; False: the session
-    manager doesn't, so the first connection after a start may be TCP; None: not the session manager."""
+    manager doesn't, so the first connection after a start may be TCP; None: not the session manager.
+    first: these words instead (Windows and macOS: the server takes QUIC from its start)."""
     if not port:
         return [Check("quic", OFF, "QUIC: off", note=f"to take it: {TOOL} install --enable-quic")]
     note = f"if a firewall runs, let UDP {port} in: {firewall_hint}" if firewall_hint else ""
     one = port == where.port
     how = (f"the one port with TCP: forward TCP and UDP {port}"
            if one else f"its own port, not the TCP one: clients ask with /quic:{port}")
-    if prestarted:
+    if first:
+        pass
+    elif prestarted:
         first = "pre-started, so QUIC from the first connect"
     elif prestarted is False:
         first = "until the server is pre-started, the first connection after a start may be TCP"

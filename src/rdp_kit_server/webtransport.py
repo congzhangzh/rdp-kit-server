@@ -1,4 +1,4 @@
-"""Linux: WebTransport for the web client, with QUIC (the product owner, 2026-12-06: it follows
+"""WebTransport for the web client, with QUIC (the product owner, 2026-12-06: it follows
 --enable-quic, the same UDP port, no switch of its own; an optional list of the pages allowed).
 
 A browser can't open a QUIC connection of its own, only WebTransport (HTTP/3) over it: FreeRDP's shadow
@@ -47,10 +47,10 @@ ORIGIN = re.compile(r"^(https?)://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::(\d{1,5
 LOCAL = re.compile(r"^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$")
 SECURE = ("only https pages, or a page on this computer (http://localhost), can use WebTransport: "
           "a browser's rule")
-HOST_HELP = ("Linux, with --enable-quic: the address browsers reach this server at over UDP, for WebTransport (a name "
+HOST_HELP = ("With --enable-quic: the address browsers reach this server at over UDP, for WebTransport (a name "
              "or an IP address), when no --bind address is that one (a NAT or a port forward); by default a --bind "
              f"address other computers reach. '{AUTO}' goes back to that; an update without it keeps what it has")
-HELP = ("Linux, with --enable-quic: the web pages whose browsers may connect over WebTransport, on "
+HELP = ("With --enable-quic: the web pages whose browsers may connect over WebTransport, on "
         "QUIC's UDP port (comma separated, https://host[:port]); the web client's own page "
         f"({DEFAULT_ORIGINS}) unless named. An update without it keeps what it has")
 
@@ -176,7 +176,7 @@ def _read(path: Path) -> dict | None:
 
 
 def doctor_checks(quic_port: int, origins: str, lists: list[Path], now: float | None = None,
-                  host: str = "") -> list[Check]:
+                  host: str = "", per_user: bool = True) -> list[Check]:
     """doctor's WebTransport lines: off, or its port and pages, and each certificate list it can read:
     valid until when, how many hashes (the server renews them itself); the address browsers reach."""
     if not quic_port or not origins:
@@ -208,7 +208,8 @@ def doctor_checks(quic_port: int, origins: str, lists: list[Path], now: float | 
                                 f"({path.parent})"))
     if not seen:
         checks.append(Check("webtransport-certs", OK, "WebTransport: no certificates yet; the server makes them "
-                            "at its first start with WebTransport (each user's own, behind the session manager)"))
+                            "at its first start with WebTransport"
+                            + (" (each user's own, behind the session manager)" if per_user else "")))
     return checks
 
 

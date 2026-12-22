@@ -12,7 +12,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from rdp_kit_server import TOOL, codecs, previous, settings
+from rdp_kit_server import TOOL, codecs, direct, previous, settings
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server, manifest_version
@@ -199,13 +199,27 @@ def server_args(port: int, video: codecs.Video | None = None, listen: lis.Listen
             *codecs.args(video or codecs.Video(), "windows"), *(["/multitransport"] if udp else [])]
 
 
-def firewall_commands(listen: lis.Listen, udp: bool) -> list[list[str]]:
+def firewall_ports(listen: lis.Listen, udp: bool, quic: int = 0) -> list[tuple[str, int]]:
+    """What the rule lets in: TCP, and the UDP of RDP's own transport and of QUIC (one port for all: once)."""
+    return [("TCP", listen.port), *(("UDP", port) for port in dict.fromkeys(
+        [*([listen.port] if udp else []), *([quic] if quic else [])]))]
+
+
+def firewall_words(listen: lis.Listen, udp: bool, quic: int = 0) -> str:
+    """`TCP port 3388`, `TCP and UDP port 3388`, `TCP port 3388 and UDP port 4433`."""
+    udp_ports = [port for proto, port in firewall_ports(listen, udp, quic) if proto == "UDP"]
+    if udp_ports[:1] == [listen.port]:
+        return " and ".join([f"TCP and UDP port {listen.port}", *(f"UDP port {port}" for port in udp_ports[1:])])
+    return " and ".join([f"TCP port {listen.port}", *(f"UDP port {port}" for port in udp_ports)])
+
+
+def firewall_commands(listen: lis.Listen, udp: bool, quic: int = 0) -> list[list[str]]:
     # netsh's localip takes a comma list: the addresses other computers reach (any for 0.0.0.0, ::)
     reach = listen.reachable()
     local = "any" if any(a in lis.EVERY for a in reach) else ",".join(reach)
     return [["netsh", "advfirewall", "firewall", "add", "rule", f"name={FIREWALL_RULE}", "dir=in",
-             "action=allow", f"protocol={proto}", f"localport={listen.port}", f"localip={local}",
-             "profile=private,domain"] for proto in (["TCP", "UDP"] if udp else ["TCP"])]
+             "action=allow", f"protocol={proto}", f"localport={port}", f"localip={local}",
+             "profile=private,domain"] for proto, port in firewall_ports(listen, udp, quic)]
 
 
 def firewall_delete() -> list[str]:
@@ -215,6 +229,57 @@ def firewall_delete() -> list[str]:
 def has_firewall_rule() -> bool:
     return run(["netsh", "advfirewall", "firewall", "show", "rule", f"name={FIREWALL_RULE}"],
                check=False, quiet=True).returncode == 0
+
+
+def public_networks(listen: lis.Listen) -> list[tuple[str, str]]:
+    """The bound addresses whose network is Public to Windows, each with its adapter's name: a mesh or VPN
+    adapter often is, and the rule covers Private and Domain only. Empty when Windows doesn't say."""
+    found = []
+    for address in listen.reachable():
+        if address in lis.EVERY:
+            continue
+        ask = (f"Get-NetIPAddress -IPAddress '{address}' -ErrorAction SilentlyContinue | ForEach-Object "
+               "{ Get-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -ErrorAction SilentlyContinue } | "
+               "ForEach-Object { \"$($_.NetworkCategory)|$($_.InterfaceAlias)\" }")
+        out = run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ask],
+                  check=False, quiet=True, timeout=30)
+        for line in (out.stdout or "").splitlines():
+            kind, _, name = line.strip().partition("|")
+            if kind == "Public":
+                found.append((address, name))
+                break
+    return found
+
+
+def ps_quoted(text: str) -> str:
+    """Inside a PowerShell '...': a quote is written twice (PowerShell takes the curly ones for quotes too)."""
+    return re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", text)
+
+
+def firewall_checks(record: rec.Record, listen: lis.Listen) -> list[Check]:
+    """doctor's and install's lines about Windows Firewall (the product owner, 2026-12-22): never opened
+    unasked, never a wider rule, never the network's kind changed by us."""
+    if listen.local():
+        return []
+    quic = record.quic
+    if not has_firewall_rule():
+        if quic:
+            return [Check("firewall-rule", WARN, f"Windows Firewall may block UDP {quic}: browsers then can't connect.",
+                          f"To let it in: {TOOL} install --enable-quic{'' if quic == listen.port else f'={quic}'} "
+                          "--open-firewall (as administrator)")]
+        return [Check("firewall-rule", INFO, f"no Windows Firewall rule of rdp-kit-server lets port "
+                      f"{listen.port} in: other computers may be blocked",
+                      f"{TOOL} install --bind {listen.bind} --open-firewall"  # the record's own list
+                      + (" --enable-udp" if record.udp else ""))]
+    return [Check("firewall-public", WARN, f"The network of {address} is Public to Windows, and the rule doesn't "
+                  "cover Public networks.", "if you trust that network, in an administrator's PowerShell: "
+                  f"Set-NetConnectionProfile -InterfaceAlias '{ps_quoted(name)}' -NetworkCategory Private")
+            for address, name in public_networks(listen)]
+
+
+def install_hints(record: rec.Record) -> list[Check]:
+    """What install says at its end: with QUIC, what may keep browsers out."""
+    return firewall_checks(record, lis.of(record)) if record.quic else []
 
 
 def service_exists() -> bool:
@@ -276,6 +341,20 @@ def system_roaming() -> Path:
     return Path(windir) / "System32" / "config" / "systemprofile" / "AppData" / "Roaming"
 
 
+def shadow_dir() -> Path:
+    """The server's own folder there: its TLS certificate, and its WebTransport certificates."""
+    return system_roaming() / "FreeRDP" / "shadow"
+
+
+def link(record: rec.Record, user: str) -> tuple[list[str], int]:
+    """`link` (cli.py): what a browser needs to reach this server directly."""
+    return direct.link(options_of(service_command()), shadow_dir(), user, "windows")
+
+
+def link_after_install(record: rec.Record, user: str) -> tuple[list[str], bool]:
+    return direct.link_after_install(options_of(service_command()), shadow_dir(), user, "windows")
+
+
 SERVICE_FILE = "service.txt"  # previous/: the service's command line as it was
 
 
@@ -322,13 +401,16 @@ class Plan:
     keeps_previous: bool
     unchanged: bool = False  # nothing would change: install says so and restarts nothing
     camera_off: bool = False
+    quic: int = 0  # the UDP port the server takes QUIC on (its options are in options)
 
 
 def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
          for_user: str | None = None, video: dict | None = None, listen: lis.Listen | None = None,
-         udp: bool | None = None, firewall: bool | None = None, camera: bool | None = None) -> Plan:
+         udp: bool | None = None, firewall: bool | None = None, camera: bool | None = None,
+         quic: int | None = None, web_origins: str | None = None, web_host: str | None = None) -> Plan:
     """listen: --bind/--port (None: an update keeps its own; port is the old signature's);
-    udp: --enable-udp/--disable-udp, None keeps; firewall: --open-firewall (True) adds the rule.
+    udp: --enable-udp/--disable-udp, None keeps; firewall: --open-firewall (True) adds the rule;
+    quic, web_origins, web_host: direct.choose.
     Read-only: every refusal comes from here."""
     folder = record_dir(mode)
     old = rec.load(folder)
@@ -355,21 +437,26 @@ def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
     if old and kept.exists() and not (kept / rec.MARKER).exists():
         raise Stop(f"{kept} is there, and rdp-kit-server did not put it there: move it away, then "
                    f"run {TOOL} install again")
-    options = server_args(listen.port, chosen, listen, udp)
+    quic_on = direct.choose(old, options_of(command) if command else None, listen,
+                            server.path / "freerdp-shadow-cli.exe", quic, web_origins, web_host)
+    options = server_args(listen.port, chosen, listen, udp) + quic_on.args(listen.port)
     unchanged = bool(old) and previous.same_server(old, server, target, server.path) \
         and bool(command) and options_of(command) == options and lis.of(old) == listen and old.udp == udp \
+        and old.quic == quic_on.port \
         and codecs.of(old) == chosen and not (firewall and not had_rule) and old.camera_off == camera_off \
         and (CAMERA_OFF in service_environment()) == camera_off and service_state() == "running"
     return Plan(mode, folder, server, old, old.path.read_bytes() if old and old.path else b"", hand, listen, udp,
                 chosen, firewall, had_rule, command, options,
                 connected_count(lis.of(old).port) if old and not unchanged else 0,
-                bool(old) and (target / rec.MARKER).exists(), unchanged, camera_off)
+                bool(old) and (target / rec.MARKER).exists(), unchanged, camera_off, quic_on.port)
 
 
 def install(mode: str, port: int, server: Server, headless_user: str | None = None,
             for_user: str | None = None, video: dict | None = None, listen: lis.Listen | None = None,
-            udp: bool | None = None, firewall: bool | None = None, camera: bool | None = None) -> rec.Record:
-    return apply(plan(mode, port, server, headless_user, for_user, video, listen, udp, firewall, camera))
+            udp: bool | None = None, firewall: bool | None = None, camera: bool | None = None,
+            quic: int | None = None, web_origins: str | None = None, web_host: str | None = None) -> rec.Record:
+    return apply(plan(mode, port, server, headless_user, for_user, video, listen, udp, firewall, camera,
+                      quic, web_origins, web_host))
 
 
 def apply(p: Plan) -> rec.Record:
@@ -383,7 +470,7 @@ def apply(p: Plan) -> rec.Record:
         if p.hand:
             take_over_service()
         record = rec.new(p.folder, mode=p.mode, port=port, server_version=server.version,
-                         kit_release=server.kit_release, udp=udp)
+                         kit_release=server.kit_release, udp=udp, quic=p.quic)
         lis.store(record, listen)
         codecs.store(record, chosen)
         record.save()
@@ -391,6 +478,8 @@ def apply(p: Plan) -> rec.Record:
         record = old
         say(f"== updating {old.server_version} (kit {old.kit_release}) to {server.version} "
             f"(kit {server.kit_release})")
+        if old.quic:
+            say(previous.QUIC_UNCOUNTED)
         if service_exists():
             remove_service(target / "freerdp-shadow-service.exe")
         record.items = [i for i in record.items if i["kind"] != "service"]
@@ -402,6 +491,8 @@ def apply(p: Plan) -> rec.Record:
             say(f"== it listened on {lis.of(old).text()}, now on {listen.text()}")
         if old.udp != udp:
             say("== UDP: offered now" if udp else "== UDP: off now")
+        if old.quic != p.quic:
+            say(direct.changed_line(old.quic, p.quic, listen.port))
         # the way back: the server as it is, the service's command line and the record, kept first
         try:
             previous.keep(p.folder, target, p.old_bytes, p.command_now.encode("utf-8"), SERVICE_FILE, old,
@@ -412,6 +503,7 @@ def apply(p: Plan) -> rec.Record:
         record.updating_to(server.version, server.kit_release)
         lis.store(record, listen)
         record.udp = udp
+        record.quic = p.quic
         codecs.store(record, chosen)
         record.save()
 
@@ -430,7 +522,7 @@ def apply(p: Plan) -> rec.Record:
     done("logs", path=str(logs_dir()))
 
     # the service runs as SYSTEM: the server makes its certificate in SYSTEM's own profile
-    for kind, path in rec.state_items(system_roaming(), system_roaming() / "FreeRDP" / "shadow"):
+    for kind, path in rec.state_items(system_roaming(), shadow_dir()):
         done(kind, path=path)
 
     say(f"== the service {SERVICE}")
@@ -438,7 +530,7 @@ def apply(p: Plan) -> rec.Record:
     run([str(target / "freerdp-shadow-service.exe"), "install", "--log", str(logs_dir()),
          "--allow-sas", "--", *p.options])
     if p.firewall or p.had_rule:  # an update keeps a rule it made, for the listener it has now
-        _open_firewall(record, listen, udp)
+        _open_firewall(record, listen, udp, p.quic)
     if p.camera_off:  # the service was installed afresh just now: its environment is new too
         set_camera_off(True)
     if record.camera_off != p.camera_off:
@@ -474,7 +566,8 @@ def describe(p: Plan) -> list[str]:
         out.append(f"   + {' '.join(p.options)}")
     out += ["", "3. Setting files beside the service", "   none", "",
             "4. Your saved choices",
-            *previous.record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder), system="windows"),
+            *previous.record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder), system="windows",
+                                  quic=p.quic),
             "", "5. Other changes (groups, camera, firewall)"]
     if p.hand:
         out.append(f"   the kit's own {SERVICE}, installed by hand, is removed with its own uninstall")
@@ -484,9 +577,10 @@ def describe(p: Plan) -> list[str]:
     if p.firewall or p.had_rule:
         if p.listen.local():
             out.append("   firewall: nothing to open (the server listens on this computer only)")
-        elif not p.had_rule or (old and (lis.of(old) != p.listen or old.udp != p.udp)):
-            out.append(f"   firewall: {FIREWALL_RULE}, port {p.listen.port} let in "
-                       f"({'TCP and UDP' if p.udp else 'TCP'}), Private and Domain networks only")
+        elif not p.had_rule or (old and (lis.of(old) != p.listen or old.udp != p.udp
+                                              or old.quic != p.quic)):
+            out.append(f"   firewall: {FIREWALL_RULE}, {firewall_words(p.listen, p.udp, p.quic)} let in, "
+                       "Private and Domain networks only")
     if out[-1].startswith("5."):
         out.append("   none")
     out += ["", "6. Connected clients and sessions"]
@@ -496,6 +590,8 @@ def describe(p: Plan) -> list[str]:
         out.append(f"   restarts the service {SERVICE}")
         if p.clients:
             out.append(f"   {previous.clients_now(p.clients)}")
+        if old.quic:
+            out.append(f"   {previous.QUIC_UNCOUNTED}")
         out += [f"   {UNTOUCHED}", f"   {DRY_NOW}"]
     else:
         out.append(f"   starts the service {SERVICE}")
@@ -541,7 +637,8 @@ def back_plan(mode: str) -> Back:
     live_rule = any(i["kind"] == "firewall" for i in live.items)
     kept_rule = any(i["kind"] == "firewall" for i in kept.record.items)
     moves = live_rule != kept_rule or (kept_rule and (lis.of(live) != lis.of(kept.record)
-                                                       or live.udp != kept.record.udp))
+                                                       or live.udp != kept.record.udp
+                                                       or live.quic != kept.record.quic))
     return Back(mode, live, live.path.read_bytes(), service_command(), kept, options, moves,
                 connected_count(lis.of(live).port))
 
@@ -567,7 +664,7 @@ def rollback(b: Back) -> rec.Record:
         say(f"== Putting back what the update had turned off: the firewall rule {FIREWALL_RULE}")
         scratch = previous.kept_record(b.kept.record_bytes)
         scratch.path = b.kept.folder / "reapply.json"
-        _open_firewall(scratch, lis.of(kept), kept.udp)
+        _open_firewall(scratch, lis.of(kept), kept.udp, kept.quic)
         scratch.path.unlink(missing_ok=True)
     since = b.kept.since.split(" ")[0] or "?"
     previous.write_back(b.kept, b.live_bytes, b.live_command.encode("utf-8"), b.live, b.live.path)
@@ -647,17 +744,17 @@ def kept_check(record: rec.Record) -> Check | None:
     return Check("previous", INFO, previous.doctor_text(kept))
 
 
-def _open_firewall(record: rec.Record, listen: lis.Listen, udp: bool) -> None:
+def _open_firewall(record: rec.Record, listen: lis.Listen, udp: bool, quic: int = 0) -> None:
     run(firewall_delete(), check=False, quiet=True)  # its own rules, as they were
     record.items = [i for i in record.items if i["kind"] != "firewall"]
     if listen.local():
         say(f"== --open-firewall: nothing to open, the server listens on {listen.addresses()} only")
         record.save()
         return
-    say(f"== Windows Firewall: {FIREWALL_RULE}, {'TCP and UDP' if udp else 'TCP'} port {listen.port} "
+    say(f"== Windows Firewall: {FIREWALL_RULE}, {firewall_words(listen, udp, quic)} "
         f"on {lis.joined(list(listen.reachable()))}, Private and Domain networks only")
     record.add("firewall", name=FIREWALL_RULE)
-    for cmd in firewall_commands(listen, udp):
+    for cmd in firewall_commands(listen, udp, quic):
         run(cmd)
 
 
@@ -809,11 +906,8 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     checks.append(Check("video", INFO, codecs.summary(codecs.of(record), "windows")))
     where = lis.of(record)
     checks.extend(lis.udp_checks(where, record.udp))
-    if not where.local() and not has_firewall_rule():
-        checks.append(Check("firewall-rule", INFO, f"no Windows Firewall rule of rdp-kit-server lets port "
-                            f"{where.port} in: other computers may be blocked",
-                            f"{TOOL} install --bind {where.bind} --open-firewall"  # the record's own list
-                            + (" --enable-udp" if record.udp else "")))
+    checks.extend(direct.doctor_checks(where, options_of(service_command()), shadow_dir(), "windows"))
+    checks.extend(firewall_checks(record, where))
     return checks
 
 
