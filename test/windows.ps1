@@ -87,12 +87,20 @@ function Client([string[]]$More, [string]$Log, [int]$Seconds) {
     if ($Seconds) { $p.WaitForExit($Seconds * 1000) | Out-Null }
     return $p
 }
+# the client's own word, never its exit code (/auth-only has ended with 1 after SUCCESS too), and only with NLA
+# (PROTOCOL_HYBRID): there the password is checked while connecting. Over TLS alone /auth-only ends before the
+# server has checked any, and a wrong password "logs in" as well
+function AuthWord([string]$Log) {
+    $word = Select-String -Path "$Out\$Log.wlog" -Pattern "Authentication only, exit status ([A-Z_]+)" -ErrorAction SilentlyContinue | Select-Object -Last 1
+    $nla = Select-String -Path "$Out\$Log.wlog" -Pattern "nego_security_connect with PROTOCOL_HYBRID" -Quiet -ErrorAction SilentlyContinue
+    "$(if ($word) { $word.Matches[0].Groups[1].Value } else { 'no word' })$(if (-not $nla) { ', without NLA' })"
+}
 Client @("/p:$pass", "/auth-only") "auth-good" 30 | Out-Null
-$said = Select-String -Path "$Out\auth-good.wlog" -Pattern "Authentication only, exit status (\w+)" -ErrorAction SilentlyContinue | Select-Object -Last 1
-Check "session: the right password logs in" ($said -and $said.Matches[0].Groups[1].Value -eq "SUCCESS") `
-    "client: $(if ($said) { $said.Matches[0].Groups[1].Value } else { 'no word' })"
-$bad = Client @("/p:wrong-$pass", "/auth-only") "auth-bad" 30
-Check "session: a wrong password does not" ($bad.HasExited -and $null -ne $bad.ExitCode -and $bad.ExitCode -ne 0) "exit $($bad.ExitCode)"
+$said = AuthWord "auth-good"
+Check "session: the right password logs in" ($said -eq "SUCCESS") "client: $said"
+Client @("/p:wrong-$pass", "/auth-only") "auth-bad" 30 | Out-Null
+$said = AuthWord "auth-bad"
+Check "session: a wrong password does not" ($said -eq "LOGON_FAILURE") "client: $said"
 $s = Client @("/p:$pass", "/gfx:AV1:on", "/size:1280x720") "session" 0
 Start-Sleep -Seconds 4
 1..3 | ForEach-Object { Start-Process notepad; Start-Sleep -Seconds 2; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
@@ -192,6 +200,64 @@ $l = Get-NetTCPConnection -State Listen -LocalPort 3388 -ErrorAction SilentlyCon
 Check "switches: back on 127.0.0.1 without UDP: no rule left, listening there only" `
     ($code -eq 0 -and $rules.Count -eq 0 -and $l -and -not ($l | Where-Object { $_.LocalAddress -ne "127.0.0.1" }) -and
      -not ((CliLine) -match '/multitransport')) "exit $code; $($rules.Count) rules; $($l.LocalAddress)"
+# QUIC and WebTransport, for browsers with no gateway: one port with TCP, the pages, the address, the firewall
+# rule only when asked, the ready link at the end; an update keeps it; off takes the rule and the port back.
+# The runner's shell has the rights, so `link` prints the link here
+$cliExe = "$env:ProgramFiles\rdp-kit-server\server\freerdp-shadow-cli.exe"
+if (((& $cliExe /help 2>&1) -join "`n") -match '/quic-web') {
+    & $tool install --bind $ip --enable-quic --open-firewall 2>&1 | Tee-Object "$Out\install-quic.log"
+    $code = $LASTEXITCODE
+    $said = Get-Content "$Out\install-quic.log" -Raw
+    $line = CliLine
+    $server = (Get-Process freerdp-shadow-cli -ErrorAction SilentlyContinue | Select-Object -First 1).Id
+    $udp = @(Get-NetUDPEndpoint -LocalPort 3388 -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -eq $server })
+    Check "quic: --enable-quic: the server's arguments, its UDP socket on ${ip}:3388 only" `
+        ($code -eq 0 -and $line -match " /quic /quic-web:https://\S+ /quic-web-host:$([regex]::Escape($ip))" -and $udp.Count -ge 1 -and
+         -not ($udp | Where-Object { $_.LocalAddress -ne $ip })) "exit $code; $(@($udp.LocalAddress) -join ','); $line"
+    Check "quic: install prints the ready link, and its last line points to it" `
+        ($said -match "#wt=$([regex]::Escape($ip)):3388&hashes=[0-9a-f]{64}" -and
+         ($said.Trim() -split "`r?`n")[-1] -eq "Next: open the ready link above in a browser.") (($said.Trim() -split "`r?`n")[-1])
+    $rules = @(Get-NetFirewallRule -DisplayName "rdp-kit-server FreeRDPShadow" -ErrorAction SilentlyContinue)
+    $ports = @($rules | Get-NetFirewallPortFilter)
+    Check "quic: --open-firewall lets TCP and UDP 3388 in, on Private and Domain only" `
+        ($rules.Count -eq 2 -and (@($ports.Protocol | Sort-Object) -join ',') -eq 'TCP,UDP' -and -not ($ports | Where-Object { $_.LocalPort -ne 3388 }) -and
+         -not ($rules | Where-Object { $_.Profile -match 'Public' -or $_.Profile -eq 'Any' })) "$($rules.Count) rules; $(@($rules.Profile) -join ',')"
+    & $tool link 2>&1 | Out-File "$Out\link.log"
+    $code = $LASTEXITCODE
+    Check "quic: link prints it again" ($code -eq 0 -and (Select-String -Quiet -Path "$Out\link.log" -Pattern "#wt=$([regex]::Escape($ip)):3388&hashes=")) "exit $code"
+    $d = (& $tool doctor --json) -join "`n" | ConvertFrom-Json
+    $dcode = $LASTEXITCODE
+    $q = @("quic", "webtransport", "webtransport-certs" | ForEach-Object { $id = $_; "$id $(($d.checks | Where-Object { $_.id -eq $id } | Select-Object -First 1).status)" })
+    Check "quic: doctor: QUIC, WebTransport and its certificates ok" (($q -join ', ') -eq 'quic ok, webtransport ok, webtransport-certs ok' -and $dcode -eq 0) "$($q -join ', '); exit $dcode"
+    & $tool doctor 2>&1 | Out-File "$Out\doctor-quic.txt"
+    # doctor's words about this network beside Windows' own; then the same question for a server on every address
+    foreach ($p in @(Get-NetIPAddress -AddressState Preferred | Sort-Object InterfaceIndex)) {
+        $of = (Get-NetConnectionProfile -InterfaceIndex $p.InterfaceIndex -ErrorAction SilentlyContinue).NetworkCategory
+        Write-Host "INFO  Windows lists: $($p.InterfaceAlias), $($p.AddressFamily): $(if ($of) { $of } else { 'none' })"
+    }
+    $kind = "$((Get-NetConnectionProfile -InterfaceIndex (Get-NetIPAddress -IPAddress $ip).InterfaceIndex -ErrorAction SilentlyContinue).NetworkCategory)"
+    $about = @(Get-Content "$Out\doctor-quic.txt" | Where-Object { $_ -match "firewall|this network|network of" })
+    foreach ($l in $about) { Write-Host "INFO  doctor: $($l.Trim())" }
+    $words = switch ($kind) { "Public" { "Windows treats this network as public" } "" { "no category, and the firewall rule covers" } default { "" } }
+    $right = if ($words) { [bool]($about -match $words) } else { -not ($about -match "as public|no category") }
+    Check "quic: doctor says what Windows makes of this network" $right "Windows: $(if ($kind) { $kind } else { 'none' })"
+    [IO.File]::WriteAllText("$Out\every.py", "from rdp_kit_server import listen, windows`nfor a in ('0.0.0.0', '::'):`n for c in windows.network_checks(listen.Listen(a)):`n  print(a, c.status, c.text, c.fix)")
+    foreach ($l in @(& (Join-Path (Split-Path $tool) "python.exe") "$Out\every.py" 2>&1)) { Write-Host "INFO  on every address: $l" }
+    & $tool install --disable-hevc 2>&1 | Out-File "$Out\install-quic-kept.log"
+    $code = $LASTEXITCODE
+    Check "quic: an update without the switch keeps it, and says first that it can't count these clients" `
+        ($code -eq 0 -and (CliLine) -match ' /quic /quic-web:https://' -and
+         (Select-String -Quiet -Path "$Out\install-quic-kept.log" -SimpleMatch -Pattern "Clients connected over QUIC can't be counted here.")) "exit $code; $(CliLine)"
+    & $tool install --bind 127.0.0.1 --enable-quic=off --enable-hevc 2>&1 | Out-File "$Out\install-quic-off.log"
+    $code = $LASTEXITCODE
+    $rules = @(Get-NetFirewallRule -DisplayName "rdp-kit-server FreeRDPShadow" -ErrorAction SilentlyContinue)
+    $server = (Get-Process freerdp-shadow-cli -ErrorAction SilentlyContinue | Select-Object -First 1).Id
+    $udp = @(Get-NetUDPEndpoint -LocalPort 3388 -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -eq $server })
+    Check "quic: off: out of the arguments, no rule and no UDP socket left" `
+        ($code -eq 0 -and -not ((CliLine) -match '/quic') -and $rules.Count -eq 0 -and $udp.Count -eq 0) "exit $code; $($rules.Count) rules, $($udp.Count) sockets"
+} else {
+    "INFO  quic: the bundled server has no WebTransport, not checked" | Tee-Object -FilePath "$Out\checks.txt" -Append
+}
 & $tool install --udp 2>&1 | Out-File "$Out\install-old-udp.log"
 $code = $LASTEXITCODE
 Check "switches: the old --udp is refused (renamed --enable-udp)" `

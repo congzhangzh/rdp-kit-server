@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from rdp_kit_server import TOOL, codecs, previous, settings
+from rdp_kit_server import TOOL, codecs, direct, previous, settings
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server
@@ -176,14 +176,16 @@ class Plan:
     firewall: bool | None
     clients: int
     unchanged: bool = False  # nothing would change: install says so and restarts nothing
+    quic: direct.Direct = direct.OFF
 
 
 def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
          for_user: str | None = None, video: dict | None = None, listen: lis.Listen | None = None,
-         udp: bool | None = None, firewall: bool | None = None) -> Plan:
+         udp: bool | None = None, firewall: bool | None = None, quic: int | None = None,
+         web_origins: str | None = None, web_host: str | None = None) -> Plan:
     """listen: --bind/--port (None: an update keeps its own); udp: --enable-udp/--disable-udp,
-    None keeps; firewall: --open-firewall (True) lets the server through the Application Firewall.
-    Read-only: every refusal comes from here."""
+    None keeps; firewall: --open-firewall (True) lets the server through the Application Firewall;
+    quic, web_origins, web_host: direct.choose. Read-only: every refusal comes from here."""
     folder = record_dir(mode)
     old = rec.load(folder)
     chosen = codecs.merged(codecs.of(old) if old else None, video or {})
@@ -196,12 +198,16 @@ def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
         if not found and listens(listen.port, host=listen.probe_host()):
             raise Stop(f"something already listens on {listen.text()}. Stop it, or choose another "
                        f"port: {TOOL} install --port <port> (never 3389)")
+    quic_on = direct.choose(old, plist_arguments() if old else None, listen,
+                            server.path / APP.name / "Contents" / "MacOS" / "freerdp-shadow-cli",
+                            quic, web_origins, web_host)
     unchanged = bool(old) and previous.same_server(old, server, APP, server.path / APP.name) \
-        and _same_arguments(listen, chosen, udp) and lis.of(old) == listen and old.udp == udp \
+        and _same_arguments(listen, chosen, udp, quic_on) and lis.of(old) == listen and old.udp == udp \
+        and old.quic == quic_on.port \
         and codecs.of(old) == chosen \
         and not (firewall and not any(i["kind"] == "appfirewall" for i in old.items)) and running()
     return Plan(mode, folder, server, old, found, listen, udp, chosen, firewall,
-                connected_count(lis.of(old).port) if old and not unchanged else 0, unchanged)
+                connected_count(lis.of(old).port) if old and not unchanged else 0, unchanged, quic_on)
 
 
 def status(record: rec.Record) -> tuple[bool, list[str]]:
@@ -227,10 +233,11 @@ def restart(record: rec.Record) -> None:
     say(f"Restarted: the server is running again, listening on {where.text()}.")
 
 
-def _same_arguments(listen: lis.Listen, video: codecs.Video, udp: bool) -> bool:
+def _same_arguments(listen: lis.Listen, video: codecs.Video, udp: bool,
+                    quic: direct.Direct = direct.OFF) -> bool:
     """The daemon's plist already runs the server so: install-daemon.sh sets its /port: in place and
     puts our options last (the kit's build/macos/install-daemon.sh, step 6)."""
-    now, ours = plist_arguments(), daemon_args(listen, video, udp)
+    now, ours = plist_arguments(), daemon_args(listen, video, udp, quic)
     return now is not None and f"/port:{listen.port}" in now and now[len(now) - len(ours):] == ours
 
 
@@ -254,8 +261,10 @@ def running() -> bool:
 
 def install(mode: str, port: int, server: Server, headless_user: str | None = None,
             for_user: str | None = None, video: dict | None = None, listen: lis.Listen | None = None,
-            udp: bool | None = None, firewall: bool | None = None) -> rec.Record:
-    return apply(plan(mode, port, server, headless_user, for_user, video, listen, udp, firewall))
+            udp: bool | None = None, firewall: bool | None = None, quic: int | None = None,
+            web_origins: str | None = None, web_host: str | None = None) -> rec.Record:
+    return apply(plan(mode, port, server, headless_user, for_user, video, listen, udp, firewall,
+                      quic, web_origins, web_host))
 
 
 def apply(p: Plan) -> rec.Record:
@@ -269,22 +278,21 @@ def apply(p: Plan) -> rec.Record:
         if p.found:
             replaced = take_over(p.found)  # its daemon still listens: the kit's install-daemon.sh stops it
         record = rec.new(p.folder, mode=p.mode, port=port, server_version=server.version,
-                         kit_release=server.kit_release, udp=udp)
+                         kit_release=server.kit_release, udp=udp, quic=p.quic.port)
         lis.store(record, listen)
         codecs.store(record, chosen)
         record.save()
         # the daemon's server runs as root and makes its certificate in root's home; recorded
         # before the daemon, so uninstall removes it once the daemon is stopped
-        import pwd
-
-        root_home = Path(pwd.getpwuid(0).pw_dir)
-        for kind, path in rec.state_items(root_home, root_home / ".config" / "freerdp" / "shadow"):
+        for kind, path in rec.state_items(root_home(), shadow_dir()):
             record.add(kind, path=path)
         record.add("daemon", app=str(APP), logs_were_there=LOGS.exists())
     else:
         record = old
         say(f"== updating {old.server_version} (kit {old.kit_release}) to {server.version} "
             f"(kit {server.kit_release})")
+        if old.quic:
+            say(previous.QUIC_UNCOUNTED)
         if codecs.of(old) != chosen:
             say(f"== {codecs.summary(chosen, 'macos')} now")
         if codecs.migrated_line(old, "macos"):  # 20261130.14's --max-chroma / --max-bit-depth, once
@@ -293,9 +301,12 @@ def apply(p: Plan) -> rec.Record:
             say(f"== it listened on {lis.of(old).text()}, now on {listen.text()}")
         if old.udp != udp:
             say("== UDP: offered now" if udp else "== UDP: off now")
+        if old.quic != p.quic.port:
+            say(direct.changed_line(old.quic, p.quic.port, listen.port))
         record.updating_to(server.version, server.kit_release)
         lis.store(record, listen)
         record.udp = udp
+        record.quic = p.quic.port
         codecs.store(record, chosen)
         record.save()
     # it stops what it installed before, copies the app, starts both and says what to allow; these
@@ -303,7 +314,7 @@ def apply(p: Plan) -> rec.Record:
     # value: codecs.py)
     say("== install-daemon.sh (the kit's own)")
     run(["/bin/bash", str(server.path / "install-daemon.sh"), "--port", str(port), "--",
-         *daemon_args(listen, chosen, udp)], timeout=180)
+         *daemon_args(listen, chosen, udp, p.quic)], timeout=180)
     if replaced:
         say(f"== replaced the kit's own FreeRDP Shadow, installed here by hand ({', '.join(map(str, replaced))})")
     had = any(i["kind"] == "appfirewall" for i in record.items)
@@ -361,12 +372,13 @@ def describe(p: Plan) -> list[str]:
     out += tree_lines(APP, p.server.path / APP.name)
     out += ["", "2. The service's settings (its command line)", f"   {DAEMON_PLIST}"]
     now = plist_arguments()
-    ours = daemon_args(p.listen, p.chosen, p.udp)
+    ours = daemon_args(p.listen, p.chosen, p.udp, p.quic)
     if now is not None:
         out.append(f"   now: {' '.join(now)}")
     out.append(f"   after: the kit's own options, then {' '.join(['/port:' + str(p.listen.port), *ours])}")
     out += ["", "3. Setting files beside the service", "   none", "", "4. Your saved choices",
-            *record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder), system="macos"), "",
+            *record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder), system="macos",
+                          quic=p.quic.port), "",
             "5. Other changes (groups, camera, firewall)"]
     if p.found:
         out.append(f"   the kit's own install by hand is replaced: {', '.join(map(str, p.found))}")
@@ -381,6 +393,8 @@ def describe(p: Plan) -> list[str]:
         out.append(f"   restarts {DAEMON} and {AGENT}")
         if p.clients:
             out.append(f"   {previous.clients_now(p.clients)}")
+        if old.quic:
+            out.append(f"   {previous.QUIC_UNCOUNTED}")
         out += [f"   {UNTOUCHED}", f"   {DRY_NOW}"]
     else:
         out.append(f"   starts {DAEMON} and {AGENT}")
@@ -389,10 +403,44 @@ def describe(p: Plan) -> list[str]:
     return out
 
 
-def daemon_args(listen: lis.Listen, video: codecs.Video, udp: bool) -> list[str]:
-    """The daemon's options after the kit's own: where it listens, the codecs, UDP."""
+def root_home() -> Path:
+    import pwd
+
+    return Path(pwd.getpwuid(0).pw_dir)
+
+
+def shadow_dir() -> Path:
+    """The daemon's server's own folder (root's): its TLS certificate, and its WebTransport certificates."""
+    return root_home() / ".config" / "freerdp" / "shadow"
+
+
+def link(record: rec.Record, user: str) -> tuple[list[str], int]:
+    """`link` (cli.py): what a browser needs to reach this server directly."""
+    return direct.link(plist_arguments(), shadow_dir(), user, "macos")
+
+
+def link_after_install(record: rec.Record, user: str) -> tuple[list[str], bool]:
+    return direct.link_after_install(plist_arguments(), shadow_dir(), user, "macos")
+
+
+def install_hints(record: rec.Record) -> list[Check]:
+    """What install says at its end: with QUIC, what may keep browsers out."""
+    return firewall_checks(lis.of(record)) if record.quic else []
+
+
+def firewall_checks(where: lis.Listen) -> list[Check]:
+    if where.local() or not app_firewall_blocks():
+        return []
+    return [Check("firewall-app", INFO, "the Application Firewall is on and doesn't allow the "
+                  "server yet: other computers may be blocked (macOS asks once at the first "
+                  "connection)", f"{TOOL} install --bind {where.bind} --open-firewall")]
+
+
+def daemon_args(listen: lis.Listen, video: codecs.Video, udp: bool,
+                quic: direct.Direct = direct.OFF) -> list[str]:
+    """The daemon's options after the kit's own: where it listens, the codecs, UDP, QUIC."""
     return [f"/bind-address:{listen.server_list()}", *codecs.args(video, "macos"),
-            *(["/multitransport"] if udp else [])]
+            *(["/multitransport"] if udp else []), *quic.args(listen.port)]
 
 
 def undo(item: dict, record: rec.Record, end_sessions: bool) -> None:
@@ -463,10 +511,8 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     checks.append(_ssh())
     checks.append(Check("video", INFO, codecs.summary(codecs.of(record), "macos")))
     checks.extend(lis.udp_checks(where, record.udp))
-    if not where.local() and app_firewall_blocks():
-        checks.append(Check("firewall-app", INFO, "the Application Firewall is on and doesn't allow the "
-                            "server yet: other computers may be blocked (macOS asks once at the first "
-                            "connection)", f"{TOOL} install --bind {where.bind} --open-firewall"))
+    checks.extend(direct.doctor_checks(where, plist_arguments(), shadow_dir(), "macos"))
+    checks.extend(firewall_checks(where))
     return checks
 
 
@@ -507,6 +553,6 @@ def _ssh() -> Check:
 
 def connect_lines(record: rec.Record) -> list[str]:
     from rdp_kit_server import CLIENT_HINT
-    return [f"To connect from another computer: ssh -L 13388:127.0.0.1:{record.port} <user>@<this Mac>,",
+    return [f"To connect from another computer: ssh -L 13388:{lis.of(record).ssh_target()} <user>@<this Mac>,",
             f"then open 127.0.0.1:13388 in a client (e.g. {CLIENT_HINT}).",
             "It shows the login window too. First, once: " + GRANTS,]

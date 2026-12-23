@@ -11,7 +11,7 @@ import shutil
 import sys
 from dataclasses import asdict
 
-from rdp_kit_server import DEFAULT_PORT, TOOL, __version__, bundle, codecs
+from rdp_kit_server import DEFAULT_PORT, TOOL, __version__, bundle, codecs, direct
 from rdp_kit_server import congestion as cc
 from rdp_kit_server import listen as lis
 from rdp_kit_server import quic as qc
@@ -109,14 +109,6 @@ def cmd_install(args) -> int:
             raise Stop(cc.ELSEWHERE)
         say(cc.NOTHING_ELSEWHERE)
         args.tcp_congestion = None
-    if args.quic is not None and not sys.platform.startswith("linux"):
-        if qc.parse(args.quic):
-            raise Stop(qc.ELSEWHERE)
-        say(qc.NOTHING_ELSEWHERE)
-        args.quic = None
-    for flag, value in (("--web-origins", args.web_origins), ("--web-host", getattr(args, "web_host", None))):
-        if value is not None and not sys.platform.startswith("linux"):
-            raise Stop(f"{flag}: only the Linux server takes WebTransport, with --enable-quic")
     if args.camera is not None and sys.platform == "darwin":
         if args.camera:
             raise Stop(MAC_NO_CAMERA)
@@ -226,7 +218,8 @@ def cmd_install(args) -> int:
         code = run_as_admin(inner, why)
     else:
         code = _do(_inner_parser().parse_args(inner[1:]))
-    if code != 0:
+    link_shown = code == direct.LINK_SHOWN
+    if code != 0 and not link_shown:
         return code
     record = rec.load(p.record_dir(mode))
     if record and mode == "user-unit" and args.open_firewall:
@@ -246,7 +239,8 @@ def cmd_install(args) -> int:
         one = f", the one port with TCP (forward TCP and UDP {record.quic})" if record.quic == where.port else ""
         say(f"It takes RDP over QUIC on UDP {record.quic} too, on {where.addresses()}{one}, "
             'for clients that tick "Use QUIC" '
-            + ("(the first connection after the server starts has to come over TCP)."
+            + (f"({qc.FIRST_NOW})." if not linux
+               else "(the first connection after the server starts has to come over TCP)."
                if mode == "sesman" and not record.udp
                else "(from the first connect for users on the pre-start list; for others, the first connection after "
                     "the server starts may be TCP)."))
@@ -258,7 +252,8 @@ def cmd_install(args) -> int:
             say(line)
         for hint in getattr(p, "install_hints", lambda r: [])(record):
             say(f"Note: {hint.text}")
-            say(f"   -> {hint.fix}")
+            if hint.fix:
+                say(f"   -> {hint.fix}")
         getattr(p, "after_install", lambda r: None)(record)  # macOS: the permissions (C11)
     if before and record and getattr(p, "kept_check", lambda r: None)(record):
         # the product owner's end-of-update line (safe-update words)
@@ -268,7 +263,9 @@ def cmd_install(args) -> int:
 
         notes.say_update(before.tool_version, __version__, system_name(), say)
     say(f"Check it any time: {TOOL} doctor")
-    if record:
+    if link_shown:
+        say(wt.NEXT)
+    elif record:
         browser_link(p, args, record, who)
     return 0
 
@@ -311,11 +308,9 @@ def plan_of(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None,
                       web_origins=web_asked(args), web_host=web_host_asked(args), prestart=args.prestart)
     had = rec.load(p.record_dir(mode))
     port = asked.port if asked else (had.port if had else DEFAULT_PORT)
-    if sys.platform == "win32":
-        return p.plan(mode, port, server, headless_user, who, video=video, listen=asked, udp=args.udp,
-                      firewall=args.open_firewall, camera=args.camera)
     return p.plan(mode, port, server, headless_user, who, video=video, listen=asked, udp=args.udp,
-                  firewall=args.open_firewall)
+                  firewall=args.open_firewall, quic=quic_asked(args), web_origins=web_asked(args),
+                  web_host=web_host_asked(args), **({"camera": args.camera} if sys.platform == "win32" else {}))
 
 
 def camera_switch(p, args, mode: str, server: bundle.Server, before) -> bool | None:
@@ -658,9 +653,9 @@ def cmd_link(args) -> int:
     if not records:
         say(previous.STATUS_NONE)
         return 4
-    if not hasattr(p, "link"):
-        raise Stop("link: only the Linux server takes WebTransport; the page reaches this one through a gateway")
-    lines, code = p.link(records[0], getpass.getuser() if args.user is None else args.user)
+    # Windows and macOS run it as an administrator: under sudo the link is still for the one who ran it
+    me = getpass.getuser() if sys.platform.startswith("linux") else installing_user()
+    lines, code = p.link(records[0], me if args.user is None else args.user)
     for line in lines:
         say(line)
     return code
@@ -838,9 +833,16 @@ def _do(args) -> int:
             else:  # an update without --port keeps the port it has, as on Linux
                 had = rec.load(p.record_dir(args.mode))
                 port = asked.port if asked else (had.port if had else DEFAULT_PORT)
-                p.install(args.mode, port, server, args.headless_user, args.for_user, video=video,
-                          listen=asked, udp=args.udp, firewall=args.open_firewall,
-                          **({"camera": args.camera} if sys.platform == "win32" else {}))
+                record = p.install(args.mode, port, server, args.headless_user, args.for_user, video=video,
+                                   listen=asked, udp=args.udp, firewall=args.open_firewall,
+                                   quic=quic_asked(args), web_origins=web_asked(args), web_host=web_host_asked(args),
+                                   **({"camera": args.camera} if sys.platform == "win32" else {}))
+                if quic_asked(args):  # with the rights to read the certificates: the link itself, now
+                    lines, shown = p.link_after_install(record, args.for_user or "")
+                    for line in lines:
+                        say(line)
+                    if shown:
+                        return direct.LINK_SHOWN
             return 0
         record = rec.load(p.record_dir(args.mode))
         if not record:
