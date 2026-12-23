@@ -44,6 +44,16 @@ HEADLESS_LINE = ("mode: session manager. When you aren't logged in on this compu
                  "(--mode headless)")
 
 
+KEPT_LINE = {"sesman": "mode: session manager, as you installed it",
+             "user-unit": "mode: your own desktop, as you installed it"}
+
+
+def installed_mode() -> str:
+    """Linux: the mode the server is installed in here; "" for none, or for both (install stops then and says so)."""
+    modes = [r.mode for r in (rec.load(rec.system_dir()), rec.load(rec.user_dir())) if r and r.mode in KEPT_LINE]
+    return modes[0] if len(modes) == 1 else ""
+
+
 def pick_mode(asked: str | None) -> tuple[str, bool, str]:
     """(mode, headless, why): Windows and macOS have one way; Linux picks by the desktop
     (the PO's decision, 2026-11-28: beginners never choose), --mode overrides."""
@@ -57,6 +67,15 @@ def pick_mode(asked: str | None) -> tuple[str, bool, str]:
         return "sesman", False, "mode: session manager (--mode sesman)"
     if asked == "user-unit":
         return "user-unit", False, "mode: your own desktop (--mode user-unit)"
+    mode, headless, why = desktop_mode()
+    had = installed_mode()
+    if had and had != mode:  # chosen earlier: an update keeps it, whatever desktop it is started from
+        return had, False, KEPT_LINE[had]
+    return mode, headless, why
+
+
+def desktop_mode() -> tuple[str, bool, str]:
+    """What a first install takes on this Linux desktop."""
     desktop = _desktop()
     if "GNOME" in desktop.upper() or (not desktop and shutil.which("gnome-shell")):
         from rdp_kit_server.linux import HEADLESS, _group_members

@@ -10,12 +10,15 @@ import pytest
 pytest.importorskip("grp")  # Linux only: what install says there
 
 from rdp_kit_server import cli, linux  # noqa: E402
+from rdp_kit_server import record as rec  # noqa: E402
 
 README = Path(__file__).parents[1] / "README.md"
 
 
 @pytest.fixture
-def gnome(monkeypatch):
+def gnome(monkeypatch, tmp_path):
+    monkeypatch.setattr(rec, "system_dir", lambda: tmp_path / "system")
+    monkeypatch.setattr(rec, "user_dir", lambda: tmp_path / "user")
     monkeypatch.setattr(cli.sys, "platform", "linux")
     monkeypatch.setattr(cli, "_desktop", lambda: "ubuntu:GNOME")
     monkeypatch.setattr(cli, "installing_user", lambda: "mia")
@@ -38,6 +41,22 @@ def test_mode_headless_says_it_starts_a_desktop(gnome):
 def test_an_update_doesnt_send_a_person_to_what_they_chose(gnome, monkeypatch):
     monkeypatch.setattr(linux, "_group_members", lambda group: ["mia"] if group == linux.HEADLESS else [])
     assert cli.pick_mode(None) == ("sesman", False, cli.HEADLESS_LINE)
+
+
+@pytest.mark.parametrize("desktop, had, other", [
+    ("KDE", "sesman", "user-unit"), ("sway", "sesman", "user-unit"), ("", "sesman", "user-unit"),
+    ("ubuntu:GNOME", "user-unit", "sesman")])
+def test_an_update_keeps_the_mode_it_finds(gnome, monkeypatch, desktop, had, other):
+    """It stopped with "run uninstall first", which loses the address, UDP and QUIC (2026-12-23)."""
+    monkeypatch.setattr(cli, "_desktop", lambda: desktop)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    assert cli.pick_mode(None)[0] == other  # a first install
+    folder = {"sesman": rec.system_dir, "user-unit": rec.user_dir}
+    rec.new(folder[had](), mode=had, server_version="x", kit_release="y", port=3388).save()
+    assert cli.pick_mode(None) == (had, False, cli.KEPT_LINE[had])
+    assert cli.pick_mode(other)[0] == other  # asked for: install stops and says what to do
+    rec.new(folder[other](), mode=other, server_version="x", kit_release="y", port=3388).save()
+    assert cli.pick_mode(None)[0] == other  # both: as without a record, install stops
 
 
 def test_nothing_promises_a_login_before_anyone_is_there():
