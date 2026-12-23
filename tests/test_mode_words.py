@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from rdp_kit_server import cli, linux
+pytest.importorskip("grp")  # Linux only: what install says there
+
+from rdp_kit_server import cli, linux  # noqa: E402
 
 README = Path(__file__).parents[1] / "README.md"
 
