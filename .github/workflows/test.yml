@@ -53,12 +53,15 @@ jobs:
       - name: The kit release, for the clients the tests use
         run: echo "release=$(awk '/^# release /{print $3}' server.lock)" >> "$GITHUB_OUTPUT"
         id: kit
+      - run: echo "wheel=$(ls dist/*-macosx_*.whl > /dev/null 2>&1 && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+        id: mac
       - uses: actions/upload-artifact@v6
         with:
           name: dist
           path: dist/
     outputs:
       kit: ${{ steps.kit.outputs.release }}
+      mac: ${{ steps.mac.outputs.wheel }}  # no: this kit release has no Mac files
 
   linux:
     needs: build
@@ -156,6 +159,7 @@ jobs:
 
   macos:
     needs: build
+    if: needs.build.outputs.mac == 'yes'
     runs-on: macos-15
     timeout-minutes: 30
     steps:

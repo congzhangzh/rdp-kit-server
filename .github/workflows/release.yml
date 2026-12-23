@@ -72,6 +72,8 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
+    outputs:
+      mac: ${{ steps.mac.outputs.wheel }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -97,6 +99,8 @@ jobs:
       # The plain wheel stays: on a platform the kit does not build for it says so in one line.
       - name: Add one wheel per platform with the kit's server inside
         run: uv run --no-project python -X warn_default_encoding scripts/bundle_server.py dist/*-any.whl
+      - run: echo "wheel=$(ls dist/*-macosx_*.whl > /dev/null 2>&1 && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+        id: mac
       - uses: actions/upload-artifact@v6
         with:
           name: dist
@@ -134,6 +138,7 @@ jobs:
   # release was dropped), so publish does not wait for this job but for `mac`, below.
   smoke-mac:
     needs: build
+    if: needs.build.outputs.mac == 'yes'  # no: this kit release has no Mac files
     runs-on: macos-latest
     steps: *smoke
 
@@ -154,6 +159,7 @@ jobs:
             echo "smoke-mac: ${state:-not read}"
             case "$state" in
               "completed success") exit 0 ;;
+              "completed skipped") echo "::warning::this release has no wheel for the Mac"; exit 0 ;;
               "completed cancelled") echo "::warning::no Mac from GitHub: the macOS wheel was not checked here"; exit 0 ;;
               completed*) echo "::error::smoke-mac ended: $state"; exit 1 ;;
               in_progress*) ;;
@@ -178,6 +184,15 @@ jobs:
         with:
           name: dist
           path: dist/
+      - name: A release without the Mac's wheel leaves its users the version before
+        # the plain wheel and the source fit a Mac too: uv and pip would take them, and a Mac would
+        # get this version without a server. Both stay out until the Mac's wheel can come with them.
+        run: |
+          if ! ls dist/*-macosx_*.whl > /dev/null 2>&1; then
+            rm dist/*-any.whl dist/*.tar.gz
+            echo "::warning::no wheel for the Mac: only the Linux and Windows wheels go out"
+          fi
+          ls -l dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   # After PyPI, so a release page never shows a version pip cannot get.
@@ -194,6 +209,15 @@ jobs:
         with:
           name: dist
           path: dist/
+      - name: A release without the Mac's wheel leaves its users the version before
+        # the plain wheel and the source fit a Mac too: uv and pip would take them, and a Mac would
+        # get this version without a server. Both stay out until the Mac's wheel can come with them.
+        run: |
+          if ! ls dist/*-macosx_*.whl > /dev/null 2>&1; then
+            rm dist/*-any.whl dist/*.tar.gz
+            echo "::warning::no wheel for the Mac: only the Linux and Windows wheels go out"
+          fi
+          ls -l dist/
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

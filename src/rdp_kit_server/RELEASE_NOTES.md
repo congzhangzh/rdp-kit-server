@@ -10,9 +10,11 @@ release page doesn't show it.
 
 - The server of rdp-release-kit 20261223.2 (FreeRDP 20261223.2). Please update if you use KDE Plasma: when nothing moved on
   the desktop, a connection could show a black picture, or one of two monitors was black, until something on the screen
-  changed. Now the picture is there as soon as you connect. On other desktops, on Windows and on macOS the server works as
-  in 20261223.1.
+  changed. Now the picture is there as soon as you connect. On other desktops and on Windows the server works as in
+  20261223.1.
   <!-- on update: The server restarts once to take the new version; clients connected now reconnect. -->
+- Linux and Windows only: GitHub had no Mac free when this version was built. On a Mac you keep getting 20261223.1, which has
+  nothing less for a Mac.
 - Known, KDE Plasma, sharing your own session: clicks can land beside the pointer after you change a monitor's scale. Restart
   the server after the change; the repair comes later.
 
