@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from rdp_kit_server import TOOL
+from rdp_kit_server import TOOL, __version__
 from rdp_kit_server import listen as lis
 from rdp_kit_server import quic as qc
 from rdp_kit_server import webtransport as wt
@@ -39,6 +39,15 @@ class Direct:
 
 
 OFF = Direct()
+
+
+def not_yet(cli: Path, option: str) -> str:
+    """The server program of this package has no QUIC: one system's server can be older than the other's (a kit
+    released without a new Mac build). Said before anything changed."""
+    system = "Windows" if cli.suffix == ".exe" else "macOS"
+    return (f"--enable-quic: the {system} server in rdp-kit-server {__version__} can't take browsers directly yet "
+            f"(it has no {option}). Nothing was changed. Without --enable-quic it installs as before, and browsers "
+            "reach it through a gateway; a newer rdp-kit-server may bring it")
 
 
 def _line(options: list[str] | None) -> str:
@@ -68,9 +77,9 @@ def choose(old, options_now: list[str] | None, listen: lis.Listen, cli: Path, qu
     out = run([str(cli), "/help"], check=False, quiet=True, timeout=20)
     helped = out.stdout + out.stderr
     if not qc.server_has(helped, False):
-        raise Stop(qc.MISSING)
+        raise Stop(not_yet(cli, "/quic"))
     if not wt.server_has(helped):
-        raise Stop("--enable-quic: this host's server has no WebTransport (/quic-web): install a newer kit host")
+        raise Stop(not_yet(cli, "/quic-web"))
     had = _line(options_now) if old else None
     origins = web_origins or wt.origins_of(had) or wt.DEFAULT_ORIGINS
     binds = lis.of(old).binds if old else ()

@@ -144,8 +144,8 @@ def test_windows_off_by_default_and_nothing_asks_the_server(pc):
 
 
 @pytest.mark.parametrize("helped, switches, words", [
-    ("    /quic-cc:<name>\n", {"quic": -1}, "has no QUIC"),
-    ("    /quic[:<port>]\n", {"quic": -1}, "has no WebTransport"),
+    ("    /quic-cc:<name>\n", {"quic": -1}, "the Windows server in"),
+    ("    /quic[:<port>]\n", {"quic": -1}, "can't take browsers directly yet"),
     (HELP_ALL, {"web_origins": "https://a.example"}, "add --enable-quic"),
     (HELP_ALL, {"web_host": "a.example"}, "add --enable-quic")])
 def test_windows_refuses_before_it_changes_anything(pc, helped, switches, words):
@@ -370,10 +370,15 @@ def test_macos_quic_on_kept_and_off(mac, monkeypatch, capsys):
 
 
 def test_macos_refuses_a_server_without_quic(mac):
+    # a kit released without a new Mac build carries an older Mac server
     mac.help = "    /port:<number>\n"
-    with pytest.raises(Stop):
+    with pytest.raises(Stop) as stop:
         macos.plan("daemon", 3388, mac.server, listen=MESH, quic=-1)
+    said = str(stop.value)
+    assert "the macOS server in" in said and "Nothing was changed" in said and "through a gateway" in said
     assert not mac.plist.exists()
+    for switches in ({}, {"quic": 0}):  # and without QUIC it installs as before
+        assert macos.install("daemon", 3388, mac.server, listen=MESH, **switches).quic == 0
 
 
 # --- the command line ------------------------------------------------------------------------------------
