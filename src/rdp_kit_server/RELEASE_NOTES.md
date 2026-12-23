@@ -6,6 +6,16 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261223.2
+
+- The server of rdp-release-kit 20261223.2 (FreeRDP 20261223.2). Please update if you use KDE Plasma: when nothing moved on
+  the desktop, a connection could show a black picture, or one of two monitors was black, until something on the screen
+  changed. Now the picture is there as soon as you connect. On other desktops, on Windows and on macOS the server works as
+  in 20261223.1.
+  <!-- on update: The server restarts once to take the new version; clients connected now reconnect. -->
+- Known, KDE Plasma, sharing your own session: clicks can land beside the pointer after you change a monitor's scale. Restart
+  the server after the change; the repair comes later.
+
 ## 20261223.1
 
 - The server of rdp-release-kit 20261223.1 (FreeRDP 20261223.1). Please update if you share USB devices: when a connection
