@@ -6,6 +6,25 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261223.1
+
+- The server of rdp-release-kit 20261223.1 (FreeRDP 20261223.1). Please update if you share USB devices: when a connection
+  broke and the app came back, a shared USB stick could be plugged in on the server while the old session still had it, and
+  Linux could carry on with the old disk over the new connection. Now a device belongs to one session at a time; after a
+  break it comes back once the old session has let it go. Two computers connected at once, each with a stick of the same
+  model: the second one is refused after 60 s, because the server can't tell them apart.
+  <!-- on update: The server restarts once to take the new version; clients connected now reconnect. Update the app too. -->
+- When the server or its session manager ends, the picture is back after 1 to 10 seconds in the app and 7 to 18 seconds in a
+  browser, where the app needed about 40, and a connection over QUIC goes on when the app's address changes.
+- Linux: `install --enable-quic` is enough for a browser to be the first to connect. It turns UDP on with it (unless you
+  chose `--disable-udp`) and ends with the ready link; if you have no desktop running, it says so. An update alone changes
+  no setting: if you already use QUIC from an earlier release, run `install --enable-udp` once, so that the first connection
+  after a server start uses QUIC too.
+- Linux: an update or a restart no longer leaves browsers without a server for ten seconds, and the server starts again even
+  if the update is interrupted. Uninstalling removes its last folder.
+- Linux: the installer said that a plain install lets you connect before anyone logs in. That needs `install --mode
+  headless`; it now says so.
+
 ## 20261222.1
 
 - The server of rdp-release-kit 20261222.1 (FreeRDP 20261222.1): QUIC comes back after the session manager restarts. Until
