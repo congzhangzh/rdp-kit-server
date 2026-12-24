@@ -243,9 +243,9 @@ def _same_arguments(listen: lis.Listen, video: codecs.Video, udp: bool) -> bool:
 
 
 DAEMON_LOG = "/var/log/freerdp-shadow/daemon.log"
-# only root sees the daemon's certificate and key: the log has the server's own sentence
-CERT_LOG = ("If both are allowed: the server also doesn't start when its certificate and its key don't belong "
-            f"together; then {DAEMON_LOG} says so.")
+# only root sees the daemon's certificate and key; the log anyone may read (the kit's install-daemon.sh: 755, 644)
+CERT_LOG = (f"If both are allowed, look into {DAEMON_LOG}: it says why the server doesn't start, for example because "
+            "its certificate and its key don't belong together.")
 
 
 def start_line(record: rec.Record) -> tuple[str, list[str]] | None:
