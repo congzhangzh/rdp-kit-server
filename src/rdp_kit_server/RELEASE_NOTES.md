@@ -6,6 +6,24 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261224.2
+
+- **Linux, folders shared from the app: deleting no longer takes files it shouldn't.** `rmdir` on a shared folder that isn't empty is
+  refused, as on an ordinary disk; before, it deleted what was in it, on the person's own computer. **Update the app too:** the
+  repair for links to other folders is there.
+- **Linux, GNOME: a key or mouse button no longer stays pressed after you let go of it.** It could happen in everyday use, and only
+  a restart of the server freed it. In the last test nothing stayed pressed in 24 of 24 tries, and no ordinary click or letter was
+  lost. Tested on GNOME only.
+  <!-- on update linux: A key or mouse button no longer stays pressed on GNOME. The server restarts once; clients connected now reconnect. -->
+- New: when another device connects to the same desktop, a key or mouse button that is being held at that moment is let go, a drag
+  too. Press it again.
+- Known, Linux, GNOME: in some connections, 2 of 20 in our last test, a small block in the top left corner of the picture turns magenta
+  and can stay for the whole connection. Connect again: most connections don't have it. Earlier versions do it too.
+- How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version
+  before it back.
+- If you haven't installed 20261224.1 yet: this version brings its security repairs too.
+- Linux and Windows only: GitHub had no Mac free when this version was built. On a Mac you keep getting the version before.
+
 ## 20261224.1
 
 - **Security: please update the server, and our app too.** The server of rdp-release-kit 20261224.1 (FreeRDP 20261224.1) takes over
