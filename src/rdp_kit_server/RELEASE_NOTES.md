@@ -6,6 +6,21 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261224.3
+
+- **Linux, QUIC: please update.** A repair for servers installed with `--enable-quic`; update those first that other computers can reach.
+  <!-- on update linux: A repair for QUIC. The server restarts once; clients connected now reconnect. -->
+- Linux, GNOME: a small block in the top left corner of the picture no longer turns magenta when AV1 is encoded without
+  a graphics card.
+- Linux, GNOME: after you connect or after a lost connection, the mouse pointer no longer jumps to the top left corner, which
+  could open GNOME's overview and keep your typing from your program.
+- Known, Linux, GNOME: if you lock the desktop in the session and the line breaks, the app reconnects by itself and the desktop is open
+  again. When you walk away, close the connection or lock your own computer too. The repair is being built.
+- How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version
+  before it back.
+- If you haven't installed 20261224.2 and 20261224.1 yet: this version brings their repairs too.
+- Linux and Windows only: GitHub had no Mac free when this version was built. On a Mac you keep getting the version before.
+
 ## 20261224.2
 
 - **Linux, folders shared from the app: deleting no longer takes files it shouldn't.** `rmdir` on a shared folder that isn't empty is
