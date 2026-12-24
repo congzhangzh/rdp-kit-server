@@ -1,6 +1,6 @@
 """The way back: every update keeps the version before it, and `rollback` swaps the two (both ways).
 
-The release manager and the product owner, 2026-12-02 (Boss Cong's worry: "I can't install the
+The release manager and the product owner, 2026-12-02 (the owner's worry: "I can't install the
 latest server, I worry you will break it"). One generation is kept:
 - the server's folder, renamed beside itself to <folder>.previous by the update (a rename, no copy;
   Linux /opt/freerdp-host.previous or ~/.local/opt/freerdp-host.previous, Windows
@@ -64,7 +64,7 @@ HISTORY = ("Can't reach PyPI to find the earlier version: its versions are liste
 
 def older_install(version: str | None, lead: str = "To install an older version") -> str:
     """The product owner's line with a command that can be pasted as it is (never a placeholder:
-    Boss Cong's rule since 20261130.19); the history link when the version can't be known."""
+    The owner's rule since 20261130.19); the history link when the version can't be known."""
     return f"{lead}: `uvx rdp-kit-server=={version} install`" if version else HISTORY
 
 
@@ -373,7 +373,7 @@ def clients_now(count: int) -> str:
     return f"{count} clients are connected now: they would be disconnected for a moment; their sessions stay."
 
 
-# status and restart (Boss Cong, 2026-12-02: "could the tool provide restart and status commands? First,
+# status and restart (the owner, 2026-12-02: "could the tool provide restart and status commands? First,
 # they're easy to use; second, even if the server is the same, the parameters may differ": the
 # server reads settings install doesn't own, e.g. ~/.config/freerdp/shadow/shadow.conf, only at its
 # start). The product owner's words (rdp-product-plan drafts/installer-status-restart-words.v1.md)

@@ -1,5 +1,5 @@
 """Linux: --tcp-congestion bbr|cubic|system, the TCP congestion control of the session manager's
-client connections. BBR by default (Boss Cong's UX-first rule, now for TCP too, 2026-12-03; it
+client connections. BBR by default (the owner's UX-first rule, now for TCP too, 2026-12-03; it
 replaces the product owner's 2026-12-01 "the system's by default, --enable-bbr to opt in"); the
 trade-off is TRADE_OFF, in install's help and the notes.
 
@@ -33,7 +33,7 @@ DEFAULT = "bbr"
 OPTION = re.compile(r"[ \t]--tcp-congestion[ \t]+\S+")
 SESMAN_BINARY = re.compile(r"\S*freerdp-shadow-sesman(?=\s|$)")
 PROC = Path("/proc/sys/net/ipv4")
-# Boss Cong's trade-off, in one line (the release manager's brief, 2026-12-03; cubic and system told apart
+# The owner's trade-off, in one line (the release manager's brief, 2026-12-03; cubic and system told apart
 # after the product owner's check of 20261203.1)
 TRADE_OFF = ("BBR keeps the picture smooth on a lossy link (Wi-Fi, mobile, long distance); on a slow link "
              "shared with others' downloads it takes most of it, there --tcp-congestion cubic leaves them room; "

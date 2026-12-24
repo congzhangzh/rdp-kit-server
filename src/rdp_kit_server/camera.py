@@ -1,6 +1,6 @@
 """Linux: a client's camera as "FreeRDP Camera", a v4l2loopback device (the kit's README.txt).
 
-install --enable-camera (off by default: a kernel module, Boss Cong's word 2026-12-01) does what
+install --enable-camera (off by default: a kernel module, the owner's word 2026-12-01) does what
 README.txt tells a person to do: loads v4l2loopback now with the camera's name, writes the two
 files that load it at every boot, a WirePlumber setting that lets PipeWire see it in an RDP
 session, and adds the user to the group "video" (the device is root:video 0660, and the shadow

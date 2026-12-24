@@ -1,6 +1,6 @@
 """What an update changes for this computer, from the release notes the wheel carries.
 
-Boss Cong's rule (2026-12-01): notes come from the tool; an update prints what changed for
+The owner's rule (2026-12-01): notes come from the tool; an update prints what changed for
 them, the README and the release page are never a required read. A notes bullet that changes
 something for an existing install carries a short sentence for it in an HTML comment, invisible
 on the release page (the product owner writes it with the bullet): `<!-- on update: <text> -->`

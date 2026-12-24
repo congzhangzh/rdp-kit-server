@@ -1,7 +1,7 @@
 """Which video codecs the server offers, and each one's ceiling for colour and bit depth.
 
 install --enable-<codec>[=<bits>:<chroma>] and --disable-<codec>, codec = hevc, av1, av2, h264
-(the product owner's drafts/codec-switch-values.v2, Boss Cong's go 2026-12-02). Level 2 of his
+(the product owner's drafts/codec-switch-values.v2, the owner's go 2026-12-02). Level 2 of his
 codec model: the server's config bounds what a client may ask for; what is still open is the
 server's own choice at run time. The value is a ceiling ("up to"), not an exact form: bits first,
 then colour (`=10:420`); one part alone is never ambiguous (`=420` is a colour, `=8` a bit depth);

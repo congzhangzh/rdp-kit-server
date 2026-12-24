@@ -214,7 +214,7 @@ def doctor_checks(quic_port: int, origins: str, lists: list[Path], now: float | 
     return checks
 
 
-# `rdp-kit-server link` (Boss Cong, 2026-12-07: "the server really needs a function to dump the two SHAs the web UI
+# `rdp-kit-server link` (the owner, 2026-12-07: "the server really needs a function to dump the two SHAs the web UI
 # needs"; "FreeRDP Web is another system, so it may not know the server: print the two with titles"). The page's
 # ready link (freerdp-web 20261207.1, hosts.js): index.html#wt=<host:port>&hashes=<sha256,…>&pin=<sha256>[&user=<name>],
 # read with URLSearchParams; the fragment never reaches a server. Nothing in it is secret: the hashes and the pin are

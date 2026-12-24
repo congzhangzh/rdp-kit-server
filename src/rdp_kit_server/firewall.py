@@ -1,5 +1,5 @@
 """Linux: install --open-firewall lets the server's port in through the firewall that is running
-(firewalld or ufw), opt-in only, as on Windows and macOS (C9; Boss Cong: "do not auto enable it").
+(firewalld or ufw), opt-in only, as on Windows and macOS (C9; the owner: "do not auto enable it").
 
 firewalld: the port in its default zone, permanent and now. ufw: an allow rule for each bound
 address other computers reach (any for 0.0.0.0 or ::; a loopback one in a list needs none). TCP, and

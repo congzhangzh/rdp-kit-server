@@ -1,7 +1,7 @@
 """The server's start line in words: doctor's and status's settings line (item 9; the product
 owner's words, rdp-product-plan drafts/item9-doctor-words.v1.md).
 
-Boss Cong pasted the line Windows' Services showed for FreeRDPShadow (`… -- /bind-address:0.0.0.0
+The owner pasted the line Windows' Services showed for FreeRDPShadow (`… -- /bind-address:0.0.0.0
 /port:3388 /gfx-av1:profile:high … /gfx-avc420 -gfx-avc444 /multitransport`) and couldn't read it.
 This says that line in words, read from the line the service really starts with (the systemd
 unit's ExecStart=, the service's command line, the LaunchDaemon's ProgramArguments): where it

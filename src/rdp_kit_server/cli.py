@@ -120,7 +120,7 @@ def cmd_install(args) -> int:
     if args.socket is not None and not sys.platform.startswith("linux"):
         raise Stop("--socket is for Linux's session manager; here the server listens on an address "
                    "(--bind, 127.0.0.1 by default) and a port (--port)")
-    # a switch is honoured or refused (Boss Cong's model): a --disable- that is already true here is
+    # a switch is honoured or refused (the owner's model): a --disable- that is already true here is
     # said and the install goes on; an --enable- this system can't do stops it, with the reason
     # (the release manager, 2026-12-02, from his Windows server's install --enable-camera)
     if args.tcp_congestion is not None and not sys.platform.startswith("linux"):
@@ -408,7 +408,7 @@ def system_name() -> str:
 
 def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
     """--enable-/--disable- for each codec and for UDP, --max-chroma, --max-bit-depth. One name
-    each (Boss Cong's rule: no aliases; --udp/--no-udp were renamed). Neither of a pair: None,
+    each (the owner's rule: no aliases; --udp/--no-udp were renamed). Neither of a pair: None,
     an update keeps what it has."""
     def h(text: str) -> str | None:
         return text if with_help else argparse.SUPPRESS
@@ -667,7 +667,7 @@ def cmd_status(args) -> int:
 
 
 def cmd_link(args) -> int:
-    """FreeRDP Web's ready link for this server, and each of its parts under a title (Boss Cong, 2026-12-07: the web
+    """FreeRDP Web's ready link for this server, and each of its parts under a title (the owner, 2026-12-07: the web
     page is another system and may not know the server), read-only. Exit 0, 1 a part is missing, 4 nothing
     installed here."""
     from rdp_kit_server import previous

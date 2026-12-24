@@ -1,11 +1,11 @@
 """Where the server listens: an address and a port (127.0.0.1:3388 by default), or, for the
 Linux session manager, a Unix socket (access by its file permissions: root and one group).
 
-Boss Cong's design (2026-11-29): install --socket | --bind --port, 127.0.0.1:3388 by default;
+The owner's design (2026-11-29): install --socket | --bind --port, 127.0.0.1:3388 by default;
 doctor accepts any of them and warns only when the listener is not local, i.e. neither a
 loopback address (127.0.0.1, ::1) nor a socket.
 
-Several addresses (plan-sesman-multi-bind step c, Boss Cong's yes, 2026-12-02): --bind a,b,… (up to
+Several addresses (plan-sesman-multi-bind step c, the owner's yes, 2026-12-02): --bind a,b,… (up to
 5, one port), the same list the session manager's --bind and the shadow's /bind-address take
 (listener.h: at most 5 sockets). bind keeps them as one comma-joined string, so the record's format
 stays as it was and one address is byte-identical to before. The shadow server's UDP needs nothing

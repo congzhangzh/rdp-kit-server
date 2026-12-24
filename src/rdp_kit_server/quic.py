@@ -1,12 +1,12 @@
-"""Linux: install --enable-quic[=<port>|off], RDP over QUIC (Boss Cong, 2026-12-03: "make QUIC part
+"""Linux: install --enable-quic[=<port>|off], RDP over QUIC (the owner, 2026-12-03: "make QUIC part
 of the product, so the next client and server can enable it easily").
 
 QUIC is our own transport, FreeRDP to FreeRDP (the kit's clients ask for it with /quic, RDP Kit
-Client's "Use QUIC" tick); Windows' own Remote Desktop has none. One port for all (Boss Cong,
+Client's "Use QUIC" tick); Windows' own Remote Desktop has none. One port for all (the owner,
 2026-12-05: "one port to fit all, /quic just for enable quic on the udp"): the server takes QUIC on
 the UDP of its TCP port, with RDP's UDP, so forwarding TCP and UDP of one port is enough, and a
 client's /quic dials the connection's own port. The server tells the two apart by each sender's first
-datagram. No other port (Boss Cong: "no need care about old clients"). Both modes:
+datagram. No other port (the owner: "no need care about old clients"). Both modes:
 - the session manager: bare --quic (the UDP of its --port, relayed to the user's shadow server with
   --udp). It pre-starts the shadow servers of the users on its pre-start list (prestart.py), so theirs
   serve QUIC from the first connect; for anyone else a TCP connection starts that server, so a client's

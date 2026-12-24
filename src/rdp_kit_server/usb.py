@@ -1,7 +1,7 @@
 """Linux: a client's USB devices plugged into this computer (MS-RDPEUSB, the kernel's vhci-hcd).
 
 install --enable-usb=<vid:pid>,… (off by default: a kernel module, the RM's brief 2026-12-02 on
-Boss Cong's word "yes, add --enable-usb to the installer") does what the kit README's "USB on the
+The owner's word "yes, add --enable-usb to the installer") does what the kit README's "USB on the
 Linux server" tells a person to do, as root:
 - the group freerdp-usb, and the server's user in it (the server attaches a device by writing to
   vhci-hcd's attach file, which the udev rule gives to that group);

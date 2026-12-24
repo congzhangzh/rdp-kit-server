@@ -204,7 +204,7 @@ CLI_LISTEN = re.compile(r"/bind-address:\S+ /port:\d+")
 # RDP's UDP transport (MS-RDPEMT), opt-in (the release manager, 2026-11-30). The user unit's
 # shadow server offers it with /multitransport and binds UDP on the address and port each
 # client's TCP connection came in on, so it follows --bind/--port by itself. The session
-# manager (Boss Cong, 2026-11-30) takes --udp: it owns UDP on its own --bind/--port and relays
+# manager (the owner, 2026-11-30) takes --udp: it owns UDP on its own --bind/--port and relays
 # each tunnel to the user's shadow server, which it starts with /multitransport itself.
 UDP = "/multitransport"
 SESMAN_UDP = "--udp"
@@ -390,7 +390,7 @@ def _move_aside(record: rec.Record, path: Path) -> None:
 
 
 # --- must-fix A: a kept pinning drop-in that would start a program the update removes ---------
-# (the product owner's dry run on his host, 2026-12-02; Boss Cong's must-fix: a lockout after an
+# (the product owner's dry run on his host, 2026-12-02; the owner's must-fix: a lockout after an
 # update he expects to be safe). Decided at the plan, before anything changes.
 
 def dropin_line(path: Path) -> str:
