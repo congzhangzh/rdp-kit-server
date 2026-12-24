@@ -11,7 +11,9 @@ from pathlib import Path
 
 import pytest
 from test_macos_ids import _doctor as mac_doctor
+from test_no_op import up  # noqa: F401  (a fixture)
 from test_safe_update import newer, old_bundle, snapshot, win  # noqa: F401  (win: a fixture)
+from test_status_restart import linux_cli  # noqa: F401  (a fixture)
 
 from rdp_kit_server import certpair as cp
 from rdp_kit_server import cli
@@ -171,6 +173,45 @@ def test_root_looks_at_the_installing_persons_pair_only(box, monkeypatch):
     assert linux.cert_folder("sesman") == (Path("/homes/mia/.config/freerdp/shadow"), False)
     monkeypatch.delenv("SUDO_USER")
     assert linux.cert_folder("sesman") == (None, False)
+
+
+WRONG = [(crt, key) for crt, key, code in CASES if code not in (cp.GOOD, cp.NONE)]
+
+
+@linux_only
+@pytest.mark.parametrize("mode", ["user-unit", "sesman"])
+def test_a_restart_never_stops_a_server_that_would_not_come_back(linux_cli, cert_files, mode, monkeypatch,  # noqa: F811
+                                                                 capsys):
+    u, folder = linux_cli, linux_cli.tmp / "home" / ".config" / "freerdp" / "shadow"
+    u.linux.install(mode, None, u.server)
+    clients = []
+    monkeypatch.setattr(u.linux, "restart_clients", lambda record: clients.append(1) or 0)
+    for crt, key in WRONG:
+        put(cert_files, folder, crt, key)
+        before = snapshot(u.tmp)
+        u.ran.clear()
+        capsys.readouterr()
+        assert cli.main(["restart"]) == 2
+        said = capsys.readouterr().out
+        assert "Nothing was changed, and a server that is running goes on. " in said
+        assert "so the server would not start again" in said
+        assert "Restarted" not in said and "== restarting" not in said
+        assert not u.ran and not u.asked and not clients and snapshot(u.tmp) == before
+    for crt, key in (("rsa.crt", "rsa.key"), (None, None)):  # a pair, or a first start
+        put(cert_files, folder, crt, key)
+        assert cli.main(["restart"]) == 0
+        assert "Restarted: " in capsys.readouterr().out
+
+
+def test_a_windows_restart_looks_with_the_administrators_eyes(win, cert_files, monkeypatch, capsys):  # noqa: F811
+    w, folder = win.w, win.tmp / "Roaming" / "FreeRDP" / "shadow"
+    w.install("service", 3388, win.bundle("20261130.6", "k7"), video={}, listen=None)
+    monkeypatch.setattr(cli, "plat", lambda: w)
+    monkeypatch.setattr(w, "restart", lambda record: pytest.fail("the service was stopped"))
+    put(cert_files, folder, "rsa.crt", None)
+    capsys.readouterr()
+    assert cli._do(cli._inner_parser().parse_args(["restart", "--mode", "service"])) != 0
+    assert "so the server would not start again" in capsys.readouterr().out
 
 
 def test_the_install_command_stops_before_a_password_is_asked(cert_files, tmp_path, monkeypatch, capsys):

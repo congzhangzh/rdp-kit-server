@@ -812,6 +812,15 @@ def cmd_link(args) -> int:
         say(line)
     return code
 
+def pair_ok_to_restart(p, mode: str) -> None:
+    """Asked twice: as this user before anybody is asked anything, and with the administrator's eyes before the
+    server is stopped (on Windows and macOS only those can see its certificate and key)."""
+    if hasattr(p, "cert_folder"):
+        from rdp_kit_server import certpair
+
+        certpair.stop_restart(*p.cert_folder(mode))
+
+
 def cmd_restart(args) -> int:
     """The server started again, so it reads its settings again (its own settings files too), the
     clients asked about first, then one administrator step where install needed one."""
@@ -823,6 +832,7 @@ def cmd_restart(args) -> int:
         say(previous.RESTART_NONE)
         return 2
     record = records[0]
+    pair_ok_to_restart(p, record.mode)
     previous.restarting_ok(p.restart_clients(record))  # before any password is asked
     inner = ["_do", "restart", "--mode", record.mode]
     system = bool(record.path) and rec.system_dir() in (record.path.parent, *record.path.parent.parents)
@@ -971,6 +981,7 @@ def _do(args) -> int:
 
                 say(previous.RESTART_NONE)
                 return 2
+            pair_ok_to_restart(p, record.mode)
             p.restart(record)
             return 0
         if args.action in ("allow", "deny"):  # Linux, the session manager's socket

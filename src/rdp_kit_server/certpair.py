@@ -49,10 +49,13 @@ SERVER = {
 _NOTHING = "Nothing was changed. "
 _NEW = "so the new server would not start"
 _OLD = "so the old server would lock every app out"
+_GOES_ON = "Nothing was changed, and a server that is running goes on. "
+_RESTART = "so the server would not start again"
 _AGAIN = "then run the same command again"
 _BOTH_AWAY = " With both moved away, the server makes a new pair, and the apps ask about the new certificate."
 _BOTH_GONE = " With both gone, the server makes a new pair, and the apps ask about the new certificate."
-# install and update: said before anything changes; {so} is the new server's, or in a rollback the old one's
+# install, update and restart: said before anything changes; {so} is the new server's, this one's, or in a
+# rollback the old one's
 INSTALLER = {
     MISMATCH: "The certificate {crt} and the key {key} don't belong together, {so}. Put the right file back, or move "
               "both files away, " + _AGAIN + "." + _BOTH_AWAY,
@@ -178,6 +181,13 @@ def stop_install(folder: Path | None, own: bool = True) -> None:
     pair = look(folder, own) if folder else None
     if pair and pair.wrong:
         raise Stop(_NOTHING + pair.text(INSTALLER[pair.code], _NEW))
+
+
+def stop_restart(folder: Path | None, own: bool = True) -> None:
+    """restart: a server that runs has its pair in memory and lets apps in; stopped, it would not come back."""
+    pair = look(folder, own) if folder else None
+    if pair and pair.wrong:
+        raise Stop(_GOES_ON + pair.text(INSTALLER[pair.code], _RESTART))
 
 
 def before_rollback(folder: Path | None, own: bool = True) -> str:
