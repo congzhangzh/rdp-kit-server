@@ -6,6 +6,34 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261224.1
+
+- **Security: please update the server, and our app too.** The server of rdp-release-kit 20261224.1 (FreeRDP 20261224.1) takes over
+  safety repairs from the FreeRDP project, on Linux (KDE too) and Windows. Most concern the part of the
+  connection before the login. They are a precaution: we know of nobody who used such a fault, and some can't be reached in a
+  server as this package installs it. A server installed with this package listens only on
+  the computer itself, unless you chose another address with `--bind`: then update first.
+  <!-- on update: Security repairs. The server restarts once to take the new version; clients connected now reconnect. Update the app too. -->
+- **Windows: no copying of files for now.** This package runs the server as a Windows service, and there copying files is
+  switched off in both directions, for safety. Until now files could be copied from the Windows desktop to our Linux app. It
+  comes back in a later release.
+  <!-- on update windows: Copying files is switched off for now, in both directions, for safety; text can be copied both ways. -->
+- Windows: text you copy on your computer now reaches the Windows desktop; since 20261110.1 it didn't. When you reconnect, the
+  connection stays; it could drop once and come back by itself after 1 to 5 s. With an unusually long path of the temp folder,
+  the server could delete a file there; repaired.
+- Linux: an update keeps the way the server was installed. On KDE Plasma or sway with the session manager, and on GNOME with the
+  desktop's own server, `install` said "already installed" and asked you to uninstall first, which lost your settings.
+- **Known, Linux, folders shared from the app: files can be lost.** `rmdir` in the session on a shared folder that isn't empty
+  deletes what is in it, on the person's own computer, instead of refusing. Git does this by itself, for example at a
+  `git checkout`. `rm -r` also follows a link to another folder and deletes the files there, even outside the shared folder.
+  Earlier releases do both as well. Until the next release, don't use Git or `rmdir` inside a shared folder, and don't delete
+  folders there that contain links.
+- Known, GNOME: rarely, a key or mouse button can stay pressed on the desktop after you let go of it, and connecting again doesn't
+  help. `uvx rdp-kit-server restart` frees it. A repair is being tested for the next release.
+- How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version
+  before it back on Linux and Windows. Linux and Windows only: GitHub had no Mac free when this version was built. On a Mac you
+  keep getting the version before.
+
 ## 20261223.2
 
 - The server of rdp-release-kit 20261223.2 (FreeRDP 20261223.2). Please update if you use KDE Plasma: when nothing moved on
