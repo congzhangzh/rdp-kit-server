@@ -98,3 +98,75 @@ def test_doctor_says_the_desktop_and_what_stops_it(home, monkeypatch):
     assert checks[1].fix == "sudo apt install kde-plasma-desktop"
     desktop.path(home).write_text("xfce\n", encoding="utf-8")
     assert "says 'xfce', which the session manager doesn't know" in desktop.doctor_checks(home, "apt")[0].text
+
+
+def test_installed_ready_picks_gnome_then_plasma_then_sway(monkeypatch):
+    # GNOME first when it is installed
+    _versions(monkeypatch, {"gnome-shell": "GNOME Shell 49.2\n", "kwin_wayland": "kwin_wayland 6.9\n",
+                            "sway": "sway version 1.13\n"})
+    assert desktop.installed_ready() == ("gnome", None)
+    # no GNOME: Plasma before sway
+    _versions(monkeypatch, {"kwin_wayland": "kwin_wayland 6.9\n", "sway": "sway version 1.13\n"})
+    assert desktop.installed_ready() == ("plasma", None)
+    # only sway
+    _versions(monkeypatch, {"sway": "sway version 1.12\n"})
+    assert desktop.installed_ready() == ("sway", None)
+
+
+def test_installed_ready_reports_a_too_old_only_desktop_and_none(monkeypatch):
+    _versions(monkeypatch, {"kwin_wayland": "kwin 6.3.4\n"})  # the only one installed is too old
+    assert desktop.installed_ready() == (None, "plasma")
+    _versions(monkeypatch, {})  # nothing installed
+    assert desktop.installed_ready() == (None, None)
+
+
+def test_new_session_desktop_without_a_login_desktop_uses_what_is_installed(home, monkeypatch):
+    monkeypatch.delenv("XDG_CURRENT_DESKTOP", raising=False)  # no desktop in this login (e.g. ssh)
+    _versions(monkeypatch, {"kwin_wayland": "kwin_wayland 6.9\n"})
+    assert desktop.new_session_desktop(home, update_keeps=False) == ("plasma", "plasma", None)
+    _versions(monkeypatch, {"sway": "sway version 1.12\n"})
+    assert desktop.new_session_desktop(home, update_keeps=False) == ("sway", "sway", None)
+    # GNOME is the session manager's default: it is named but no file is written
+    _versions(monkeypatch, {"gnome-shell": "GNOME Shell 49\n", "kwin_wayland": "kwin_wayland 6.9\n"})
+    assert desktop.new_session_desktop(home, update_keeps=False) == (None, "gnome", None)
+    # nothing installed
+    _versions(monkeypatch, {})
+    assert desktop.new_session_desktop(home, update_keeps=False) == (None, None, None)
+    # a too-old Plasma, alone, is reported but not written
+    _versions(monkeypatch, {"kwin_wayland": "kwin 6.3.4\n"})
+    assert desktop.new_session_desktop(home, update_keeps=False) == (None, None, "plasma")
+    # a choice already made wins over everything
+    _versions(monkeypatch, {"kwin_wayland": "kwin_wayland 6.9\n"})
+    desktop.choose(home, "sway")
+    assert desktop.new_session_desktop(home, update_keeps=False) == (None, "sway", None)
+
+
+def test_new_session_desktop_prefers_this_logins_own_desktop(home, monkeypatch):
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "sway")  # a sway login, even with Plasma installed
+    _versions(monkeypatch, {"kwin_wayland": "kwin_wayland 6.9\n", "sway": "sway version 1.13\n"})
+    assert desktop.new_session_desktop(home, update_keeps=False) == ("sway", "sway", None)
+
+
+def test_new_session_desktop_update_keeps_a_working_default_but_sets_one_when_there_is_none(home, monkeypatch):
+    monkeypatch.delenv("XDG_CURRENT_DESKTOP", raising=False)  # ssh
+    # an update whose user already has sessions: GNOME is installed, so the default works -> change nothing
+    _versions(monkeypatch, {"gnome-shell": "GNOME Shell 49\n", "kwin_wayland": "kwin_wayland 6.9\n"})
+    assert desktop.new_session_desktop(home, update_keeps=True) == (None, "gnome", None)
+    # the same update, but GNOME isn't installed: the user gets nothing today, so write the installed one
+    _versions(monkeypatch, {"kwin_wayland": "kwin_wayland 6.9\n"})
+    assert desktop.new_session_desktop(home, update_keeps=True) == ("plasma", "plasma", None)
+    # a first install (not an update) with no GNOME writes it too
+    assert desktop.new_session_desktop(home, update_keeps=False) == ("plasma", "plasma", None)
+
+
+def test_new_session_desktop_keeps_an_unreadable_gnome_on_update(home, monkeypatch):
+    # freerdp-rev-g16 (2026-12-24): GNOME installed but its version can't be read (a timeout, a changed
+    # output), with Plasma there too. An update must KEEP GNOME -- whoever gets GNOME today keeps it --
+    # not write Plasma. version_of alone can't tell "not there" from "can't be read"; which() can.
+    monkeypatch.delenv("XDG_CURRENT_DESKTOP", raising=False)  # ssh
+    _versions(monkeypatch, {"gnome-shell": "garbled, no version here\n", "kwin_wayland": "kwin_wayland 6.9\n"})
+    assert desktop.version_of("gnome") is None  # unreadable
+    assert desktop.new_session_desktop(home, update_keeps=True) == (None, "gnome", None)
+    # a readable, too-old GNOME is different: it is known too old, so the installed Plasma is written
+    _versions(monkeypatch, {"gnome-shell": "GNOME Shell 44.0\n", "kwin_wayland": "kwin_wayland 6.9\n"})
+    assert desktop.new_session_desktop(home, update_keeps=True) == ("plasma", "plasma", None)

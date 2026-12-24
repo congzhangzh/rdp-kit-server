@@ -45,11 +45,30 @@ def shared_line(name: str) -> str:
 
 
 def headless_line() -> str:
-    """Names the desktop a new session really gets: the choice, else the one this install sets, else GNOME; or one that
-    is there, when that one can't start here."""
+    """Names the desktop a new session really gets: the choice, else the one this login runs, else the one this
+    install sets, else GNOME; or one that is there, when that one can't start here. With no desktop in the login and
+    none chosen (e.g. over ssh), it goes by what is installed -- GNOME, then KDE Plasma, then sway -- names a second
+    one that is there too (sway beside KDE Plasma), and stops with the version needed when the only one is too old
+    (the product owner, 2026-12-24)."""
     from rdp_kit_server import desktop, drive
 
     line = "mode: session manager. When you aren't logged in on this computer, it starts a desktop for you (--mode headless)"
+    if not is_admin() and desktop.chosen(Path.home()) is None and desktop.running() is None:
+        # no choice and no desktop in this login (e.g. over ssh, or a desktop the three words don't name):
+        # the name comes from the same decision that writes the choice file, so the two can't drift
+        from rdp_kit_server.linux import HEADLESS, _group_members
+
+        before = any(record.mode == "sesman" for record in rec.find())
+        update_keeps = before and installing_user() in _group_members(HEADLESS)
+        _write, name, too_old = desktop.new_session_desktop(Path.home(), update_keeps)
+        if name is None and too_old is not None:  # the only desktop installed is too old: stop, name the version
+            raise Stop(f"{desktop.NAMES[too_old]} here is too old for the session manager; it needs "
+                       f"{desktop.NEEDS[too_old][3]} or newer. "
+                       f"{desktop.readiness(too_old, drive.distro()).fix}\nNothing was changed.")
+        if name is not None:  # name it, and name sway when it is there beside KDE Plasma
+            other = next((w for w in ("sway",) if w != name and desktop.readiness(w, drive.distro()) is None), None)
+            change = f"change it with {TOOL} desktop" + (f" {other}" if other else "")
+            return f"{line}; it is {desktop.NAMES[name]}, {change}"
     word = "gnome"
     if not is_admin():  # with sudo the choice is in the home of the user, not in root's
         now = desktop.chosen(Path.home())
@@ -96,11 +115,10 @@ def pick_mode(asked: str | None) -> tuple[str, bool, str]:
         return "sesman", False, "mode: session manager (--mode sesman)"
     if asked == "user-unit":
         return "user-unit", False, "mode: your own desktop (--mode user-unit)"
-    mode, headless, why = pick_by_desktop()
     had = installed_mode()
-    if had and had != mode:  # chosen earlier: an update keeps the mode it was installed in, whatever the desktop
+    if had:  # chosen earlier: an update keeps the mode it was installed in, whatever the desktop is now
         return had, False, KEPT_LINE[had]
-    return mode, headless, why
+    return pick_by_desktop()
 
 
 def pick_by_desktop() -> tuple[str, bool, str]:
@@ -111,10 +129,20 @@ def pick_by_desktop() -> tuple[str, bool, str]:
     from rdp_kit_server import desktop as choice
 
     desktop, word = _desktop(), choice.running()
-    if word == "gnome" or (not desktop and shutil.which("gnome-shell")):
+    if word == "gnome":  # logged in to GNOME: the session manager shares it
         return "sesman", False, sesman_line("GNOME")
-    if not desktop:
-        return "user-unit", False, ("mode: your own desktop (no desktop session here now and no GNOME: "
+    if not desktop:  # no desktop in this login (e.g. ssh): the name comes from the same decision that writes the file
+        before = any(record.mode == "sesman" for record in rec.find())
+        _write, name, too_old = choice.new_session_desktop(Path.home(), update_keeps=before)
+        if name:  # GNOME first, then KDE Plasma, then sway -- the first one installed and new enough
+            return "sesman", False, sesman_line(choice.NAMES[name])
+        if shutil.which("gnome-shell") and too_old != "gnome":  # GNOME is there, its version just can't be read
+            return "sesman", False, sesman_line("GNOME")
+        if too_old:
+            return "user-unit", False, (f"mode: your own desktop ({choice.NAMES[too_old]} here is too old for "
+                                        f"the session manager, which needs {choice.NEEDS[too_old][3]} or newer; "
+                                        "it starts with your desktop)")
+        return "user-unit", False, ("mode: your own desktop (no desktop session here now and none installed: "
                                     "it starts with your desktop)")
     if not word:
         return "user-unit", False, (f"mode: your own desktop (this desktop is {desktop}; the session manager "
@@ -140,16 +168,16 @@ def desktop_to_set(mode: str, headless: bool, before, who: str) -> str | None:
     sessions for the first time; an update never changes the sessions a person already gets. Never root's."""
     if not sys.platform.startswith("linux") or mode != "sesman" or who == "root" or is_admin():
         return None
-    if before:
-        from rdp_kit_server.linux import HEADLESS, _group_members
-
-        if not headless or who in _group_members(HEADLESS):
-            return None
     from pathlib import Path
 
     from rdp_kit_server import desktop
+    from rdp_kit_server.linux import HEADLESS, _group_members
 
-    return desktop.to_set(Path.home())
+    # an update that already gives this user working sessions keeps them (the choice file and the words
+    # shown both come from desktop.new_session_desktop, so they can't drift apart)
+    update_keeps = bool(before) and (not headless or who in _group_members(HEADLESS))
+    write, _name, _too_old = desktop.new_session_desktop(Path.home(), update_keeps)
+    return write
 
 
 def desktop_line(word: str, done: bool) -> str:
@@ -289,6 +317,13 @@ def cmd_install(args) -> int:
         # fear": the product owner's live check of 20261202.1, where a no-op install dropped the clients)
         from rdp_kit_server import previous
 
+        if new_desktop:  # the desktop a new session needs still has to be written -- no root, no restart
+            from pathlib import Path
+
+            from rdp_kit_server import desktop
+
+            desktop.choose_by_install(Path.home(), new_desktop)
+            say(desktop_line(new_desktop, True))
         say(previous.nothing_to_change(before))
         browser_link(p, args, before, who)
         return 0

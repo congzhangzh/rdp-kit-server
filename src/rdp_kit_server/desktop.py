@@ -71,14 +71,62 @@ def running() -> str | None:
     return None
 
 
-def to_set(home: Path) -> str | None:
-    """The desktop a first install sets for new sessions: KDE Plasma or sway, when it is this login's,
-    new enough, and nothing is chosen yet. None: GNOME, the session manager's own default, or a choice."""
-    word = running()
-    if word not in ("plasma", "sway") or path(home).exists():
-        return None
-    have = version_of(word)
-    return word if have and have >= NEEDS[word][2] else None
+def installed_ready() -> tuple[str | None, str | None]:
+    """For an install with no desktop in the login (e.g. over ssh): which desktop a new session should
+    start, chosen GNOME first, then KDE Plasma, then sway -- the first one installed and new enough.
+    Returns (word, None) when one is found; (None, word) when the only ones installed are all too old
+    (word is the first such, for the version message); (None, None) when none is installed."""
+    too_old = None
+    for word in WORDS:
+        have = version_of(word)
+        if have is None:
+            continue
+        if have >= NEEDS[word][2]:
+            return word, None
+        if too_old is None:
+            too_old = word
+    return None, too_old
+
+
+def _gnome_default_works() -> bool:
+    """GNOME is the session manager's default (no file). For keeping an update unchanged it counts as present
+    when gnome-shell is installed and NOT known to be too old -- a version that can't be read (a timeout, a
+    changed output) still means GNOME is there, so an update must not replace it (freerdp-rev-g16, 2026-12-24)."""
+    if not shutil.which(NEEDS["gnome"][0]):
+        return False
+    have = version_of("gnome")
+    return have is None or have >= NEEDS["gnome"][2]
+
+
+def new_session_desktop(home: Path, update_keeps: bool) -> tuple[str | None, str | None, str | None]:
+    """ONE decision for a session-manager install, so the choice file written and the words shown can't
+    drift apart. Returns (write, name, too_old):
+      write   -- the desktop to write to the choice file now (plasma|sway), or None to write nothing (the
+                 GNOME default, a choice already made, or nothing that can start);
+      name    -- the desktop a new session will actually start (gnome|plasma|sway), or None when none can;
+      too_old -- the installed desktop too old to start, when that is why name is None.
+    update_keeps: this is an update that already gives the user working sessions, so keep them -- but only
+    when the GNOME default is really installed; when it is not, the user gets no desktop today, so the
+    installed one is written even on an update (freerdp-rev-g16 + the product owner, 2026-12-24)."""
+    if path(home).exists():  # a choice file is there (even empty or hand-edited): leave it, write nothing new
+        now = chosen(home)
+        return None, (now if now in WORDS else None), None
+    if update_keeps and _gnome_default_works():  # already has working sessions and the default works: unchanged
+        return None, "gnome", None
+    word = running()  # the desktop a new session gets: this login's own when it is new enough
+    if word in ("plasma", "sway"):
+        have = version_of(word)
+        if have and have >= NEEDS[word][2]:
+            return word, word, None
+        return None, None, None  # logged in to a known desktop too old: the install stops elsewhere, write nothing
+    if word == "gnome":
+        return None, "gnome", None
+    best, too_old = installed_ready()  # no desktop the three words name in this login (e.g. over ssh): by what is installed
+    if best is None:
+        return None, None, too_old
+    if best == "gnome":  # the default: no file needed
+        return None, "gnome", None
+    return best, best, too_old
 
 
 def choose_by_install(home: Path, word: str) -> Path:

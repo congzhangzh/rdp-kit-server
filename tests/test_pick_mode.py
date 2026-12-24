@@ -3,6 +3,7 @@ update keeps the one that is there."""
 
 from __future__ import annotations
 
+import shutil
 from types import SimpleNamespace
 
 import pytest
@@ -13,17 +14,27 @@ from rdp_kit_server.util import Stop
 
 
 @pytest.fixture
-def here(monkeypatch):
+def here(monkeypatch, tmp_path):
     """A Linux desktop: here(XDG_CURRENT_DESKTOP, XDG_SESSION_TYPE, version, installed modes)."""
 
     def set_up(desktop="", session="wayland", version=None, installed=(), gnome_shell=False):
         monkeypatch.setattr(cli.sys, "platform", "linux")
+        monkeypatch.setenv("HOME", str(tmp_path))  # isolate the choice file (~/.config/freerdp) from the real home
         for name, value in (("XDG_CURRENT_DESKTOP", desktop), ("XDG_SESSION_TYPE", session)):
             monkeypatch.setenv(name, value) if value else monkeypatch.delenv(name, raising=False)
         monkeypatch.setattr(choice, "version_of", lambda word: version)
         monkeypatch.setattr("rdp_kit_server.linux._group_members", lambda group: [])
-        monkeypatch.setattr(cli.rec, "find", lambda: [SimpleNamespace(mode=m) for m in installed])
         monkeypatch.setattr(cli.shutil, "which", lambda name: "/usr/bin/gnome-shell" if gnome_shell else None)
+        # the installed modes drive installed_mode() and rec.find(): write real records to isolated dirs,
+        # cleared each call so repeated here(...) in one test start fresh
+        sysd, userd = tmp_path / "system", tmp_path / "user"
+        for d in (sysd, userd):
+            shutil.rmtree(d, ignore_errors=True)
+        monkeypatch.setattr(cli.rec, "system_dir", lambda: sysd)
+        monkeypatch.setattr(cli.rec, "user_dir", lambda: userd)
+        folder = {"sesman": sysd, "user-unit": userd}
+        for mode in installed:
+            cli.rec.new(folder[mode], mode=mode, server_version="x", kit_release="y", port=3388).save()
 
     return set_up
 
@@ -75,8 +86,18 @@ def test_another_desktop_a_console_and_a_version_nobody_can_read(here):
 @pytest.mark.parametrize("installed, version", [("user-unit", (6, 8)), ("sesman", (6, 8)), ("user-unit", (6, 0))])
 def test_an_update_keeps_what_is_installed(here, installed, version):
     here("KDE", version=version, installed=[installed])
-    mode, headless, why = cli.pick_mode(None)
-    assert (mode, headless) == (installed, False) and "as installed here" in why
+    # one keep-mode rule for the whole product: installed_mode()/KEPT_LINE (main's 5175422), not a second copy
+    assert cli.pick_mode(None) == (installed, False, cli.KEPT_LINE[installed])
+
+
+def test_an_update_keeps_the_mode_whatever_the_desktop_and_mode_overrides(here):
+    # main's rule (installed_mode/KEPT_LINE): an update keeps the mode it was installed in, whatever the
+    # desktop would pick now, and --mode still overrides. KDE would pick the session manager on its own.
+    here("KDE", version=(6, 8), installed=["user-unit"])
+    assert cli.pick_mode(None) == ("user-unit", False, cli.KEPT_LINE["user-unit"])
+    here("", version=(6, 8), installed=["sesman"])  # ssh, the session manager installed
+    assert cli.pick_mode(None) == ("sesman", False, cli.KEPT_LINE["sesman"])
+    assert cli.pick_mode("user-unit")[0] == "user-unit"  # --mode wins over the kept mode
 
 
 def test_gnome_keeps_an_installed_user_unit_too(here):
@@ -111,7 +132,9 @@ def test_install_sets_it_for_a_first_install_only(here, home):
     here("KDE", version=(6, 8))
     ask = cli.desktop_to_set
     assert ask("sesman", False, None, "mia") == "plasma"
-    assert ask("sesman", False, SimpleNamespace(mode="sesman"), "mia") is None  # an update
+    # an update now sets it too, because the GNOME default isn't installed here, so the user would get
+    # nothing without it (freerdp-rev-g16 + the PO, 2026-12-24)
+    assert ask("sesman", False, SimpleNamespace(mode="sesman"), "mia") == "plasma"
     assert ask("user-unit", False, None, "mia") is None
     assert ask("sesman", False, None, "root") is None
     here("KDE", version=(6, 7))
@@ -128,7 +151,8 @@ def test_the_first_time_a_person_gets_sessions_sets_it_at_an_update_too(here, ho
     assert ask("sesman", True, installed, "mia") is None  # a choice wins
     choice.path(home).unlink()
     monkeypatch.setattr("rdp_kit_server.linux._group_members", lambda group: ["mia"])
-    assert ask("sesman", True, installed, "mia") is None  # has such sessions already
+    # has such sessions already, but they start GNOME, which isn't installed -> set the one that is there
+    assert ask("sesman", True, installed, "mia") == "plasma"
 
 
 def test_root_for_somebody_else_writes_nothing(here, home, monkeypatch):
@@ -195,3 +219,121 @@ def test_the_whole_install_and_uninstall(here, home, monkeypatch, capsys, dry_ru
     assert cli.main(["uninstall"]) == 0
     assert "install had chosen your desktop there" in capsys.readouterr().out
     assert not choice.path(home).exists()
+
+
+def _installed(monkeypatch, versions):
+    """No desktop in the login (e.g. ssh): set which desktops are installed and their versions."""
+    monkeypatch.setattr(choice, "version_of", lambda word: versions.get(word))
+    monkeypatch.setattr(choice, "chosen", lambda home: None)
+    monkeypatch.setattr(cli.shutil, "which",
+                        lambda name: "/usr/bin/gnome-shell" if name == "gnome-shell" and versions.get("gnome") else None)
+
+
+def test_ssh_with_plasma_installed_gets_the_session_manager(here, monkeypatch):
+    here("")  # ssh: no desktop in the login
+    _installed(monkeypatch, {"plasma": (6, 9)})
+    mode, headless, why = cli.pick_mode(None)
+    assert mode == "sesman" and "session manager" in why and "your own desktop" not in why
+    assert "it is KDE Plasma" in cli.pick_mode("headless")[2]
+
+
+def test_ssh_with_plasma_and_sway_names_plasma_and_the_sway_command(here, monkeypatch):
+    here("")
+    _installed(monkeypatch, {"plasma": (6, 9), "sway": (1, 13)})
+    why = cli.pick_mode("headless")[2]
+    assert "it is KDE Plasma" in why and "desktop sway" in why
+
+
+def test_ssh_with_only_sway(here, monkeypatch):
+    here("")
+    _installed(monkeypatch, {"sway": (1, 12)})
+    assert "it is sway" in cli.pick_mode("headless")[2]
+
+
+def test_ssh_with_only_a_too_old_kwin_headless_stops_with_the_version(here, monkeypatch):
+    here("")
+    _installed(monkeypatch, {"plasma": (6, 3)})
+    with pytest.raises(Stop) as stop:
+        cli.pick_mode("headless")
+    assert "KWin 6.8" in str(stop.value) and "Nothing was changed." in str(stop.value)
+
+
+def test_ssh_with_nothing_installed_is_your_own_desktop(here, monkeypatch):
+    here("")
+    _installed(monkeypatch, {})
+    mode, _, why = cli.pick_mode(None)
+    assert mode == "user-unit" and "your own desktop" in why
+
+
+def test_ssh_with_a_too_old_gnome_beside_plasma_names_plasma_not_gnome(here, monkeypatch):
+    # the release manager's edge (2026-12-24): GNOME older than 45 and KDE Plasma 6.8, over ssh, plain
+    # install. The line must name the same desktop the install sets (Plasma), never a GNOME too old to start.
+    here("")  # no desktop in the login
+    versions = {"gnome": (44, 0), "plasma": (6, 8)}
+    monkeypatch.setattr(choice, "version_of", versions.get)
+    monkeypatch.setattr(choice, "chosen", lambda home: None)
+    monkeypatch.setattr(cli.shutil, "which",
+                        lambda name: "/usr/bin/gnome-shell" if name == "gnome-shell" else None)
+    mode, _, why = cli.pick_mode(None)
+    assert mode == "sesman"
+    assert "KDE Plasma" in why and "GNOME" not in why
+    # and the install writes the same desktop it names
+    import pathlib
+    assert choice.new_session_desktop(pathlib.Path("/nonexistent-home"), update_keeps=False)[0] == "plasma"
+
+
+def test_update_sets_the_installed_desktop_when_the_default_isnt_there(here, monkeypatch):
+    # rev-g16 + PO (2026-12-24): a session-manager install over ssh, nothing chosen, no GNOME, Plasma new;
+    # an update (user already in the headless group) writes Plasma and says so, like a first install --
+    # the write and the words come from one decision, so they can't drift.
+    here("", installed=("sesman",))  # ssh, a prior session-manager install
+    monkeypatch.setattr(choice, "version_of", {"plasma": (6, 8)}.get)
+    monkeypatch.setattr(choice, "chosen", lambda home: None)
+    monkeypatch.setattr(cli, "installing_user", lambda: "mia")
+    monkeypatch.setattr("rdp_kit_server.linux._group_members", lambda group: ["mia"])
+    assert cli.desktop_to_set("sesman", True, True, "mia") == "plasma"      # written
+    assert "it is KDE Plasma" in cli.pick_mode("headless")[2]              # said
+
+
+def test_update_with_gnome_installed_writes_nothing(here, monkeypatch):
+    here("", installed=("sesman",))
+    monkeypatch.setattr(choice, "version_of", {"gnome": (49, 0), "plasma": (6, 8)}.get)
+    monkeypatch.setattr(choice, "chosen", lambda home: None)
+    monkeypatch.setattr(cli, "installing_user", lambda: "mia")
+    monkeypatch.setattr("rdp_kit_server.linux._group_members", lambda group: ["mia"])
+    assert cli.desktop_to_set("sesman", True, True, "mia") is None          # GNOME default works: keep it
+    assert "it is GNOME" in cli.pick_mode("headless")[2]
+
+
+def test_a_plain_update_of_your_own_desktop_stays_your_own_desktop(here, monkeypatch):
+    # PO: the mode never changes at an update; a "your own desktop" install over ssh with Plasma there stays
+    # so and writes nothing (a plain re-run keeps the installed mode; user-unit never writes a desktop file).
+    here("", installed=("user-unit",))
+    monkeypatch.setattr(choice, "version_of", {"plasma": (6, 8)}.get)
+    monkeypatch.setattr(choice, "chosen", lambda home: None)
+    mode, headless, why = cli.pick_mode(None)
+    assert mode == "user-unit"                                             # kept, never flipped to the session manager
+    assert cli.desktop_to_set(mode, headless, True, "mia") is None          # user-unit writes no desktop file
+
+
+def test_a_no_op_update_still_writes_the_desktop(here, home, monkeypatch, capsys):
+    """freerdp-rev-g16 (2026-12-24): the same version again returns at "nothing to change" before the
+    desktop is written. On a session-manager box with only Plasma and no choice, write it there too --
+    no root, no restart -- and say it with the same line as a first install."""
+    here("KDE", version=(6, 8))  # a new session a first install would start as KDE Plasma
+    made = cli.rec.Record(mode="sesman", port=3388, server_version="1", kit_release="k1",
+                          path=home / "sys" / "install.json")
+    monkeypatch.setattr(cli.rec, "find", lambda: [made])
+    monkeypatch.setattr(cli.rec, "load", lambda folder: made)         # before = a prior session-manager install
+    monkeypatch.setattr(cli, "need_server", lambda: SimpleNamespace(path=home, version="1", kit_release="k1"))
+    monkeypatch.setattr(cli, "installing_user", lambda: "mia")
+    monkeypatch.setattr(cli, "camera_switch", lambda *a: None)
+    monkeypatch.setattr(cli, "nothing_changes", lambda *a, **k: True)  # the same server and settings
+    monkeypatch.setattr(cli, "browser_link", lambda *a, **k: None)
+    p = SimpleNamespace(record_dir=lambda mode: home / "sys", needs_admin=lambda mode: False,
+                        why_admin=lambda *a: ["", ""], connect_lines=lambda record: [])
+    monkeypatch.setattr(cli, "plat", lambda: p)
+    assert not choice.path(home).exists()
+    assert cli.main(["install"]) == 0
+    assert choice.chosen(home) == "plasma"                            # written even on the no-op path
+    assert "Your new sessions start KDE Plasma" in capsys.readouterr().out

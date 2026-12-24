@@ -21,6 +21,8 @@ def gnome(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(cli, "is_admin", lambda: False)
     monkeypatch.setattr(cli.rec, "find", lambda: [])
+    monkeypatch.setattr(cli.rec, "system_dir", lambda: tmp_path / "system")  # installed_mode() reads these; isolate
+    monkeypatch.setattr(cli.rec, "user_dir", lambda: tmp_path / "user")
     monkeypatch.setattr(desktop, "version_of", lambda word: (99, 0))
     monkeypatch.setattr(prestart, "desktop_runs", lambda uid: False)
     monkeypatch.setattr(cli, "installing_user", lambda: "mia")
@@ -55,16 +57,18 @@ def test_mode_headless_says_it_starts_a_desktop_and_which(gnome, monkeypatch, tm
 
 @pytest.mark.parametrize("admin", [False, True])
 def test_a_desktop_that_cant_start_here_is_never_promised(gnome, monkeypatch, admin):
-    monkeypatch.delenv("XDG_CURRENT_DESKTOP")  # over SSH or with sudo, no choice made
+    monkeypatch.delenv("XDG_CURRENT_DESKTOP")  # over SSH or with sudo, no desktop in the login
     monkeypatch.setattr(cli, "is_admin", lambda: admin)
     monkeypatch.setattr(drive, "distro", lambda: "apt")
-    have = {"plasma": (6, 8)}
+    have = {"plasma": (6, 8)}  # only KDE Plasma installed, new enough; no GNOME
     monkeypatch.setattr(desktop, "version_of", have.get)
-    end = "; GNOME isn't installed here; choose a desktop with uvx rdp-kit-server desktop plasma"
-    assert cli.pick_mode("headless")[2].endswith(end)
-    have["gnome"] = (44, 0)
-    assert "; GNOME here is too old for it; choose a desktop with" in cli.pick_mode("headless")[2]
-    have.clear()
+    why = cli.pick_mode("headless")[2]
+    if admin:  # sudo can't read the user's choice, so it points the way instead of picking for them
+        assert why.endswith("; GNOME isn't installed here; choose a desktop with uvx rdp-kit-server desktop plasma")
+    else:  # no desktop in the login: it picks the one that is installed and can start, never GNOME
+        assert why.endswith("; it is KDE Plasma, change it with uvx rdp-kit-server desktop")
+        assert "GNOME" not in why
+    have.clear()  # nothing installed: it never promises a desktop that can't start
     assert cli.pick_mode("headless")[2].endswith("; GNOME isn't installed here: sudo apt install gnome-shell")
 
 
