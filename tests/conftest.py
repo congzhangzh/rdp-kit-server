@@ -2,6 +2,7 @@
 stubbed) lives in test_udp.py, where the units it installs are."""
 
 import os
+import sys
 from pathlib import Path
 
 import pytest  # noqa: E402
@@ -26,6 +27,20 @@ def no_real_prestart_list(monkeypatch, tmp_path_factory):
     from rdp_kit_server import prestart
 
     monkeypatch.setattr(prestart, "FILE", tmp_path_factory.mktemp("etc") / "freerdp" / "sesman" / "prestart")
+
+
+@pytest.fixture(autouse=True)
+def no_real_session_manager_folders(monkeypatch, tmp_path_factory):
+    """No test ever sees the host's /var/lib/freerdp-shadow-sesman and /run/freerdp-sesman: uninstall removes them,
+    and test_only_the_session_managers_uninstall_sweeps, unpatched, tried that on a computer with a running server
+    (2026-12-24; only the missing root rights kept its QUIC key). Empty places of its own per test."""
+    if not sys.platform.startswith("linux"):
+        return
+    from rdp_kit_server import linux
+
+    root = tmp_path_factory.mktemp("sesman")
+    monkeypatch.setattr(linux, "SESMAN_STATE", root / "var-lib" / "freerdp-shadow-sesman")
+    monkeypatch.setattr(linux, "SESMAN_RUN", root / "run" / "freerdp-sesman")
 
 
 # The developer's real home, read once when the tests start (before any fixture moves HOME).
