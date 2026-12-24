@@ -314,6 +314,10 @@ def cmd_install(args) -> int:
         if new_desktop and code == 0:
             say(desktop_line(new_desktop, False))
         return code
+    if hasattr(p, "cert_folder"):  # before a password is asked and before any step of its own (camera, USB)
+        from rdp_kit_server import certpair
+
+        certpair.stop_install(*p.cert_folder(mode, who))
     camera = camera_switch(p, args, mode, server, before)
     if before and camera is None and nothing_changes(p, args, mode, server, asked, who, headless_user):
         # the same server and settings, running: no administrator rights asked, no restart (his "update
@@ -753,6 +757,8 @@ def cmd_rollback(args) -> int:
     if args.dry_run:
         for line in p.describe_back(back):
             say(line)
+        if getattr(back, "warning", ""):
+            say(back.warning)
         return 0
     inner = ["_do", "rollback", "--mode", record.mode]
     system = bool(record.path) and rec.system_dir() in (record.path.parent, *record.path.parent.parents)

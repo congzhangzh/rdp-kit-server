@@ -27,7 +27,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from rdp_kit_server import TOOL, bundle, codecs, drive, previous, settings
+from rdp_kit_server import TOOL, bundle, certpair, codecs, drive, previous, settings
 from rdp_kit_server import camera as cam
 from rdp_kit_server import congestion as cc
 from rdp_kit_server import firewall as fw
@@ -814,6 +814,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
         raise Stop(f"rdp-kit-server installed it as {old.mode}: run {TOOL} uninstall first")
     opt, units, unit, scope = ((OPT, SYSTEM_UNITS, SESMAN, "system") if mode == "sesman"
                                else (user_opt(), user_units(), USER_UNIT, "user"))
+    certpair.stop_install(*cert_folder(mode, for_user))
     hand = None if old else hand_install(opt, units / unit, mode)  # checked again just before it's replaced
     listen = listen or (lis.of(old) if old else lis.Listen())
     if listen.socket and mode != "sesman":
@@ -1488,6 +1489,7 @@ class Back:
     added: list[dict]  # the update added them: undone
     removed: list[dict]  # the update took them away: put back, with install's own functions
     clients: int
+    warning: str = ""  # the certificate and its key (certpair.before_rollback)
 
 
 def back_plan(mode: str) -> Back:
@@ -1514,13 +1516,15 @@ def back_plan(mode: str) -> Back:
         usbhost.precheck([i for i in kept.record.items if i["kind"] == "usb-file"], drive.distro())
     drops = mode != "sesman" or not keeps_clients(live_unit.decode("utf-8", "replace"))
     return Back(mode, scope, opt, units, unit, live, live.path.read_bytes(), live_unit, kept, added, removed,
-                connected_count(lis.of(live)) if drops else 0)
+                connected_count(lis.of(live)) if drops else 0, certpair.before_rollback(*cert_folder(mode)))
 
 
 def rollback(b: Back) -> rec.Record:
     """Root for sesman, the user for user-unit: the kept version back, the newer one kept in its place.
     What can fail comes before the swap: the listener, then the undo and the re-apply."""
     kept = b.kept.record
+    if b.warning:
+        say(b.warning)
     if b.clients:
         previous.going_back_ok(b.clients)
     say(f"== Stopping the server and bringing back FreeRDP {kept.server_version} (kit {kept.kit_release})…")
@@ -1821,6 +1825,15 @@ def _remove_socket(path: str) -> None:
         pass
     except OSError as e:
         say(f"   could not remove the socket {path}: {e}")
+
+
+def cert_folder(mode: str, user: str | None = None) -> tuple[Path | None, bool]:
+    """The folder with the certificate and key of the person who installs, and whether we are that person. Behind
+    the session manager every user's server has a pair of its own: root looks at this one person's only."""
+    if mode == "user-unit" or os.geteuid() != 0:
+        return certpair.config_folder(Path.home()), True
+    home = _home(user or os.environ.get("SUDO_USER"))
+    return (certpair.config_folder(home) if home else None), False
 
 
 def _home(user: str | None) -> Path | None:
@@ -2253,6 +2266,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     active = run([*cmd, "is-active", unit], check=False, quiet=True).stdout.strip()
     enabled = run([*cmd, "is-enabled", unit], check=False, quiet=True).stdout.strip()
     checks.append(running_check(record, active, enabled))
+    checks.extend(certpair.doctor_checks(*cert_folder(record.mode)))
     if active == "active":
         checks.extend(waiting_checks(record))
     checks.append(_version(opt, record, bundled))

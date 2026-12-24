@@ -12,7 +12,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from rdp_kit_server import TOOL, codecs, previous, settings
+from rdp_kit_server import TOOL, certpair, codecs, previous, settings
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server, manifest_version
@@ -276,6 +276,11 @@ def system_roaming() -> Path:
     return Path(windir) / "System32" / "config" / "systemprofile" / "AppData" / "Roaming"
 
 
+def cert_folder(mode: str, user: str | None = None) -> tuple[Path | None, bool]:
+    """SYSTEM's folder with the certificate and key; only an administrator can look into it."""
+    return system_roaming() / "FreeRDP" / "shadow", False
+
+
 SERVICE_FILE = "service.txt"  # previous/: the service's command line as it was
 
 
@@ -335,6 +340,7 @@ def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
     chosen = codecs.merged(codecs.of(old) if old else None, video or {})
     listen = listen or (lis.of(old) if old else lis.Listen(port=port))
     udp = (old.udp if old else False) if udp is None else udp
+    certpair.stop_install(*cert_folder(mode))
     camera_off = (old.camera_off if old else False) if camera is None else not camera
     had_rule = bool(old) and any(i["kind"] == "firewall" for i in old.items)
     target = server_dir()
@@ -523,6 +529,7 @@ class Back:
     kept_options: list[str]
     rule_moves: bool  # the firewall rule: closed, or opened again for the kept listener
     clients: int
+    warning: str = ""  # the certificate and its key (certpair.before_rollback)
 
 
 def back_plan(mode: str) -> Back:
@@ -543,13 +550,15 @@ def back_plan(mode: str) -> Back:
     moves = live_rule != kept_rule or (kept_rule and (lis.of(live) != lis.of(kept.record)
                                                        or live.udp != kept.record.udp))
     return Back(mode, live, live.path.read_bytes(), service_command(), kept, options, moves,
-                connected_count(lis.of(live).port))
+                connected_count(lis.of(live).port), certpair.before_rollback(*cert_folder(mode)))
 
 
 def rollback(b: Back) -> rec.Record:
     """As an administrator: the kept version back, the newer one kept in its place."""
     kept = b.kept.record
     target = server_dir()
+    if b.warning:
+        say(b.warning)
     if b.clients:
         previous.going_back_ok(b.clients)
     say(f"== Stopping the server and bringing back FreeRDP {kept.server_version} (kit {kept.kit_release})…")
@@ -792,6 +801,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
         return []
     checks = []
     checks.append(running_check(service_state(), start_type()))
+    checks.extend(certpair.doctor_checks(*cert_folder(record.mode)))
     have = manifest_version(server_dir())
     if not have:
         checks.append(Check("version", FIX, f"{server_dir()} has no server", f"{TOOL} install"))

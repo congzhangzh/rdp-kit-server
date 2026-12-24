@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from rdp_kit_server import TOOL, codecs, previous, settings
+from rdp_kit_server import TOOL, certpair, codecs, previous, settings
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import Server
@@ -150,6 +150,13 @@ def after_install(record: rec.Record, wait: float = 10.0) -> None:
         say(f"At this Mac: {GRANTS}")
 
 
+def cert_folder(mode: str, user: str | None = None) -> tuple[Path | None, bool]:
+    """The daemon's server runs as root: the certificate and key are in root's home, for root's eyes only."""
+    import pwd
+
+    return certpair.config_folder(Path(pwd.getpwuid(0).pw_dir)), certpair.is_root()
+
+
 def record_dir(mode: str) -> Path:
     return rec.system_dir()
 
@@ -186,6 +193,7 @@ def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
     Read-only: every refusal comes from here."""
     folder = record_dir(mode)
     old = rec.load(folder)
+    certpair.stop_install(*cert_folder(mode))
     chosen = codecs.merged(codecs.of(old) if old else None, video or {})
     listen = listen or (lis.of(old) if old else lis.Listen(port=port))
     udp = (old.udp if old else False) if udp is None else udp
@@ -235,6 +243,9 @@ def _same_arguments(listen: lis.Listen, video: codecs.Video, udp: bool) -> bool:
 
 
 DAEMON_LOG = "/var/log/freerdp-shadow/daemon.log"
+# only root sees the daemon's certificate and key: the log has the server's own sentence
+CERT_LOG = ("If both are allowed: the server also doesn't start when its certificate and its key don't belong "
+            f"together; then {DAEMON_LOG} says so.")
 
 
 def start_line(record: rec.Record) -> tuple[str, list[str]] | None:
@@ -450,12 +461,16 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     # The grants cannot be read without Full Disk Access; the daemon opens its port only once
     # an agent said hello, so a port that listens means the agent got that far.
     where = lis.of(record)
-    if listens(record.port, host=where.probe_host()):
+    pair = certpair.look(*cert_folder(record.mode))
+    if pair.wrong:  # the server doesn't start with it: nothing to say about permissions yet
+        checks.extend(certpair.doctor_checks(*cert_folder(record.mode)))
+    elif listens(record.port, host=where.probe_host()):
         checks.append(Check("grants", INFO, "Screen Recording and Accessibility: the agent is up; if a "
                             "client sees a black screen or cannot type, allow them", GRANTS))
     else:
         checks.append(Check("grants", FIX, "the server isn't listening: most likely Screen Recording or "
-                            "Accessibility isn't allowed yet", GRANTS))
+                            "Accessibility isn't allowed yet", GRANTS,
+                            note=CERT_LOG if pair.code == certpair.UNSEEN else ""))
     checks.append(Check("update", INFO, "signed with a Developer ID: later updates should keep Screen "
                         "Recording and Accessibility; after an update from an older, ad hoc signed "
                         "version, remove the old FreeRDP Shadow entry once and allow the new one"))
