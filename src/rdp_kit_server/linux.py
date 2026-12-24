@@ -2481,8 +2481,8 @@ def _udmabuf(home: Path, me: str) -> Check | None:
 def install_hints(record: rec.Record) -> list[Check]:
     """What install says after it's done, for what matters on this computer and isn't ready yet:
     the shared drives' needs (fuse3: they're on by default), KDE's /dev/udmabuf when Plasma is
-    the desktop, the camera when --enable-camera asked for it. Each with its exact command (Boss
-    Cong's rule: the tool gives the hint, with sudo, when it matters; never "see the README").
+    the desktop, the camera when --enable-camera asked for it. Each with its exact command (the
+    owner's rule: the tool gives the hint, with sudo, when it matters; never "see the README").
     Runs as the user who installed (after the part with root rights)."""
     me = os.environ.get("USER") or ""
     opt = OPT if record.mode == "sesman" else user_opt()
