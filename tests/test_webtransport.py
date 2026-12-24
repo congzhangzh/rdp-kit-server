@@ -11,6 +11,7 @@ import re
 import sys
 
 import pytest
+from test_certpair import cert_files, put  # noqa: F401  (cert_files: a fixture)
 from test_udp import SESMAN_UNIT, USER_UNIT, exec_line
 
 from rdp_kit_server import cli
@@ -255,13 +256,15 @@ def _server_store(config, n=31, crt=True):
 
 
 @linux_only
-def test_an_update_keeps_the_31_hashes(box, monkeypatch):
+def test_an_update_keeps_the_31_hashes(box, monkeypatch, cert_files):  # noqa: F811
     linux = box.linux
     monkeypatch.setattr(linux, "server_has_quic", lambda path, sesman: True)
     monkeypatch.setattr(linux, "shadow_has_web", lambda path: True)
     monkeypatch.setattr(linux, "sweep_user_stores", lambda dirs: pytest.fail("install and update never sweep"))
     linux.install("user-unit", None, box.server, listen=lis.Listen("192.0.2.5"), quic=qc.ONE_PORT)
-    store = _server_store(box.tmp / "home" / ".config")  # the server's first start writes its store
+    store = _server_store(box.tmp / "home" / ".config", crt=False)  # the server's first start writes its store
+    put(cert_files, store.parent, "rsa.crt", "rsa.key")  # and its certificate and key: an update looks at the pair
+    (store.parent / "encode-floor.txt").write_text("x", encoding="utf-8")
     before = {p.name: p.read_bytes() for p in store.iterdir()}
     linux.install("user-unit", None, box.server, listen=None)  # an update
     linux.install("user-unit", None, box.server, listen=None, web_host="jp.example")  # and one that changes the unit
