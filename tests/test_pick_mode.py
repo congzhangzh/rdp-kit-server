@@ -8,9 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from rdp_kit_server import cli
-from rdp_kit_server import desktop as choice
-from rdp_kit_server.util import Stop
+pytest.importorskip("grp")  # Linux only: what install picks there
+
+from rdp_kit_server import cli  # noqa: E402
+from rdp_kit_server import desktop as choice  # noqa: E402
+from rdp_kit_server.util import Stop  # noqa: E402
 
 
 @pytest.fixture

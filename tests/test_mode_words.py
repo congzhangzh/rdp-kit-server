@@ -8,7 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from rdp_kit_server import cli, desktop, drive, linux, prestart
+pytest.importorskip("grp")  # Linux only: what install says there
+
+from rdp_kit_server import cli, desktop, drive, linux, prestart  # noqa: E402
 
 README = Path(__file__).parents[1] / "README.md"
 
@@ -48,6 +50,7 @@ def test_mode_headless_says_it_starts_a_desktop_and_which(gnome, monkeypatch, tm
     monkeypatch.setattr(cli.rec, "find", lambda: [SimpleNamespace(mode="sesman")])
     assert cli.pick_mode("headless")[2] == headless("KDE Plasma")  # after a plain install, the same
     monkeypatch.setattr(linux, "_group_members", lambda group: ["mia"])
+    monkeypatch.setattr(desktop, "_gnome_default_works", lambda: True)  # GNOME is installed, whatever this computer has
     assert cli.pick_mode("headless")[2] == headless("GNOME")  # has sessions already: they stay the default's
     desktop.choose(tmp_path, "sway")
     assert cli.pick_mode("headless")[2] == headless("sway")
