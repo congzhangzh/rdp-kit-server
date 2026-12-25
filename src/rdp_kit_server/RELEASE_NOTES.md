@@ -6,6 +6,17 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261225.8
+
+- Linux: over QUIC the server now waits until the app or the web page has read why the session ended, for a second at most after a logout. Before, the web page could miss a logout and open a new desktop of yours by itself.
+  <!-- on update linux: After you log out, the web page now stays logged out too, with today's web page. The server restarts once; clients connected now reconnect. -->
+- If you run your own copy of the web page, update it too: the old page can still miss a logout.
+- Known: if you log in from another device or app right after a logout, wait a few seconds first; right away it can fail for a while. We are working on it.
+- Known: we haven't tried the logout with the Windows, Mac, iPhone and Android apps. After you log out there, look whether the session has really closed. On a bad connection the message can still get lost on its way, in the web page and in the apps; if a desktop comes back, choose Disconnect.
+- Mac: this version has a server for the Mac. We haven't tried it on a Mac.
+- Known, Linux, GNOME: when your login starts a new desktop, the mouse can still do nothing for that whole session, in our tests in about 1 of 10, and what you type in its first seconds can get lost. We are working on it.
+- How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261225.6
 
 - Linux, GNOME and KDE Plasma: after you log out, the Linux app closes and stays closed. Before, it could connect again by itself, without asking for your password, and open a new desktop.
