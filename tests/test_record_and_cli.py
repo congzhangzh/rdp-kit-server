@@ -147,6 +147,28 @@ def test_uninstall_keeps_the_administrators_shadow_conf(tmp_path):
     assert not (home / ".config").exists()
 
 
+def test_uninstall_takes_the_servers_lock_file_too(tmp_path):
+    """The server's .lock beside its certificate (kit 20261225.3) kept the folder after uninstall, as the owner's own;
+    the next install then found it there and left the certificate too (CI run 51797937794)."""
+    from rdp_kit_server import record as rec
+
+    home = tmp_path / "home"
+    home.mkdir()
+    state = home / ".config" / "freerdp" / "shadow"
+    items = rec.state_items(home, state)
+    state.mkdir(parents=True)
+    for name in ("shadow.crt", "shadow.key", "encode-floor.txt", ".lock"):
+        (state / name).write_text("", encoding="utf-8")
+    (state / "shadow.conf").write_text("FREERDP_SHADOW_USB=on\n", encoding="utf-8")
+    said = [rec.undo_state(kind, Path(path)) for kind, path in reversed(items)]
+    assert said[0] == f"   kept {state}: shadow.conf (yours; the server's certificate removed)"
+    (state / "shadow.conf").unlink()
+    (state / ".lock").touch()
+    for kind, path in reversed(items):
+        rec.undo_state(kind, Path(path))
+    assert not (home / ".config").exists()
+
+
 def test_the_readme_names_the_same_client_as_the_hint():
     """B4b: the client is rdp-kit-client (once freerdp-tk); the hint and the README name it
     together, and the old name is gone from both."""

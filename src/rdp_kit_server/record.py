@@ -194,9 +194,11 @@ def state_items(base: Path, state: Path) -> list[tuple[str, str]]:
 # shadow_server.c, CertificateFile and PrivateKeyFile), and since FreeRDP release-20261205.2 (kit
 # 20261205.3) the quality floor's verdicts on the GPU's encoders (shadow_encode_floor.c,
 # floor_saved_path: <config>/shadow/encode-floor.txt, the same folder on Linux, Windows and macOS).
+# Since FreeRDP release-20261225.3 (kit 20261225.3) also .lock, empty: two first starts at once make one
+# pair only (shadow_cert_pair.c).
 # Anything else there is not ours: shadow.conf is its administrator's own settings (the USB switch,
 # the camera, PipeWire).
-SERVER_MADE = ("shadow.crt", "shadow.key", "encode-floor.txt")
+SERVER_MADE = ("shadow.crt", "shadow.key", "encode-floor.txt", ".lock")
 # and since FreeRDP release-20261206.5 (kit 20261206.5) its WebTransport certificates, a year ahead, with
 # their hashes (shadow_quic_wt_certs: <config>/shadow/webtransport/): a folder only the server writes.
 SERVER_MADE_DIRS = ("webtransport",)
