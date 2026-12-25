@@ -11,6 +11,7 @@ uninstall-daemon.sh removes both; here the precheck and doctor know both.
 
 from __future__ import annotations
 
+import os
 import platform
 import re
 from dataclasses import dataclass
@@ -152,9 +153,7 @@ def after_install(record: rec.Record, wait: float = 10.0) -> None:
 
 def cert_folder(mode: str, user: str | None = None) -> tuple[Path | None, bool]:
     """The daemon's server runs as root: the certificate and key are in root's home, for root's eyes only."""
-    import pwd
-
-    return certpair.config_folder(Path(pwd.getpwuid(0).pw_dir)), certpair.is_root()
+    return certpair.config_folder(Path(os.path.expanduser("~root"))), certpair.is_root()
 
 
 def record_dir(mode: str) -> Path:
