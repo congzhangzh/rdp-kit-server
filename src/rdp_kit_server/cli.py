@@ -171,11 +171,14 @@ def desktop_to_set(mode: str, headless: bool, before, who: str) -> str | None:
     from pathlib import Path
 
     from rdp_kit_server import desktop
-    from rdp_kit_server.linux import HEADLESS, _group_members
 
     # an update that already gives this user working sessions keeps them (the choice file and the words
     # shown both come from desktop.new_session_desktop, so they can't drift apart)
-    update_keeps = bool(before) and (not headless or who in _group_members(HEADLESS))
+    update_keeps = bool(before)
+    if update_keeps and headless:
+        from rdp_kit_server.linux import HEADLESS, _group_members
+
+        update_keeps = who in _group_members(HEADLESS)
     write, _name, _too_old = desktop.new_session_desktop(Path.home(), update_keeps)
     return write
 
