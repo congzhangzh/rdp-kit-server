@@ -6,6 +6,13 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261225.6
+
+- Linux: important repairs in the server. What they are stands on this version's release page: https://github.com/congzhangzh/rdp-kit-server/releases/tag/20261225.6
+  <!-- on update linux: This version has important repairs in the Linux server. What they are: https://github.com/congzhangzh/rdp-kit-server/releases/tag/20261225.6 The server restarts once; clients connected now reconnect. -->
+- Linux and Windows only: GitHub had no Mac free when this version was built. On a Mac you keep getting the version before.
+- How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261225.5
 
 - Linux, KDE Plasma: if your desktop is locked, logging in over RDP with your account's password unlocks it; it is locked again when you disconnect.
