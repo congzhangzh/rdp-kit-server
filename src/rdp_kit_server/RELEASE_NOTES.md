@@ -6,17 +6,23 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
-## 20261225.2
+## 20261225.5
 
 - Linux, KDE Plasma: if your desktop is locked, logging in over RDP with your account's password unlocks it; it is locked again when you disconnect.
-  <!-- on update linux: KDE Plasma unlocks with the RDP login, and its black picture and wrong clicks after a scale change are repaired. A locked desktop stays locked when the app reconnects. The server restarts once; clients connected now reconnect. -->
+  <!-- on update linux: KDE Plasma unlocks with the RDP login, and its black picture and wrong clicks after a scale change are repaired. A locked desktop stays locked when the app reconnects. On GNOME the mouse pointer is there again after a reconnect. With the session manager, a server that fails at its start no longer leaves the app waiting for two minutes. The server restarts once; clients connected now reconnect. -->
 - Linux, GNOME and KDE Plasma: if you lock the desktop in the session and the line breaks, it stays locked when the app reconnects by itself.
 - Linux, GNOME: no more standstill when you lock the desktop, leave and come back at once.
+- Linux, GNOME: the mouse pointer is there again after a reconnect. Since 20261224.2 it was often invisible.
 - Linux: installing over SSH finds the desktop on that computer: GNOME first, then KDE Plasma, then sway.
 - Linux, KDE Plasma: the picture no longer stays black after you log in when KDE had switched its screens off.
 - Linux, KDE Plasma: clicks land right after you change the scale of a screen.
 - Linux, KDE Plasma: mouse and keyboard go KWin's newer way (libei).
-- Known, Linux: a locked desktop can still open by itself in the web page; a line that falls silent without breaking isn't tested yet. When you walk away, close the connection.
+- Linux, session manager: when a user's server fails at its start, the app hears of it within seconds instead of waiting up to 120 seconds. The reason is in the server computer's journal. After failed starts the next one for that user waits 1 to 10 seconds.
+- The server's certificate and key are always made together. If they don't belong together, or one of them is missing, no app could connect securely; now the server doesn't start and says what to do. `uvx rdp-kit-server doctor` says it too, and the installer and `restart` stop before they change anything. Tested on Linux.
+- Known, Linux: a locked desktop can still open by itself in the web page; a line that falls silent without breaking is tested only with the Linux app over TCP. When you walk away, close the connection.
+- Known, Linux, GNOME: if the line breaks while a key or a mouse button is held down, the mouse pointer can be invisible after the reconnect. Move the mouse over something where it looks different, and it comes back.
+- Known, Linux: if GNOME is very busy, a mouse click can get lost now and then. Click again.
+- Known, Linux, GNOME: when your login starts a new desktop, the mouse can do nothing for that whole session; picture and keyboard work. In our tests this happened in about 1 of 10 new desktops, and connecting again didn't help. A desktop that is already running isn't affected. We know the cause; the repair comes next.
 - How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
 - Linux and Windows only: GitHub had no Mac free when this version was built. On a Mac you keep getting the version before.
 
