@@ -6,17 +6,19 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
-## 20261225.1
+## 20261225.2
 
 - Linux, KDE Plasma: if your desktop is locked, logging in over RDP with your account's password unlocks it; it is locked again when you disconnect.
-  <!-- on update linux: KDE Plasma unlocks with the RDP login. The server restarts once; clients connected now reconnect. -->
+  <!-- on update linux: KDE Plasma unlocks with the RDP login, and its black picture and wrong clicks after a scale change are repaired. A locked desktop stays locked when the app reconnects. The server restarts once; clients connected now reconnect. -->
 - Linux, GNOME and KDE Plasma: if you lock the desktop in the session and the line breaks, it stays locked when the app reconnects by itself.
 - Linux, GNOME: no more standstill when you lock the desktop, leave and come back at once.
 - Linux: installing over SSH finds the desktop on that computer: GNOME first, then KDE Plasma, then sway.
-- Known, Linux, KDE Plasma: if KDE had switched its screens off, the picture stays black after you log in until you move the mouse.
+- Linux, KDE Plasma: the picture no longer stays black after you log in when KDE had switched its screens off.
+- Linux, KDE Plasma: clicks land right after you change the scale of a screen.
+- Linux, KDE Plasma: mouse and keyboard go KWin's newer way (libei).
 - Known, Linux: a locked desktop can still open by itself in the web page; a line that falls silent without breaking isn't tested yet. When you walk away, close the connection.
-- Known, Linux, KDE Plasma: after you change the scale of a screen, clicks can land beside the pointer; `uvx rdp-kit-server restart` cures it.
 - How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+- Linux and Windows only: GitHub had no Mac free when this version was built. On a Mac you keep getting the version before.
 
 ## 20261224.3
 
