@@ -8,8 +8,13 @@ release page doesn't show it.
 
 ## 20261225.6
 
-- Linux: important repairs in the server. What they are stands on this version's release page: https://github.com/congzhangzh/rdp-kit-server/releases/tag/20261225.6
-  <!-- on update linux: This version has important repairs in the Linux server. What they are: https://github.com/congzhangzh/rdp-kit-server/releases/tag/20261225.6 The server restarts once; clients connected now reconnect. -->
+- Linux, GNOME and KDE Plasma: after you log out, the Linux app closes and stays closed. Before, it could connect again by itself, without asking for your password, and open a new desktop.
+  <!-- on update linux: After you log out of GNOME or KDE Plasma, the Linux app now stays closed; before, it could open a new desktop by itself, without a password. In the web page, don't log out yet; use its Disconnect button. The server restarts once; clients connected now reconnect. -->
+- In the web page, logging out isn't safe yet: it can miss the logout and open a new desktop of yours by itself within seconds, without asking for your password. That isn't new, and this version doesn't repair it yet. Until then don't log out there: use the page's own Disconnect button, which forgets your password, and log out with the Linux app. If you did log out there, stay at your screen: if a desktop comes back, choose Disconnect; if the page says that the session has ended, close its tab.
+- Known: we haven't tried the new logout with the Windows, Mac, iPhone and Android apps. After you log out there, look whether the session has really closed. The Linux app can come back too if it hangs, is still logging in, or loses its connection just when you log out.
+- Known, Linux, GNOME: when your login starts a new desktop, the mouse can do nothing for that whole session, in our tests in about 1 of 10. We know the cause and are working on the repair.
+- Known, Linux, GNOME: what you type in the first seconds after your login started a new desktop can get lost; GNOME is still starting then, so wait until its overview has closed. If your typing does nothing after that, click into the window once, then type again.
+- Known, Linux: if GNOME is very busy, a mouse click can get lost now and then. Click again.
 - Linux and Windows only: GitHub had no Mac free when this version was built. On a Mac you keep getting the version before.
 - How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
 
