@@ -6,6 +6,16 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261226.5
+
+- Linux, GNOME without a graphics card: the session manager starts the desktop so that Mesa draws in one thread. A fault in Mesa's drawing threads could crash the whole desktop; other causes are not covered. It counts from your next desktop on: log out once. In our tests the picture was as fast as before or faster.
+- Known: programs in that desktop which draw 3D in software may be slower.
+- The old way of drawing, without the protection: `LP_NUM_THREADS=8` in a file in `~/.config/environment.d`, then log out once. A value you have set yourself stays.
+- Linux: a key no longer types on and on while the line hangs, now over TCP behind the session manager too. It stops after about half a second: one letter, or a few. Known: through an SSH tunnel and the web page's gateway it can still happen.
+- Known: on a very slow line, 500 kbit a second, without a modern video codec, a key can still type on and on after a hang, as before; and a key you go on holding through a short hang can stay up afterwards: press it again. With AV1 neither happened in our test.
+- Known, not new: when no desktop of yours is running, for example after a logout, an app with Transport "QUIC only" can't start a new one, and neither can the web page without a gateway. Connect once with "Auto", the default; after that, QUIC only works again.
+- How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261226.4
 
 - Linux: a key no longer types on by itself while the line hangs, when the app connects over QUIC straight to this computer. When the server hears nothing for about 0.3 seconds, it lets the key go; if you still hold it when the line is back, it goes on. Tested with GNOME.
