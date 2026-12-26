@@ -107,7 +107,7 @@ def test_a_wheel_without_manifest_stops(tmp_path):
 def test_the_lock_names_one_server_per_platform_and_its_release():
     lock = bundle_server.read_lock()
     ends = [e for e in bundle_server.PLATFORMS.values()
-            if e != bundle_server.MAC or any(n.endswith(e) for n in lock)]  # it may lack the Mac's
+            if e == bundle_server.MUST or any(n.endswith(e) for n in lock)]  # it may lack any other
     assert len(lock) == len(ends)
     for end in ends:
         assert sum(name.endswith(end) for name in lock) == 1, end
@@ -145,27 +145,42 @@ def test_pin_takes_either_name_form_and_prefers_the_kit_release(tmp_path):
         bundle_server.pin("20261201.3", lock, "\n".join(f"{'a' * 64}  freerdp-host-x-{e}" for e in ends[1:]))
 
 
-def test_pin_goes_on_without_the_mac_only(tmp_path, capsys, monkeypatch):
-    """GitHub had no Mac: the kit release has no Mac file. The lock then lacks it, no wheel is
-    made for it, and the others are made as ever. Any other missing file stops the pin."""
+def test_pin_goes_on_without_any_system_but_linux_x86_64(tmp_path, capsys, monkeypatch):
+    """The kit had no machine for a system, or it failed there: the kit release has no file of
+    it. The lock then lacks it, no wheel is made for it, and the others are made as ever. Only
+    Linux x86_64's missing file stops the pin."""
     lock = tmp_path / "server.lock"
     lock.write_text("# head\n\n# release 1\n", encoding="utf-8")
     ends = list(bundle_server.PLATFORMS.values())
-    sums = [f"{'a' * 64}  freerdp-host-20261223.2-{e}" for e in ends]
-    bundle_server.pin("20261223.2", lock, "\n".join(s for s in sums if not s.endswith(bundle_server.MAC)))
-    names = bundle_server.read_lock(lock)
-    assert len(names) == len(ends) - 1 and not any("macos" in n for n in names)
-    assert "no server for the Mac" in capsys.readouterr().out
-    for missing in ends:
-        if missing != bundle_server.MAC:
-            with pytest.raises(SystemExit, match="0 servers end with"):
-                bundle_server.pin("20261223.2", lock, "\n".join(s for s in sums if not s.endswith(missing)))
+    sha = bundle_server.hashlib.sha256(b"x").hexdigest()
+
+    def sums_without(missing):
+        return "\n".join(f"{sha}  freerdp-host-20261223.2-{e}" for e in ends if e not in missing)
+
+    with pytest.raises(SystemExit, match="0 servers end with linux-x86_64"):
+        bundle_server.pin("20261223.2", lock, sums_without([bundle_server.MUST]))
+
+    optional = {tag: end for tag, end in bundle_server.PLATFORMS.items() if end != bundle_server.MUST}
+    assert len(optional) == len(ends) - 1
+    read_lock = bundle_server.read_lock
+    for gone in [[tag] for tag in optional] + [list(optional)]:
+        files = [optional[tag] for tag in gone]
+        bundle_server.pin("20261223.2", lock, sums_without(files))
+        said = capsys.readouterr().out
+        assert all(f"no server for {end}" in said for end in files)
+        names = read_lock(lock)
+        assert len(names) == len(ends) - len(gone)
+        assert not any(n.endswith(end) for n in names for end in files)
+        assert_wheels_without(gone, names, tmp_path, monkeypatch)
+
+
+def assert_wheels_without(gone, names, tmp_path, monkeypatch):
     made = []
-    monkeypatch.setattr(bundle_server, "read_lock", lambda: dict.fromkeys(names, bundle_server.hashlib.sha256(b"x").hexdigest()))
+    monkeypatch.setattr(bundle_server, "read_lock", lambda: names)
     monkeypatch.setattr(bundle_server, "lock_release", lambda: "20261223.2")
     monkeypatch.setattr(bundle_server, "fetch", lambda url: b"x")
     monkeypatch.setattr(bundle_server, "archive_files", lambda data, name: {"MANIFEST": (b"", 0o644)})
     monkeypatch.setattr(bundle_server, "bundle", lambda wheel, tag, files, out: made.append(tag) or SCRIPT)
     monkeypatch.setattr(sys, "argv", ["bundle_server.py", str(plain_wheel(tmp_path))])
     bundle_server.main()
-    assert made == [t for t in bundle_server.PLATFORMS if not t.startswith("macosx")]
+    assert made == [t for t in bundle_server.PLATFORMS if t not in gone]

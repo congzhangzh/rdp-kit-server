@@ -123,6 +123,17 @@ jobs:
       - name: This platform's wheel carries its server, and doctor runs
         shell: bash
         run: |
+          # a kit release may lack a system's server, only Linux x86_64's never
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64) system=manylinux_2_34_x86_64 ;;
+            Linux-ARM64) system=manylinux_2_34_aarch64 ;;
+            Windows-X64) system=win_amd64 ;;
+            Windows-ARM64) system=win_arm64 ;;
+            *) system=macosx_13_0_arm64 ;;
+          esac
+          if ! ls dist/*-"$system".whl > /dev/null 2>&1 && [ "$system" != manylinux_2_34_x86_64 ]; then
+            echo "::warning::this release has no wheel for $system"; exit 0
+          fi
           version=$(ls dist/*-any.whl | sed -E 's/.*rdp_kit_server-([^-]+)-.*/\1/')
           uv run --isolated --no-project --find-links dist --with "rdp-kit-server==$version" python -c "
           from rdp_kit_server import bundle
@@ -184,13 +195,18 @@ jobs:
         with:
           name: dist
           path: dist/
-      - name: A release without the Mac's wheel leaves its users the version before
-        # the plain wheel and the source fit a Mac too: uv and pip would take them, and a Mac would
-        # get this version without a server. Both stay out until the Mac's wheel can come with them.
+      - name: A release without a system's wheel leaves its users the version before
+        # the plain wheel and the source fit that system too: uv and pip would take them, and it would
+        # get this version without a server. Both stay out until every wheel can come with them.
         run: |
-          if ! ls dist/*-macosx_*.whl > /dev/null 2>&1; then
+          missing=""
+          for system in manylinux_2_34_x86_64 manylinux_2_34_aarch64 macosx_13_0_arm64 win_amd64 win_arm64; do
+            ls dist/*-"$system".whl > /dev/null 2>&1 || missing="$missing $system"
+          done
+          case "$missing" in *manylinux_2_34_x86_64*) echo "::error::no wheel for Linux x86_64"; exit 1 ;; esac
+          if [ -n "$missing" ]; then
             rm dist/*-any.whl dist/*.tar.gz
-            echo "::warning::no wheel for the Mac: only the Linux and Windows wheels go out"
+            echo "::warning::no wheel for:$missing. Only the others go out"
           fi
           ls -l dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
@@ -209,13 +225,18 @@ jobs:
         with:
           name: dist
           path: dist/
-      - name: A release without the Mac's wheel leaves its users the version before
-        # the plain wheel and the source fit a Mac too: uv and pip would take them, and a Mac would
-        # get this version without a server. Both stay out until the Mac's wheel can come with them.
+      - name: A release without a system's wheel leaves its users the version before
+        # the plain wheel and the source fit that system too: uv and pip would take them, and it would
+        # get this version without a server. Both stay out until every wheel can come with them.
         run: |
-          if ! ls dist/*-macosx_*.whl > /dev/null 2>&1; then
+          missing=""
+          for system in manylinux_2_34_x86_64 manylinux_2_34_aarch64 macosx_13_0_arm64 win_amd64 win_arm64; do
+            ls dist/*-"$system".whl > /dev/null 2>&1 || missing="$missing $system"
+          done
+          case "$missing" in *manylinux_2_34_x86_64*) echo "::error::no wheel for Linux x86_64"; exit 1 ;; esac
+          if [ -n "$missing" ]; then
             rm dist/*-any.whl dist/*.tar.gz
-            echo "::warning::no wheel for the Mac: only the Linux and Windows wheels go out"
+            echo "::warning::no wheel for:$missing. Only the others go out"
           fi
           ls -l dist/
       - env:

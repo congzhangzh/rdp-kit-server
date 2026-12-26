@@ -38,7 +38,7 @@ PLATFORMS = {
     "win_amd64": "windows-x86_64.zip",
     "win_arm64": "windows-aarch64.zip",
 }
-MAC = PLATFORMS["macosx_13_0_arm64"]  # the one file a kit release may lack
+MUST = PLATFORMS["manylinux_2_34_x86_64"]  # the one file every kit release has; any other may be missing
 PREFIX = "rdp_kit_server/server/"
 ZIP_TIME = (2020, 1, 1, 0, 0, 0)  # the same input gives the same wheel
 
@@ -76,8 +76,8 @@ def pin(version: str, path: Path = LOCK, sums: str | None = None) -> None:
                  if line.split() and line.split()[-1].startswith("freerdp-host-") and line.endswith(end)]
         if len(found) > 1:
             found = [line for line in found if line.split()[-1].startswith(f"freerdp-host-{version}-")]
-        if not found and end == MAC:  # a kit release made while GitHub had no Mac
-            print(f"release {version}: no server for the Mac; its users keep the version before")
+        if not found and end != MUST:  # the kit had no machine for that system, or it failed there
+            print(f"release {version}: no server for {end}; its users keep the version before")
             continue
         if len(found) != 1:
             sys.exit(f"release {version}: {len(found)} servers end with {end}, not one")
@@ -171,8 +171,8 @@ def main() -> None:
     for tag, end in PLATFORMS.items():
         if args.only and tag not in args.only:
             continue
-        if end == MAC and not any(n.endswith(end) for n in lock):
-            print(f"release {release} has no server for the Mac: no wheel for it")
+        if end != MUST and not any(n.endswith(end) for n in lock):
+            print(f"release {release} has no server for {end}: no wheel for it")
             continue
         name = next(n for n in lock if n.endswith(end))
         data = ((args.folder / name).read_bytes() if args.folder
