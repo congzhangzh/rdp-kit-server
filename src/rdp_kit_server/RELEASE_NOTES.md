@@ -6,6 +6,15 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261226.4
+
+- Linux: a key no longer types on by itself while the line hangs, when the app connects over QUIC straight to this computer. When the server hears nothing for about 0.3 seconds, it lets the key go; if you still hold it when the line is back, it goes on. Tested with GNOME.
+- Known: through an SSH tunnel, through the web page's gateway, and over TCP when the session manager starts your desktop, a key can still type on. With Backspace that deletes text. We are working on it.
+- Known, not new: when no desktop of yours is running, for example after a logout, an app with Transport "QUIC only" can't start a new one, and neither can the web page without a gateway. Connect once with "Auto", the default; after that, QUIC only works again.
+- Tests changed, only more cases: `TestShadowAutodetect`.
+- Mac: this version has a server for the Mac. We haven't tried it on a Mac.
+- How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261226.3
 
 - Linux, GNOME: the server no longer crashes when the desktop closes the connection just while you type or click. Before, since 20261224.2, the app then connected again by itself, after a logout too, and stood in a new desktop.
