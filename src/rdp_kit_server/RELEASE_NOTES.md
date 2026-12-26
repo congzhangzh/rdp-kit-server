@@ -6,6 +6,21 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261226.3
+
+- Linux, GNOME: the server no longer crashes when the desktop closes the connection just while you type or click. Before, since 20261224.2, the app then connected again by itself, after a logout too, and stood in a new desktop.
+  <!-- on update linux: On GNOME a logout now stays a logout, also when you type at that moment. The server restarts once; clients connected now reconnect. -->
+- Linux, GNOME without a screen of its own: after you click "stop sharing" in the top bar, the connected apps close within about 4 seconds and stay closed. Before, they connected again by themselves.
+- Not yet on a computer with its own screen: there the apps still connect again by themselves after the click. To really stop the sharing, stop the server: `sudo systemctl stop freerdp-shadow-sesman`; `start` brings it back, and so does a restart of the computer.
+- The server stays on: somebody who connects again, with the password, gets in as always, with Transport "Auto", the default. QUIC only can't start the sharing again after a click.
+- As your own service (`--mode user-unit`): the click still ends the server until you start it again, and the connected apps now close too.
+- Known: we haven't tried the Windows, Mac, iPhone and Android apps with this. After you click, look whether the session there has really closed.
+- Known, not new: on GNOME, if the line hangs for some seconds just while you press a key, the desktop goes on typing that key by itself. With Backspace that deletes text. We are working on it.
+- Known, not new: when no desktop of yours is running, for example after a logout, an app with Transport "QUIC only" can't start a new one, and neither can the web page without a gateway. Connect once with "Auto", the default; after that, QUIC only works again.
+- Tests changed, only more cases: `TestShadowMutterInput`.
+- Mac: this version has a server for the Mac. We haven't tried it on a Mac.
+- How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261226.2
 
 - Linux: a login right after a logout, from another device for example, now waits a few seconds until the old desktop has closed and then opens a new one. Before, it could be refused for a while, or land in the desktop that was just closing.
