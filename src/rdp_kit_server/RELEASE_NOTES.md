@@ -6,6 +6,19 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261226.2
+
+- Linux: a login right after a logout, from another device for example, now waits a few seconds until the old desktop has closed and then opens a new one. Before, it could be refused for a while, or land in the desktop that was just closing.
+- Known: a desktop that needs more than 5 seconds to close takes logins again until it's gone. If you come in just then, the session ends when it closes. Log in once more.
+- Known, not new: when no desktop of yours is running, for example after a logout, an app with Transport "QUIC only" can't start a new one. Connect once with "Auto", the default; after that, QUIC only works again.
+- Known, not new: the same for the web page without a gateway. Connect once with the app, or through a gateway.
+- Known, not new: on GNOME, if the line hangs for some seconds just while you press a key, the desktop goes on typing that key by itself, about 150 to 220 times in 5 seconds in our test. With Backspace that deletes text. We are working on it.
+- Known, not new, since 20261224.2: on GNOME, if the desktop closes the connection just while you type or click, the server can crash, and the app connects again by itself. This can happen at a logout too: then the app stands in a new desktop. So don't type while you log out, and look whether the app has really closed. The repair is next on our list.
+- Tests changed, both only got more cases: `TestShadowSessionEndBus` and `TestShadowSesmanQuic`.
+- Tests changed: `tests/test_bundle_server.py`, two tests. Before, any missing file except the Mac's stopped this package; now only a missing Linux x86_64 file does. A system whose file is missing keeps the version before.
+- Mac: this version has a server for the Mac. We haven't tried it on a Mac.
+- How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261225.8
 
 - Linux: over QUIC the server now waits until the app or the web page has read why the session ended, for a second at most after a logout. Before, the web page could miss a logout and open a new desktop of yours by itself.
