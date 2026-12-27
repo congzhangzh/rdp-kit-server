@@ -6,6 +6,14 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261227.1
+
+- New, a preview for Linux: `rdp-kit-server hub` runs a hub of your own, and `rdp-kit-server hub join` puts this computer into one, so that you reach it by an ID or a name, without a VPN and without router settings here. Everything goes through the hub, over UDP. Tested in containers on one computer only. How: "Reach it by an ID" in the README.
+- Linux, without QUIC and UDP: the desktop comes about 3 seconds sooner.
+- Known, not new: when no desktop of yours is running, for example after a logout, an app with Transport "QUIC only" can't start a new one, and neither can the web page without a gateway. Connect once with "Auto", the default; after that, QUIC only works again.
+- Mac: this version has a server for the Mac. We haven't tried it on a Mac.
+- How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261226.5
 
 - Linux, GNOME without a graphics card: the session manager starts the desktop so that Mesa draws in one thread. A fault in Mesa's drawing threads could crash the whole desktop; other causes are not covered. It counts from your next desktop on: log out once. In our tests the picture was as fast as before or faster.
