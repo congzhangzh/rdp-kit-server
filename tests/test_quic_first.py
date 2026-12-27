@@ -234,3 +234,49 @@ def test_desktop_runs_reads_name_and_real_uid(monkeypatch, tmp_path):
     assert not pre.desktop_runs(1000) and pre.desktop_runs(120)
     process("12", "kwin_wayland", 1000)
     assert pre.desktop_runs(1000)
+
+
+SERVICES = "your own background services (systemctl --user) run from the start of the computer"
+
+
+@pytest.fixture
+def door(host, monkeypatch):
+    """Which servers (by folder) start a desktop for a QUIC connection, and somebody who gets one."""
+    has = {host.server.path}
+    monkeypatch.setattr(host.linux, "sesman_has_door", lambda path: path in has)
+    monkeypatch.setattr(host.linux, "_group_members", lambda name: [host.me])
+    host.door = has
+    return host
+
+
+def test_the_background_services_are_said_once(door, capsys):
+    door.install(listen=MESH, quic=qc.ONE_PORT)
+    assert capsys.readouterr().out.count(SERVICES) == 1
+    plan = door.linux.plan("sesman", None, door.server, for_user=door.me)
+    assert door.linux.background_lines(plan)  # the server it had was from before: this update brings it
+    door.door.add(plan.opt)
+    assert not door.linux.background_lines(plan)  # and the next one says nothing
+    off = door.linux.plan("sesman", None, door.server, for_user=door.me, quic=0)
+    assert not door.linux.background_lines(off)
+
+
+def test_the_background_services_only_where_it_applies(door, capsys, monkeypatch):
+    door.install(listen=MESH, quic=4000)  # without RDP's UDP the session manager starts nothing ahead
+    door.install(quic=qc.ONE_PORT, udp=False)
+    assert SERVICES not in capsys.readouterr().out
+    plan = door.linux.plan("sesman", None, door.server, for_user=door.me, udp=True)
+    assert door.linux.background_lines(plan)
+    monkeypatch.setattr(door.linux, "_group_members", lambda name: [])
+    assert not door.linux.background_lines(plan)  # nobody gets a desktop started
+    door.door.clear()
+    assert not door.linux.background_lines(plan)  # a server from before
+
+
+def test_whether_a_server_has_it_is_read_from_the_program(host):
+    program = host.tmp / "some" / "bin" / "freerdp-shadow-sesman"
+    assert not host.linux.sesman_has_door(host.tmp / "some")
+    program.parent.mkdir(parents=True)
+    program.write_bytes(b"\x7fELF /multitransport\0")
+    assert not host.linux.sesman_has_door(host.tmp / "some")
+    program.write_bytes(b"\x7fELF /multitransport\0/sesman-door\0")
+    assert host.linux.sesman_has_door(host.tmp / "some")

@@ -671,6 +671,15 @@ def sesman_has_udp(server: Path) -> bool:
     return re.search(r"(?<!\S)--udp(?!\S)", out.stdout + out.stderr) is not None
 
 
+def sesman_has_door(server: Path) -> bool:
+    """The session manager the bundle carries starts a desktop for a QUIC connection (kit 20261227.2): it starts a
+    server that waits for a login, with an option of its own, /sesman-door, that no --help lists."""
+    try:
+        return b"/sesman-door" in (server / "bin" / "freerdp-shadow-sesman").read_bytes()
+    except OSError:
+        return False
+
+
 def shadow_has_web(server: Path) -> bool:
     """The bundle's shadow server takes WebTransport (webtransport.server_has): its /help."""
     shadow = run([str(server / "bin" / "freerdp-shadow-cli"), "/help"], check=False, quiet=True, timeout=20)
@@ -985,6 +994,20 @@ def udp_with_quic_lines(p: Plan, unrecorded: bool) -> list[str]:
                "chosen."] if unrecorded else [])]
 
 
+def background_lines(p: Plan) -> list[str]:
+    """That the user's own background services run from the start of the computer with QUIC on (the product owner's
+    words): said once, by the install that brings it, not by every update after it."""
+    if not (p.mode == "sesman" and p.quic and p.udp and sesman_has_door(p.server.path)):
+        return []
+    if not (p.headless_user or _group_members(HEADLESS)):  # nobody for whom a desktop is started
+        return []
+    if p.old and p.old.quic and p.old.udp and sesman_has_door(p.opt):
+        return []
+    return ["With QUIC on, a connection over QUIC can start your desktop, also after a restart or a logout. For that, "
+            "your own background services (systemctl --user) run from the start of the computer and go on after a "
+            f"logout. To turn it off: {TOOL} install --enable-quic=off"]
+
+
 def apply(p: Plan) -> rec.Record:
     """Carry out what plan decided."""
     if p.unchanged and p.old:  # the same server and settings, running: no restart, nothing written
@@ -1050,7 +1073,7 @@ def apply(p: Plan) -> rec.Record:
         codecs.store(record, chosen)
         record.save()
 
-    for line in udp_with_quic_lines(p, unrecorded):
+    for line in [*udp_with_quic_lines(p, unrecorded), *background_lines(p)]:  # before p.opt gets the new server
         say(f"== {line}")
 
     def done(kind: str, **what) -> None:
@@ -1224,6 +1247,7 @@ def describe(p: Plan) -> list[str]:
                                    p.cc if p.mode == "sesman" else None,
                                    p.camera_on if p.mode == "sesman" else None, "linux")]
     out += [f"   {line}" for line in udp_with_quic_lines(p, bool(old) and old.udp_off is None)]
+    out += [f"   {line}" for line in background_lines(p)]
     if p.old and p.old.usb != p.usb_on:  # the product owner's words (C9)
         out.append(f"   USB devices: {', '.join(p.old.usb) or 'off'} → {', '.join(p.usb_on) or 'off'}")
     elif not p.old and p.usb_on:
