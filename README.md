@@ -104,6 +104,28 @@ names it to the server by itself: the first `--bind` address other computers rea
 it, and `--web-host auto` goes back to the `--bind` address. With only 127.0.0.1 (the SSH way) the page stays on the
 gateway, with no wait. `doctor` says the address.
 
+## Reach it by an ID, through a hub of your own (Linux, a preview)
+
+No VPN, no address to remember and no router settings at the computer you reach. One of your Linux
+computers runs the hub; the others must be able to reach its UDP port 3395 (behind a router at home,
+open that one port there). Everything goes through the hub, and the network must let UDP through.
+
+```
+uvx rdp-kit-server hub                         # on the hub's computer: runs the hub until you close it
+uvx rdp-kit-server hub invite computer         # there, in a second window: a code for one computer
+uvx rdp-kit-server hub invite app              # and a code for the place where you sit
+uvx rdp-kit-server hub join <hub> <code>       # on the computer to be reached, after install
+uvx rdp-kit-client hub join <hub> <code>       # where you sit, once
+uvx rdp-kit-client hub connect <ID or name>
+```
+
+`<hub>` is the address of the hub's computer. Each code lets one device in, once, within 10 minutes.
+Every device gets an ID of nine digits that stays the same; a name is optional (`hub name`). `hub list`
+and `hub remove <ID or name>` at the hub show the devices and end one's access. On the computer to be
+reached, `join` adds one service, `rdp-kit-hub`, that keeps its line to the hub; `hub leave` takes it
+away again, and so does `uninstall`. Give a code only to people you trust: whoever has joined sees the
+names of all computers of the hub and reaches their login, and your password is the lock there.
+
 ## Moving from xrdp
 
 Our server can run beside xrdp, so you can try it and keep xrdp as the way back.
@@ -290,6 +312,21 @@ uvx rdp-kit-server install --bind <这台电脑在那个网络里的地址> --en
 
 UDP 不能穿过 SSH 隧道，所以网页只在浏览器能通过 UDP 到达的地址上使用 WebTransport。这个地址由工具自己告诉服务器：取 `--bind` 里第一个其他电脑能到达的地址（mesh 或局域网地址）。`--web-host <名称>` 可以指定另一个地址，用于工具看不到的路径（NAT 或端口转发）；更新时会保留它，`--web-host auto` 则改回 `--bind` 的地址。只有 127.0.0.1 时（SSH 的用法），网页一直走网关，不会等待。`doctor` 会显示这个地址。
 
+## 用 ID 连接，通过你自己的 hub（Linux，预览版）
+
+不需要 VPN，不用记地址，被连接的电脑也不用改路由器设置。你的一台 Linux 电脑运行 hub（中转站），其他设备必须能访问它的 UDP 端口 3395（如果它在家用路由器后面，请在那里开放这一个端口）。所有数据都经过 hub，网络必须允许 UDP。
+
+```
+uvx rdp-kit-server hub                         # 在 hub 电脑上：运行 hub，直到你关闭它
+uvx rdp-kit-server hub invite computer         # 同一台电脑，另开一个窗口：给一台电脑的邀请码
+uvx rdp-kit-server hub invite app              # 再给你使用的那台设备一个邀请码
+uvx rdp-kit-server hub join <hub> <code>       # 在被连接的电脑上，先完成 install
+uvx rdp-kit-client hub join <hub> <code>       # 在你使用的电脑上，只需一次
+uvx rdp-kit-client hub connect <ID or name>
+```
+
+`<hub>` 是 hub 电脑的地址。每个邀请码只能让一台设备加入一次，10 分钟内有效。每台设备得到一个固定不变的九位数字 ID；名称可有可无（`hub name`）。在 hub 电脑上，`hub list` 列出所有设备，`hub remove <ID or name>` 取消一台设备的访问权。在被连接的电脑上，`join` 会添加一个服务 `rdp-kit-hub`，由它保持与 hub 的连接；`hub leave` 会把它删除，`uninstall` 也会。邀请码只给你信任的人：加入的人能看到这个 hub 里所有电脑的名称，也能到达它们的登录界面，那里的锁就是你的密码。
+
 ## 从 xrdp 迁移
 
 我们的服务器可以和 xrdp 同时运行，你可以先试用，xrdp 留作退路。
@@ -404,6 +441,21 @@ uvx rdp-kit-server install --bind <そのネットワークでのこのコンピ
 Webクライアントも、WebTransportとして同じUDPポートでQUICでつながります。間にゲートウェイは入りません。`--enable-quic`と一緒に有効になり(専用のスイッチはありません)、Webクライアント自身のページで使えます。`--web-origins https://rdp.example.org`でほかのページを指定できます(カンマ区切り)。使えるのはhttpsのページか、このコンピューター上のページ(http://localhost)だけです。ブラウザーの決まりです。まずゲートウェイ経由で一度接続すると、サーバーがポートと証明書をページに伝え、次の接続からは自動でWebTransportを使います(ページの詳細設定の「自動」は、失敗するとゲートウェイに戻り、理由を表示します)。サーバーは一年分の証明書を持ち、自分で更新します。`doctor`が有効期限を表示します。
 
 UDPはSSHトンネルを通らないので、ページがWebTransportを使うのは、ブラウザーがUDPで届くアドレスだけです。このアドレスはツールが自分でサーバーに伝えます。`--bind`のうち、ほかのコンピューターから届く最初のアドレス(メッシュやLANのアドレス)です。`--web-host <名前>`で別のアドレスを指定できます。ツールから見えない経路(NATやポート転送)のためです。更新しても保たれ、`--web-host auto`で`--bind`のアドレスに戻ります。127.0.0.1だけのとき(SSHの使い方)は、ページはゲートウェイのままで、待ち時間はありません。`doctor`がアドレスを表示します。
+
+## ID で接続する：自分のハブを通して（Linux、プレビュー版）
+
+VPN も、アドレスを覚えることも、接続先のコンピューター側でのルーター設定も要りません。Linux コンピューターの 1 台でハブを動かします。ほかの機器から、その UDP ポート 3395 に届く必要があります（家庭用ルーターの内側にある場合は、そこでこのポートを 1 つだけ開けます）。通信はすべてハブを通り、ネットワークが UDP を通す必要があります。
+
+```
+uvx rdp-kit-server hub                         # ハブのコンピューターで：閉じるまでハブを動かす
+uvx rdp-kit-server hub invite computer         # 同じコンピューターの別のウィンドウで：コンピューター 1 台分の招待コード
+uvx rdp-kit-server hub invite app              # 手元の機器のための招待コード
+uvx rdp-kit-server hub join <hub> <code>       # 接続先のコンピューターで、install の後に
+uvx rdp-kit-client hub join <hub> <code>       # 手元のコンピューターで、1 回だけ
+uvx rdp-kit-client hub connect <ID or name>
+```
+
+`<hub>` はハブのコンピューターのアドレスです。招待コード 1 つで参加できるのは 1 台、1 回だけで、有効時間は 10 分です。各機器には変わらない 9 桁の ID が付きます。名前は任意です（`hub name`）。ハブのコンピューターでは、`hub list` で機器の一覧を表示し、`hub remove <ID or name>` で 1 台のアクセスを終わらせます。接続先のコンピューターでは、`join` がサービス `rdp-kit-hub` を 1 つ追加し、ハブとの接続を保ちます。`hub leave` で取り除かれ、`uninstall` でも取り除かれます。招待コードは信頼できる人にだけ渡してください。参加した人には、このハブのすべてのコンピューターの名前が見え、そのログイン画面まで届きます。そこを守るのはあなたのパスワードです。
 
 ## xrdp からの移行
 
@@ -563,6 +615,21 @@ en UDP. L’outil la donne lui-même au serveur : la première adresse de `--bin
 pas (un NAT ou une redirection de port) ; une mise à jour la garde, et `--web-host auto` revient à l’adresse de
 `--bind`. Avec seulement 127.0.0.1 (la façon SSH), la page reste sur la passerelle, sans attente. `doctor` dit
 l’adresse.
+
+## S'y connecter par un ID, à travers votre propre hub (Linux, version préliminaire)
+
+Pas de VPN, pas d'adresse à retenir, aucun réglage de routeur du côté de l'ordinateur à joindre. Un de vos ordinateurs Linux fait tourner le hub ; les autres doivent pouvoir atteindre son port UDP 3395 (derrière un routeur à la maison, ouvrez-y ce seul port). Tout passe par le hub, et le réseau doit laisser passer l'UDP.
+
+```
+uvx rdp-kit-server hub                         # sur l'ordinateur du hub : le hub tourne jusqu'à ce que vous le fermiez
+uvx rdp-kit-server hub invite computer         # au même endroit, dans une deuxième fenêtre : un code pour un ordinateur
+uvx rdp-kit-server hub invite app              # et un code pour l'appareil que vous utilisez
+uvx rdp-kit-server hub join <hub> <code>       # sur l'ordinateur à joindre, après install
+uvx rdp-kit-client hub join <hub> <code>       # là où vous êtes, une seule fois
+uvx rdp-kit-client hub connect <ID or name>
+```
+
+`<hub>` est l'adresse de l'ordinateur du hub. Chaque code fait entrer un seul appareil, une seule fois, dans les 10 minutes. Chaque appareil reçoit un ID de neuf chiffres qui ne change pas ; le nom est facultatif (`hub name`). Sur l'ordinateur du hub, `hub list` montre les appareils et `hub remove <ID or name>` met fin à l'accès de l'un d'eux. Sur l'ordinateur à joindre, `join` ajoute un seul service, `rdp-kit-hub`, qui garde la liaison avec le hub ; `hub leave` le retire, et `uninstall` aussi. Ne donnez un code qu'à des personnes de confiance : qui est entré voit les noms de tous les ordinateurs du hub et arrive jusqu'à leur écran de connexion, où votre mot de passe est le verrou.
 
 ## Passer de xrdp à notre serveur
 
