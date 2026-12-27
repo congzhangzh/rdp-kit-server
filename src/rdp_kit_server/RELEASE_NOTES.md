@@ -6,6 +6,14 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261227.2
+
+- Linux, with `--enable-quic`: a connection over QUIC can start your desktop, also after a restart or a logout. An app with Transport "QUIC only" gets in at the first try, and so does the web page without a gateway. The desktop starts only after a good login, and nobody gets a new certificate question.
+- For that, your own background services (`systemctl --user`) run from the start of the computer and go on after a logout, about 30 MB of memory on GNOME. `uvx rdp-kit-server@latest install --enable-quic=off` turns QUIC off, and this with it. Without `--enable-quic` nothing changes.
+- Still over TCP first, so use "Auto": the very first connection to a computer that was just set up, and the first connection after a restart or a logout when a second account uses our server on the same computer, or may use it, or when your home folder is locked until you log in.
+- Mac: this version has a server for the Mac. We haven't tried it on a Mac.
+- How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261227.1
 
 - New, a preview for Linux: `rdp-kit-server hub` runs a hub of your own, and `rdp-kit-server hub join` puts this computer into one, so that you reach it by an ID or a name, without a VPN and without router settings here. Everything goes through the hub, over UDP. Tested in containers on one computer only. How: "Reach it by an ID" in the README.
