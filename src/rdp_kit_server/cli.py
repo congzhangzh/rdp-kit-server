@@ -888,11 +888,14 @@ def cmd_desktop(args) -> int:
     target = desktop.choose(home, args.word)
     desktop.forget_note(home)
     say(f"Your next new session from the session manager: {desktop.NAMES[args.word]} (written to {target}).")
-    if args.word in ("sway", "soul"):
+    ends = lx.stop_other_shadows(args.word) if any(r.mode == "sesman" for r in rec.find()) else False
+    if args.word in lx.BESIDE:
         say("It starts beside a desktop you already have; that one stays as it is.")
     else:
         say("A session you already have keeps its desktop: sign out of it for the next one to be "
             f"{desktop.NAMES[args.word]}.")
+    if ends:
+        say(f"A connection to the other desktop ends now: connect again for {desktop.NAMES[args.word]}.")
     notes = [c for c in (desktop.readiness(args.word, drive.distro()),) if c]
     if args.word == "plasma":
         kde = lx._udmabuf(home, os.environ.get("USER") or "")

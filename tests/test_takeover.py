@@ -73,6 +73,21 @@ def test_each_desktop_of_a_user_has_a_server_of_its_own(box, monkeypatch):
 
 
 @linux_only
+@pytest.mark.parametrize("word, stops", [("soul", ["gnome"]), ("gnome", ["soul"]), ("plasma", ["soul"])])
+def test_choosing_a_desktop_stops_the_server_of_the_other_one(box, monkeypatch, word, stops):
+    """QUIC goes to one server at a time: GNOME's would go on answering after `desktop soul`."""
+    linux = box.linux
+    folder = box.tmp / "run-user" / str(os.getuid())
+    folder.mkdir(parents=True)
+    for end in ("gnome", "soul", "sway"):  # sway's file is a stopped one's
+        (folder / f"freerdp-sesman-shadow-{end}.sock").write_text("", encoding="utf-8")
+    monkeypatch.setattr(linux, "unix_listens", lambda path: "sway" not in path)
+    assert linux.stop_other_shadows(word)
+    assert [c for c in box.ran if "stop" in c] == [
+        ["systemctl", "--user", "stop", f"freerdp-sesman-shadow-{end}.service"] for end in stops]
+
+
+@linux_only
 def test_the_wait_for_clients_is_one_for_all_users(box, monkeypatch, capsys):
     """Nobody can log in while it waits: two users with a client that stays cost 3 s, not 6."""
     linux = box.linux

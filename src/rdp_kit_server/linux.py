@@ -2166,6 +2166,23 @@ def stop_idle_shadows(table: str | None = None, why: str = "update") -> None:
                 "next connection")
 
 
+BESIDE = ("sway", "soul")  # the desktops that run beside another one
+
+
+def stop_other_shadows(word: str) -> bool:
+    """`desktop <word>`: only one shadow server at a time serves QUIC, so the one of another desktop would go on
+    answering an app that comes over QUIC. Its own user stops it; the desktop itself stays. Said back: whether one
+    was stopped. One of GNOME or Plasma goes only for a desktop that starts beside it."""
+    stopped = False
+    for sock in shadow_sockets(RUN_USER / str(os.getuid())):
+        name = sock.stem.rsplit("-", 1)[-1]
+        if name == word or (word not in BESIDE and name not in BESIDE) or not unix_listens(str(sock)):
+            continue
+        out = run(["systemctl", "--user", "stop", f"{sock.stem}.service"], check=False, quiet=True, timeout=20)
+        stopped = stopped or out.returncode == 0
+    return stopped
+
+
 def _stop_sesman_children(end_sessions: bool) -> None:
     """What the session manager started: each user's shadow server (it shares a screen, so it
     always stops) and the headless GNOME sessions (with the users' open work in them)."""
