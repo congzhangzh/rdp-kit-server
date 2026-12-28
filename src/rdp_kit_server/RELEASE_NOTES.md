@@ -6,6 +6,11 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261228.1
+
+- Linux: the session manager can start [Soul](https://github.com/congzhangzh/soul-desktop), a small desktop written in Python, beside GNOME, KDE Plasma and sway. Install Soul for your user (`~/.local/bin/soul`), then write the word `soul` into `~/.config/freerdp/sesman/desktop`. Without that word nothing changes.
+- How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261227.2
 
 - Linux, with `--enable-quic`: a connection over QUIC can start your desktop, also after a restart or a logout. An app with Transport "QUIC only" gets in at the first try, and so does the web page without a gateway. The desktop starts only after a good login, and nobody gets a new certificate question.
