@@ -1,10 +1,10 @@
-"""Linux: `rdp-kit-server desktop gnome|plasma|sway`, the desktop of the next session the session
+"""Linux: `rdp-kit-server desktop gnome|plasma|sway|soul`, the desktop of the next session the session
 manager starts for you (C6 of the product owner's "the tools do it": no mkdir/echo by hand).
 
 The session manager (FreeRDP release-20261201.1, sesman.c desktop_parse) reads the first word of
 ~/.config/freerdp/sesman/desktop, as the user, when it starts a NEW session: `gnome`, `plasma`
-(`kde` means the same; one name here) or `sway`; no file means GNOME. A desktop the user is
-already running is shared as it is. It needs Mutter 45, KWin 6.8 or sway 1.12 or newer.
+(`kde` means the same; one name here), `sway` or `soul`; no file means GNOME. A desktop the user is
+already running is shared as it is; Soul starts beside it. It needs Mutter 45, KWin 6.8 or sway 1.12 or newer.
 The file is the user's own setting, written as the user. A first install on KDE Plasma or sway writes
 it when there is none (the product owner, 2026-12-22), with a note beside the user's state: uninstall
 removes the choice only with that note, and only while it still says what install wrote.
@@ -22,13 +22,16 @@ from rdp_kit_server.checks import INFO, Check
 from rdp_kit_server.util import run
 
 CHOICE = Path(".config") / "freerdp" / "sesman" / "desktop"
-WORDS = ("gnome", "plasma", "sway")
-NAMES = {"gnome": "GNOME", "plasma": "KDE Plasma", "sway": "sway"}
+WORDS = ("gnome", "plasma", "sway", "soul")
+BY_INSTALL = WORDS[:3]  # Soul is never chosen for a user: only by the word
+NAMES = {"gnome": "GNOME", "plasma": "KDE Plasma", "sway": "sway", "soul": "Soul"}
+SOUL = Path(".local") / "bin" / "soul"  # in the user's home, where the session manager starts it
 # the program, how it says its version, the oldest that works, what it is called there
 NEEDS = {
     "gnome": ("gnome-shell", r"GNOME Shell (\d+)(?:\.(\d+))?", (45, 0), "GNOME 45"),
     "plasma": ("kwin_wayland", r"kwin(?:_wayland)? (\d+)\.(\d+)", (6, 8), "KWin 6.8"),
     "sway": ("sway", r"sway version (\d+)\.(\d+)", (1, 12), "sway 1.12"),
+    "soul": ("soul", "", (0, 0), "Soul"),
 }
 
 
@@ -77,7 +80,7 @@ def installed_ready() -> tuple[str | None, str | None]:
     Returns (word, None) when one is found; (None, word) when the only ones installed are all too old
     (word is the first such, for the version message); (None, None) when none is installed."""
     too_old = None
-    for word in WORDS:
+    for word in BY_INSTALL:
         have = version_of(word)
         if have is None:
             continue
@@ -166,6 +169,8 @@ def undo_install(home: Path) -> Path | None:
 
 def install_command(word: str, tool: str) -> str:
     """The distribution's command for a desktop that isn't installed."""
+    if word == "soul":
+        return "uv tool install soul-desktop"
     if word == "sway":
         return {"apt": "sudo apt install sway", "dnf": "sudo dnf install sway",
                 "zypper": "sudo zypper install sway", "pacman": "sudo pacman -S sway"}.get(
@@ -180,6 +185,8 @@ def install_command(word: str, tool: str) -> str:
 
 def version_of(word: str) -> tuple[int, int] | None:
     """The installed version of the desktop's program, None when it isn't there (or says no version)."""
+    if word == "soul":  # any version
+        return (0, 0) if os.access(Path.home() / SOUL, os.X_OK) else None
     program, pattern, _, _ = NEEDS[word]
     if not shutil.which(program):
         return None
@@ -208,7 +215,7 @@ def doctor_checks(home: Path, tool: str) -> list[Check]:
     product owner's words), and what stops it here, with the command."""
     now = chosen(home)
     word = now if now in WORDS else "gnome"
-    text = f"Desktop for a new session: {NAMES[word]} (change it: {TOOL} desktop gnome|plasma|sway)"
+    text = f"Desktop for a new session: {NAMES[word]} (change it: {TOOL} desktop {'|'.join(WORDS)})"
     if now and now not in WORDS:
         text += f"; {path(home)} says {now!r}, which the session manager doesn't know"
     checks = [Check("desktop", INFO, text)]

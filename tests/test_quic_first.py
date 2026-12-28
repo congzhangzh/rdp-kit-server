@@ -62,7 +62,7 @@ def up(host) -> None:
 
 def listening(host, how: str) -> None:
     """The kernel's list of Unix sockets, as it shows a listening one, or a client's end."""
-    sock = host.linux.RUN_USER / str(os.getuid()) / host.linux.SHADOW_SOCKET
+    sock = host.linux.RUN_USER / str(os.getuid()) / "freerdp-sesman-shadow-gnome.sock"
     host.linux.PROC_NET_UNIX.write_text("Num       RefCount Protocol Flags    Type St Inode Path\n"
                                         f"00000000f73823c1: 00000002 00000000 {how} 133331765 {sock}\n",
                                         encoding="utf-8")

@@ -20,13 +20,13 @@ from rdp_kit_server.util import Stop
 # /proc/net/unix on a real host (2026-12-01) with one client on the user's shadow server: the
 # listener (St 01, flag __SO_ACCEPTCON 00010000) and the accepted end (St 03) under its path
 BUSY = """Num       RefCount Protocol Flags    Type St Inode Path
-00000000ff7f6447: 00000003 00000000 00000000 0001 03 10072196 /run/user/1000/freerdp-sesman-shadow.sock
-000000007a9756a1: 00000002 00000000 00010000 0001 01 10063821 /run/user/1000/freerdp-sesman-shadow.sock
+00000000ff7f6447: 00000003 00000000 00000000 0001 03 10072196 /run/user/1000/freerdp-sesman-shadow-gnome.sock
+000000007a9756a1: 00000002 00000000 00010000 0001 01 10063821 /run/user/1000/freerdp-sesman-shadow-gnome.sock
 00000000aaaaaaaa: 00000003 00000000 00000000 0001 03 10072195
 """
 # the same server with no client: only its listener (the peer end above has no path either way)
 IDLE = "\n".join(line for line in BUSY.splitlines() if " 03 10072196 " not in line) + "\n"
-SOCK = "/run/user/1000/freerdp-sesman-shadow.sock"
+SOCK = "/run/user/1000/freerdp-sesman-shadow-gnome.sock"
 
 
 @linux_only
@@ -44,7 +44,7 @@ def test_only_idle_shadow_servers_are_stopped(box, monkeypatch, capsys):
 
     me = pwd.getpwuid(os.getuid())
     (box.tmp / "run-user" / str(me.pw_uid)).mkdir(parents=True)
-    sock = box.tmp / "run-user" / str(me.pw_uid) / linux.SHADOW_SOCKET
+    sock = box.tmp / "run-user" / str(me.pw_uid) / "freerdp-sesman-shadow-gnome.sock"
     sock.write_text("", encoding="utf-8")
     table = BUSY.replace(SOCK, str(sock))
     linux.stop_idle_shadows(table)
@@ -54,8 +54,22 @@ def test_only_idle_shadow_servers_are_stopped(box, monkeypatch, capsys):
         in capsys.readouterr().out
     linux.stop_idle_shadows(IDLE.replace(SOCK, str(sock)))
     assert box.ran[-1] == ["systemctl", "--user", f"--machine={me.pw_name}@.host", "stop",
-                           "freerdp-sesman-shadow.service"]
+                           "freerdp-sesman-shadow-gnome.service"]
     assert "had no client: stopped, it starts with the new settings at the next connection" in capsys.readouterr().out
+
+
+@linux_only
+def test_each_desktop_of_a_user_has_a_server_of_its_own(box, monkeypatch):
+    """GNOME's has a client, Soul's has none, and one of the version before is idle: only the idle two are stopped."""
+    linux = box.linux
+    folder = box.tmp / "run-user" / str(os.getuid())
+    folder.mkdir(parents=True)
+    for end in ("-gnome", "-soul", ""):
+        (folder / f"freerdp-sesman-shadow{end}.sock").write_text("", encoding="utf-8")
+    monkeypatch.setattr(linux, "RELAYS_END", 0.0)
+    linux.stop_idle_shadows(BUSY.replace(SOCK, str(folder / "freerdp-sesman-shadow-gnome.sock")))
+    assert [c[-1] for c in box.ran if "stop" in c] == ["freerdp-sesman-shadow-soul.service",
+                                                       "freerdp-sesman-shadow.service"]
 
 
 @linux_only
@@ -64,7 +78,7 @@ def test_the_wait_for_clients_is_one_for_all_users(box, monkeypatch, capsys):
     linux = box.linux
     table = BUSY.splitlines()[:1]
     for uid in (0, 1):  # root and daemon, on every Linux
-        sock = box.tmp / "run-user" / str(uid) / linux.SHADOW_SOCKET
+        sock = box.tmp / "run-user" / str(uid) / "freerdp-sesman-shadow-gnome.sock"
         sock.parent.mkdir(parents=True)
         sock.write_text("", encoding="utf-8")
         table += BUSY.replace(SOCK, str(sock)).splitlines()[1:3]

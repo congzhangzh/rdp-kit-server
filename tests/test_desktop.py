@@ -1,4 +1,4 @@
-"""`rdp-kit-server desktop gnome|plasma|sway` (C6): the session manager's desktop for your next new
+"""`rdp-kit-server desktop gnome|plasma|sway|soul` (C6): the session manager's desktop for your next new
 session, written where it reads it (~/.config/freerdp/sesman/desktop, as you), with a hint when
 that desktop can't start here."""
 
@@ -68,7 +68,7 @@ def test_the_command(home, monkeypatch, capsys):
     assert cli.main(["desktop", "sway"]) == 0
     out = capsys.readouterr().out
     assert f"Your next new session from the session manager: sway (written to {desktop.path(home)})." in out
-    assert "A session you already have keeps its desktop" in out
+    assert "It starts beside a desktop you already have" in out
     assert "the session manager isn't installed here" in out  # no record of one
     assert desktop.chosen(home) == "sway"
     assert cli.main(["desktop"]) == 0
@@ -81,6 +81,18 @@ def test_the_command(home, monkeypatch, capsys):
     assert "Note:" not in capsys.readouterr().out
 
 
+def test_soul_is_the_users_own_program(home, monkeypatch, capsys):
+    assert cli.main(["desktop", "soul"]) == 0
+    out = capsys.readouterr().out
+    assert "uv tool install soul-desktop" in out and desktop.chosen(home) == "soul"
+    program = home / desktop.SOUL
+    program.parent.mkdir(parents=True)
+    program.write_text("#!/bin/sh\n", encoding="utf-8")
+    program.chmod(0o755)
+    assert desktop.readiness("soul", "apt") is None
+    assert "soul" not in desktop.BY_INSTALL
+
+
 def test_kde_alias_and_unknown_words_are_not_accepted(capsys):
     for word in ("kde", "xfce"):
         with pytest.raises(SystemExit):
@@ -91,7 +103,7 @@ def test_doctor_says_the_desktop_and_what_stops_it(home, monkeypatch):
     _versions(monkeypatch, {"gnome-shell": "GNOME Shell 51.0\n"})
     checks = desktop.doctor_checks(home, "apt")
     assert [c.text for c in checks] == [
-        "Desktop for a new session: GNOME (change it: uvx rdp-kit-server desktop gnome|plasma|sway)"]
+        "Desktop for a new session: GNOME (change it: uvx rdp-kit-server desktop gnome|plasma|sway|soul)"]
     desktop.choose(home, "plasma")
     checks = desktop.doctor_checks(home, "apt")
     assert checks[0].text.startswith("Desktop for a new session: KDE Plasma")

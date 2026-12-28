@@ -25,6 +25,7 @@ import stat
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 from rdp_kit_server import TOOL, bundle, certpair, codecs, drive, previous, settings
@@ -1469,7 +1470,7 @@ def shadow_users() -> list[str]:
     names = []
     for uid_dir in sorted(RUN_USER.glob("[0-9]*")):
         try:
-            if (uid_dir / SHADOW_SOCKET).exists():
+            if shadow_sockets(uid_dir):
                 names.append(pwd.getpwuid(int(uid_dir.name)).pw_name)
         except (OSError, KeyError, ValueError):
             continue
@@ -1480,14 +1481,14 @@ def idle_shadow_users(table: str | None = None) -> list[str]:
     """The users whose shadow server has no client now (what stop_idle_shadows would stop)."""
     names = []
     for uid_dir in sorted(RUN_USER.glob("[0-9]*")):
-        sock = uid_dir / SHADOW_SOCKET
         try:
-            if not sock.exists():
+            socks = shadow_sockets(uid_dir)
+            if not socks:
                 continue
             name = pwd.getpwuid(int(uid_dir.name)).pw_name
         except (OSError, KeyError, ValueError):
             continue
-        if not unix_connected(str(sock), table) and not _quic_of(uid_dir, f"/ipc-socket:{sock}", table):
+        if any(not unix_connected(str(s), table) and not _quic_of(uid_dir, f"/ipc-socket:{s}", table) for s in socks):
             names.append(name)
     return names
 
@@ -2018,11 +2019,17 @@ def _group_members(name: str) -> list[str]:
         return []
 
 
-SHADOW_SOCKET = "freerdp-sesman-shadow.sock"  # in /run/user/<uid>: each user's shadow server, where sesman relays
+# a user's shadow servers, one for each desktop: -gnome, -plasma, -sway, -soul
+SHADOW_UNITS = "freerdp-sesman-shadow*"
 PROC_NET_UNIX = Path("/proc/net/unix")
 RUN_USER = Path("/run/user")
 CONNECTED = "03"  # SS_CONNECTED in /proc/net/unix's St column (a listener is 01)
 LISTENS, LISTENER = "00010000", "01"  # its flags (__SO_ACCEPTCON) and state for a socket that listens
+
+
+def shadow_sockets(uid_dir: Path) -> list[Path]:
+    """The sockets of a user's shadow servers in /run/user/<uid>, where the session manager relays: <unit>.sock."""
+    return sorted(uid_dir.glob(f"{SHADOW_UNITS}.sock"))
 
 
 def unix_connected(path: str, table: str | None = None) -> int:
@@ -2042,13 +2049,13 @@ def unix_connected(path: str, table: str | None = None) -> int:
 
 
 def unix_listens(path: str) -> bool:
-    """A server listens on the socket at `path` now (the kernel's list: the file alone may be a stopped one's)."""
+    """A server listens on the socket at `path` (a pattern) now (the kernel's list: the file alone may be a stopped one's)."""
     try:
         table = PROC_NET_UNIX.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
     fields = [line.split(None, 7) for line in table.splitlines()[1:]]
-    return any(len(f) == 8 and f[7] == path and f[3] == LISTENS and f[5] == LISTENER for f in fields)
+    return any(len(f) == 8 and fnmatchcase(f[7], path) and f[3] == LISTENS and f[5] == LISTENER for f in fields)
 
 
 PROC = Path("/proc")
@@ -2078,7 +2085,7 @@ def stats_clients(sock: Path, timeout: float = 1.0) -> list[dict]:
 
 def _quic_of(uid_dir: Path, argument: str, table: str | None = None) -> int:
     """The QUIC clients of the shadow server in this runtime folder that was started with `argument`
-    (another server of the same user is not ours). A TCP client has a peer there, or, behind the
+    (a pattern; another server of the same user is not ours). A TCP client has a peer there, or, behind the
     session manager, a connected end of the server's own socket: the rest came over QUIC."""
     count = 0
     try:
@@ -2090,9 +2097,15 @@ def _quic_of(uid_dir: Path, argument: str, table: str | None = None) -> int:
             args = (PROC / sock.name.split("-")[2].split(".")[0] / "cmdline").read_bytes().split(b"\0")
         except OSError:  # a server that is gone leaves its socket file
             continue
-        if argument.encode() in args:
-            count += len([c for c in stats_clients(sock) if not c.get("peer")])
-    return max(0, count - unix_connected(str(uid_dir / SHADOW_SOCKET), table)) if count else 0
+        words = [a.decode(errors="replace") for a in args]
+        mine = next((w for w in words if fnmatchcase(w, argument)), None)
+        if mine is None:
+            continue
+        here = len([c for c in stats_clients(sock) if not c.get("peer")])
+        if here and mine.startswith("/ipc-socket:"):  # each server's own socket: a user can have several servers
+            here = max(0, here - unix_connected(mine.split(":", 1)[1], table))
+        count += here
+    return count
 
 
 def quic_connected(listen: lis.Listen) -> int:
@@ -2100,7 +2113,7 @@ def quic_connected(listen: lis.Listen) -> int:
     the servers of the user who asks; another user's are closed to everyone else."""
     count = 0
     for uid_dir in sorted(RUN_USER.glob("[0-9]*")):
-        for argument in (f"/ipc-socket:{uid_dir / SHADOW_SOCKET}", f"/port:{listen.port}"):
+        for argument in (f"/ipc-socket:{uid_dir}/{SHADOW_UNITS}.sock", f"/port:{listen.port}"):
             count += _quic_of(uid_dir, argument)
     return count
 
@@ -2119,9 +2132,9 @@ def stop_idle_shadows(table: str | None = None, why: str = "update") -> None:
     server for those 10 s. Nobody can log in meanwhile, so the wait below is one for all users."""
     servers: list[tuple[str, Path]] = []
     for uid_dir in sorted(RUN_USER.glob("[0-9]*")):
-        sock = uid_dir / SHADOW_SOCKET
         try:
-            if not sock.exists():
+            socks = shadow_sockets(uid_dir)
+            if not socks:
                 continue
         except OSError:  # another user's folder this process may not look into
             continue
@@ -2129,7 +2142,7 @@ def stop_idle_shadows(table: str | None = None, why: str = "update") -> None:
             name = pwd.getpwuid(int(uid_dir.name)).pw_name
         except (KeyError, ValueError):
             continue
-        servers.append((name, sock))
+        servers += [(name, sock) for sock in socks]
     # the relays the stop killed: their ends close within a moment (KillMode=process keeps them: no end comes)
     deadline = time.monotonic() + RELAYS_END
     while table is None and any(unix_connected(str(sock)) for _, sock in servers) and time.monotonic() < deadline:
@@ -2144,7 +2157,7 @@ def stop_idle_shadows(table: str | None = None, why: str = "update") -> None:
             say(f"== {name}'s shadow server had a client: the {why} disconnected it for a moment (the session "
                 f"stays); this server keeps its old settings until it starts again (after {name} signs out).")
             continue
-        out = run(["systemctl", "--user", f"--machine={name}@.host", "stop", "freerdp-sesman-shadow.service"],
+        out = run(["systemctl", "--user", f"--machine={name}@.host", "stop", f"{sock.stem}.service"],
                   check=False, quiet=True, timeout=10)  # one user's hanging systemd must not keep everybody out
         if out.returncode == 0:
             say(f"== {name}'s shadow server was idle: stopped; it starts with the new settings at the next "
@@ -2162,7 +2175,7 @@ def _stop_sesman_children(end_sessions: bool) -> None:
         except (KeyError, ValueError):
             continue
         run(["systemctl", "--user", f"--machine={name}@.host", "stop",
-             "freerdp-sesman-shadow.service"], check=False, quiet=True)
+             f"{SHADOW_UNITS}.service"], check=False, quiet=True)
     listed = run(["systemctl", "list-units", "--all", "--plain", "--no-legend",
                   "freerdp-sesman-gnome-*"], check=False, quiet=True).stdout
     sessions = [line.split()[0] for line in listed.splitlines() if line.split()]
@@ -2207,11 +2220,12 @@ class Web:
     setting: tuple[str, str] | None  # prestart.missing_setting: what the install left out
     desktop: bool  # one of the user's runs (the session manager looks for it; the user unit doesn't care)
     headless: bool
-    socket: Path | None  # the user's shadow server's, behind the session manager
+    sockets: Path | None  # the folder of the user's shadow servers' sockets, behind the session manager
 
     def ready(self) -> bool:
         """The certificates are there, and behind the session manager the user's server is up."""
-        return wt.made(self.hashes, self.cert) and (self.socket is None or unix_listens(str(self.socket)))
+        return wt.made(self.hashes, self.cert) and (
+            self.sockets is None or unix_listens(f"{self.sockets}/{SHADOW_UNITS}.sock"))
 
     def stands(self) -> tuple[str, str] | None:
         """What stands between a browser and this server until the user does something."""
@@ -2244,7 +2258,7 @@ def web_of(record: rec.Record, who: str) -> Web:
             pass  # an account this computer can't look up: nothing more to say about it
         else:
             desktop = pre.desktop_runs(uid)
-            sock = RUN_USER / str(uid) / SHADOW_SOCKET
+            sock = RUN_USER / str(uid)
     return Web(wt.host_of(text), port, shadow / "webtransport" / "hashes.json", shadow / "shadow.crt", setting,
                desktop, headless, sock)
 

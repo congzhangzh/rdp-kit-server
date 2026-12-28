@@ -60,7 +60,7 @@ def host(box, monkeypatch, tmp_path_factory):
     class Host:
         relays = 0
         folder = user
-        sesman = f"/ipc-socket:{user / linux.SHADOW_SOCKET}"
+        sesman = f"/ipc-socket:{user}/freerdp-sesman-shadow-gnome.sock"
 
         def add(self, pid, argument, clients, raw=None):
             (proc / str(pid)).mkdir(parents=True)

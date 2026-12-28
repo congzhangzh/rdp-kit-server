@@ -122,7 +122,7 @@ WLOG_LEVEL=DEBUG WLOG_APPENDER=FILE WLOG_FILEAPPENDER_OUTPUT_FILE_PATH="$OUT" \
     "$CLIENT" /v:127.0.0.1:3388 /u:tester /p:"$PW" /cert:ignore /sec:tls /size:1280x800 /gfx:AV2:off \
     > "$OUT/session.out" 2>&1 &
 CPID=$!
-shadow() { journalctl _UID=1000 _SYSTEMD_USER_UNIT=freerdp-sesman-shadow.service -o cat --no-pager 2> /dev/null; }
+shadow() { journalctl _UID=1000 _SYSTEMD_USER_UNIT=freerdp-sesman-shadow-gnome.service -o cat --no-pager 2> /dev/null; }
 for _ in $(seq 150); do shadow | grep -q "is activated" && break; sleep 1; done
 # something that changes on the screen, so frames keep coming
 as "WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=$RUN/bus nohup foot sh -c 'while :; do date +%T.%N; sleep 0.2; done' > /tmp/foot.log 2>&1 &"
@@ -131,7 +131,7 @@ frames=$(grep -c "Got GFX RDPGFX_CODECID_HEVC" "$OUT/session.wlog" 2> /dev/null 
 # the idle test of install's update (C8) counts the accepted ends on the user's shadow socket:
 # one per client while it is connected, and none once it has gone (the session manager keeps no
 # lasting connection of its own); the captures are kept for the unit test
-SHADOW_SOCK=$RUN/freerdp-sesman-shadow.sock
+SHADOW_SOCK=$RUN/freerdp-sesman-shadow-gnome.sock
 connected_ends() { awk -v p="$SHADOW_SOCK" '$8 == p && $6 == "03"' /proc/net/unix | wc -l; }
 { head -1 /proc/net/unix; grep -F "$SHADOW_SOCK" /proc/net/unix; } > "$OUT/proc-net-unix-busy.txt"
 during=$(connected_ends)
@@ -144,7 +144,7 @@ kill $CPID 2> /dev/null
 sleep 5
 { head -1 /proc/net/unix; grep -F "$SHADOW_SOCK" /proc/net/unix; } > "$OUT/proc-net-unix-idle.txt"
 after=$(connected_ends)
-shadow_up=$(systemctl --user -M tester@ is-active freerdp-sesman-shadow 2> /dev/null)
+shadow_up=$(systemctl --user -M tester@ is-active freerdp-sesman-shadow-gnome 2> /dev/null)
 check "idle test: a client shows as a connected end on the shadow socket, none once it left (sesman holds none)" \
     '[ "$during" -ge 1 ] && [ "$after" = 0 ] && [ "$shadow_up" = active ]' \
     "during $during, after $after, the shadow server $shadow_up"
@@ -159,7 +159,7 @@ check "install again (an update): exit 0, still listening, one record" \
     '[ $code = 0 ] && [ "$(listeners)" = "0100007F:0D3C" ] && grep -q updating "$OUT/install-again.log"' "exit $code"
 check "install again: the idle shadow server is stopped, to start with the new settings (C8)" \
     'grep -q "tester.s shadow server had no client: stopped" "$OUT/install-again.log" &&
-     [ "$(systemctl --user -M tester@ is-active freerdp-sesman-shadow 2> /dev/null)" != active ]' \
+     [ "$(systemctl --user -M tester@ is-active freerdp-sesman-shadow-gnome 2> /dev/null)" != active ]' \
     "$(grep "shadow server" "$OUT/install-again.log")"
 check "install again: it says what changed since 20261130.13, from the release notes (C12)" \
     'grep -q "^What changed for you since 20261130.13:" "$OUT/install-again.log" &&
@@ -413,11 +413,11 @@ if /opt/freerdp-host/bin/freerdp-shadow-sesman --help 2>&1 | grep -q -- "--quic"
         '[ "$(status quic "$OUT/doctor-quic.json")" = ok ] && [ "$(status quic-tunnel "$OUT/doctor-quic.json")" = warn ] &&
          grep -q "QUIC on UDP 3388, on 127.0.0.1, the one port with TCP" "$OUT/doctor-quic.log"'
     # the user's server takes --quic when it starts again (the update stops an idle one, C8)
-    systemctl --user -M tester@ stop freerdp-sesman-shadow 2> /dev/null
+    systemctl --user -M tester@ stop freerdp-sesman-shadow-gnome 2> /dev/null
     DISPLAY=:99 timeout 30 "$CLIENT" /v:127.0.0.1:3388 /u:tester /p:"$PW" /cert:ignore /sec:tls /auth-only \
         > "$OUT/quic-first.out" 2>&1
     for _ in $(seq 30); do [ -n "$(udp_on)" ] && break; sleep 1; done
-    qpid=$(systemctl --user -M tester@ show -p MainPID --value freerdp-sesman-shadow 2> /dev/null)
+    qpid=$(systemctl --user -M tester@ show -p MainPID --value freerdp-sesman-shadow-gnome 2> /dev/null)
     check "quic: a first TCP connection starts tester's server with /quic:3388 /quic-address:127.0.0.1; it holds UDP 127.0.0.1:3388 only" \
         'tr "\0" " " < /proc/$qpid/cmdline | grep -q -- "/quic:3388 /quic-address:127.0.0.1" &&
          [ "$(udp_on | sort -u | tr "\n" " ")" = "0100007F:0D3C " ]' \
@@ -529,7 +529,7 @@ else
     # with the same waits as the session on the port: the session manager first starts tester's
     # headless GNOME (it took 102 s on the runner in run 46328089410), then the shadow server
     since=$(date '+%Y-%m-%d %H:%M:%S')
-    shadow_now() { journalctl _UID=1000 _SYSTEMD_USER_UNIT=freerdp-sesman-shadow.service --since "$since" -o cat --no-pager 2> /dev/null; }
+    shadow_now() { journalctl _UID=1000 _SYSTEMD_USER_UNIT=freerdp-sesman-shadow-gnome.service --since "$since" -o cat --no-pager 2> /dev/null; }
     WLOG_LEVEL=DEBUG WLOG_APPENDER=FILE WLOG_FILEAPPENDER_OUTPUT_FILE_PATH="$OUT" \
         WLOG_FILEAPPENDER_OUTPUT_FILE_NAME=session-socket.wlog DISPLAY=:99 \
         "$CLIENT" /v:"$SOCK" /u:tester /p:"$PW" /cert:ignore /sec:tls /size:1280x800 /gfx:AV1:on \

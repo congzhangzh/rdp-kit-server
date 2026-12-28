@@ -444,7 +444,7 @@ def test_shadow_users_are_the_ones_with_a_server_socket(usb_box, monkeypatch, tm
     linux = usb_box.linux
     me = os.getuid()
     (tmp_path / "run-user" / str(me)).mkdir(parents=True)
-    (tmp_path / "run-user" / str(me) / linux.SHADOW_SOCKET).write_text("", encoding="utf-8")
+    (tmp_path / "run-user" / str(me) / "freerdp-sesman-shadow-gnome.sock").write_text("", encoding="utf-8")
     (tmp_path / "run-user" / "999999").mkdir()  # no socket: never connected, or its server stopped
     import pwd
     assert linux.shadow_users() == [pwd.getpwuid(me).pw_name]

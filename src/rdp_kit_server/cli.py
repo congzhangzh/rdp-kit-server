@@ -880,16 +880,19 @@ def cmd_desktop(args) -> int:
             say(f"Your next new session from the session manager: {desktop.NAMES[now]} ({desktop.path(home)}).")
         elif now:
             say(f"{desktop.path(home)} says {now!r}, which the session manager doesn't know: it starts GNOME. "
-                f"Choose one: {TOOL} desktop gnome|plasma|sway")
+                f"Choose one: {TOOL} desktop {'|'.join(desktop.WORDS)}")
         else:
             say("Your next new session from the session manager: GNOME (the default). "
-                f"Another: {TOOL} desktop plasma|sway")
+                f"Another: {TOOL} desktop {'|'.join(desktop.WORDS[1:])}")
         return 0
     target = desktop.choose(home, args.word)
     desktop.forget_note(home)
     say(f"Your next new session from the session manager: {desktop.NAMES[args.word]} (written to {target}).")
-    say("A session you already have keeps its desktop: sign out of it for the next one to be "
-        f"{desktop.NAMES[args.word]}.")
+    if args.word in ("sway", "soul"):
+        say("It starts beside a desktop you already have; that one stays as it is.")
+    else:
+        say("A session you already have keeps its desktop: sign out of it for the next one to be "
+            f"{desktop.NAMES[args.word]}.")
     notes = [c for c in (desktop.readiness(args.word, drive.distro()),) if c]
     if args.word == "plasma":
         kde = lx._udmabuf(home, os.environ.get("USER") or "")
@@ -1261,8 +1264,8 @@ def parser() -> argparse.ArgumentParser:
         a.set_defaults(run=cmd_access)
     k = sub.add_parser("desktop", help="Linux session manager: the desktop of your next new session",
                        allow_abbrev=False)
-    k.add_argument("word", nargs="?", choices=["gnome", "plasma", "sway"],
-                   help="gnome (the default), plasma or sway; without it, says which one you have")
+    k.add_argument("word", nargs="?", choices=["gnome", "plasma", "sway", "soul"],
+                   help="gnome (the default), plasma, sway or soul; without it, says which one you have")
     k.set_defaults(run=cmd_desktop)
     s = sub.add_parser("status", help="is the server running, where it listens, how many clients are connected "
                        "(read-only, no administrator rights)")
