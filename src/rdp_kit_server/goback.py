@@ -141,7 +141,7 @@ class Guard:
         target = "default.target" if self.scope == "user" else "multi-user.target"
         try:
             shutil.rmtree(self.folder, ignore_errors=True)
-            self.folder.mkdir()
+            self.folder.mkdir(mode=0o700)  # who can open a file in it can hold its lock, and so the way back
             self.lock = os.open(self.folder / "lock", os.O_RDWR | os.O_CREAT, 0o600)
             fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             (self.folder / "pid").write_text(f"{os.getpid()}\n", encoding="utf-8")

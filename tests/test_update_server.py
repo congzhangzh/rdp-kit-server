@@ -538,6 +538,26 @@ def test_killed_at_any_step_the_drop_in_is_where_it_was(old, monkeypatch):
         assert as_it_was(old) or rec.load(old.tmp / "user").tool_version == NEW, f"step {at} of {steps}"
 
 
+def dead(box, folder=None):
+    """An update that was cut off after the stop, and its watcher with it."""
+    from rdp_kit_server import goback
+
+    (box.tmp / "fake-bin" / "systemd-run").write_text("#!/bin/sh\n", encoding="utf-8")
+    record = (folder or box.tmp / "user") / "install.json"
+    guard = goback.Guard("user", record, box.linux.user_opt(), box.unit)
+    guard.arm()
+    guard._open()
+    box.running.unlink()
+    return guard
+
+
+@linux_only
+def test_nobody_else_can_hold_the_guards_lock(old):
+    """A file another user may open is a lock that user may hold: each step of the guard waited 60 seconds."""
+    guard = dead(old)
+    assert guard.folder.stat().st_mode & 0o777 == 0o700
+
+
 # --- who answers ----------------------------------------------------------------------------------
 
 
