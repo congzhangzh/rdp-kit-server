@@ -361,20 +361,26 @@ def guarded(p, mode: str, install) -> int:
                 if code:
                     say("Not updated: the server you had runs on as before.")
                 return code
+            over = False
             try:
-                return _judged(p, guard, before, worked, code)
+                code, over = _judged(p, guard, before, worked, code)
+                return code
             finally:
-                guard.disarm()
+                if over:
+                    guard.disarm()
+                else:
+                    guard.let_go()
     finally:
         sys.stdout, sys.stderr = streams
 
 
-def _judged(p, guard, before: rec.Record, worked: set[str], code: int) -> int:
-    """The new server answers: 0. It doesn't, or never got as far as its start: the old one back."""
+def _judged(p, guard, before: rec.Record, worked: set[str], code: int) -> tuple[int, bool]:
+    """The new server answers: 0. It doesn't, or never got as far as its start: the old one back. And whether
+    that is over: a server has answered, or the script that brings the old one back has ended well."""
     if guard.started:
         if code == 0 and not worked:  # an address that isn't there now, say: silence then proves nothing
             say(f"The server took no connection before the update, so it is not watched now: {TOOL} doctor")
-            return 0
+            return 0, True
         now = rec.load(before.path.parent) or before
         left = guard.since + WITHIN - time.monotonic()
         if worked and not accepted(now, worked, 0):
@@ -382,8 +388,9 @@ def _judged(p, guard, before: rec.Record, worked: set[str], code: int) -> int:
         if worked and accepted(now, worked, left):
             if code:  # slow to start: install had given up on it
                 say("It accepts connections now.")
-            return 0
+            return 0, True
     say()
+    over = answers = False
     try:
         if guard.started:
             missing = sorted(worked - answering(before))
@@ -392,20 +399,20 @@ def _judged(p, guard, before: rec.Record, worked: set[str], code: int) -> int:
             from rdp_kit_server import hub
 
             hub.follow(before.mode)
+            over = answers = accepted(before, worked, WITHIN / 2)
         else:
             say("The update did not go through: the server you had comes back.")
-            guard.restore()
-        ok = accepted(before, worked, WITHIN / 2)
     except Exception as e:  # noqa: BLE001 (a full disk, say)
         say(f"rdp-kit-server: {e}")
-        ok = False
-    if not ok:  # the way that needs no room on the disk and nothing of the new version
-        guard.restore()
-        ok = accepted(before, worked, WITHIN / 2)
-    if ok and worked:
+    if not over:  # the way that needs no room on the disk and nothing of the new version
+        over = guard.restore()
+        answers = over and accepted(before, worked, WITHIN / 2)
+    if not over:  # what answers now may be the server that is just being stopped
+        say(f"The server you had is not back yet. That goes on by itself, also without this command: {TOOL} doctor")
+    elif answers and worked:
         say(f"Not updated: the server is version {before.tool_version} again, as it was, and accepts connections.")
-    elif ok:
+    elif answers:
         say(f"Not updated: the server is version {before.tool_version} again, as it was: {TOOL} doctor")
     else:
         say(f"The server you had is back and doesn't answer either. What is wrong: {TOOL} doctor")
-    return 2
+    return 2, over

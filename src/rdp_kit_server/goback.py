@@ -9,8 +9,9 @@ come in again. So, before the stop (arm):
 - two units run it: rdp-kit-server-goback-watch waits for the end of the update (its lock, which the
   kernel opens however a process ends; after LONGEST seconds it ends the update itself), and
   rdp-kit-server-goback runs at a start of the computer, before the server.
-Only a file named "armed" makes it act. An update that went well removes that file last (disarm), so
-there is no moment in between: either the old server comes back, or the new one has answered.
+Only a file named "armed" makes it act. It goes last (disarm), and only once the new server has answered or
+the old one is back, so there is no moment in between. A way back that did not end is left to the watcher
+(let_go), which has all the time it needs, and after it to the next start of the computer.
 
 It puts back the program, the unit and the record. What an update set up besides (a camera driver's
 files, a group) stays then; update's own way back, the usual one, is `rollback`, which undoes that too.
@@ -41,6 +42,20 @@ SCRIPT = r"""#!/bin/sh
 # back that was here, when the update was cut off. goback.sh watch | boot | now | clean
 D=@folder@ OPT=@opt@ UNIT=@unit@ UNITFILE=@unit_file@ RECORD=@record@ NOTES=@notes@ BOOT=@boot@ ID=@ident@
 ctl() { @systemctl@ "$@"; }
+back() {
+    for d in "$OPT.previous" "$OPT.rdp-kit-server-swap"; do
+        [ "$(cat "$d/@mark@" 2> /dev/null)" = "$ID" ] || continue
+        rm -rf "${OPT:?}.rdp-kit-server-failed"
+        [ ! -e "$OPT" ] || mv "$OPT" "$OPT.rdp-kit-server-failed" || return 1
+        mv "$d" "$OPT" || return 1
+        rm -rf "${NOTES:?}"  # they name a version that is not kept any more
+        break
+    done
+    rm -rf "${OPT:?}.rdp-kit-server-swap"
+    for f in "$UNITFILE" "$RECORD"; do
+        [ ! -e "$f@old@" ] || mv -f "$f@old@" "$f" || return 1
+    done
+}
 main() {
     if [ "$1" = watch ]; then
         flock -w @longest@ -E 75 "$D/lock" true
@@ -53,30 +68,21 @@ main() {
         esac
     fi
     exec 9< "$D/goback.sh" || exit 0  # one of these at a time (a lock that needs no room on the disk)
-    flock -w 60 9
+    flock 9  # however long: systemd ends every stop and start some time, and two at once could undo each other
     if [ "$1" != clean ] && [ -e "$D/armed" ]; then
         echo "the update did not end: bringing back the server that was here"
         [ "$1" = boot ] || ctl stop "$UNIT"
-        for d in "$OPT.previous" "$OPT.rdp-kit-server-swap"; do
-            [ "$(cat "$d/@mark@" 2> /dev/null)" = "$ID" ] || continue
-            rm -rf "${OPT:?}.rdp-kit-server-failed"
-            [ ! -e "$OPT" ] || mv "$OPT" "$OPT.rdp-kit-server-failed"
-            mv "$d" "$OPT"
-            rm -rf "${NOTES:?}"  # they name a version that is not kept any more
-            break
-        done
-        rm -rf "${OPT:?}.rdp-kit-server-swap"
-        for f in "$UNITFILE" "$RECORD"; do
-            [ ! -e "$f@old@" ] || mv -f "$f@old@" "$f"
-        done
+        failed=0
+        back || failed=1
         ctl daemon-reload
         if [ "$1" = boot ]; then
-            ctl start --no-block "$UNIT"
+            ctl start --no-block "$UNIT" || failed=1
         else
             ctl reset-failed "$UNIT" 2> /dev/null
-            ctl start "$UNIT"
+            ctl start "$UNIT" || [ $failed = 1 ] || failed=2
         fi
         sync
+        [ $failed = 0 ] || return $failed  # it stays armed: 1, not all is in its place; 2, it did not start
         [ "$1" != now ] || return 0  # the update is still there: it looks, and cleans up
     fi
     rm -f "${D:?}/armed" "${OPT:?}/@mark@" "${OPT:?}.previous/@mark@"
@@ -170,20 +176,24 @@ class Guard:
                      (signal.SIGINT, signal.SIGQUIT, signal.SIGTSTP, signal.SIGHUP, signal.SIGTERM)}
         self.since = time.monotonic()
 
-    def restore(self) -> None:
-        """The old server back in its place, now."""
-        self._script("now")
+    def restore(self) -> bool:
+        """The old server back in its place, now. False: that did not end (run's 120 s, or an error)."""
+        return self._script("now") == 0
+
+    def let_go(self) -> None:
+        """This command ends, the way back doesn't: the watcher goes on with it as soon as the lock is open."""
+        self._open()
 
     def disarm(self) -> None:
-        """The end: a server has answered."""
+        """The end: the new server has answered, or the old one is back."""
         os.sync()  # the new one is on the disk before the old one is given up
         (self.folder / "armed").unlink(missing_ok=True)
         run([*self.systemctl, "stop", f"{WATCH}.service"], check=False, quiet=True)
         self._script("clean")
         self._open()
 
-    def _script(self, word: str) -> None:
-        run(["/bin/sh", str(self.folder / "goback.sh"), word], check=False, quiet=True)
+    def _script(self, word: str) -> int:
+        return run(["/bin/sh", str(self.folder / "goback.sh"), word], check=False, quiet=True).returncode
 
     def _open(self) -> None:
         if self.lock >= 0:
@@ -207,12 +217,17 @@ def alone(record: Path) -> None:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as e:
             raise Stop("An update is running here now. Nothing was changed.") from e
-    armed = (folder / "armed").exists()
-    for word in (["now"] if armed else []) + ["clean"]:
-        if (folder / "goback.sh").exists():
-            run(["/bin/sh", str(folder / "goback.sh"), word], check=False, quiet=True)
+    armed, script, done = (folder / "armed").exists(), folder / "goback.sh", 0
+    if armed and script.exists():
+        done = run(["/bin/sh", str(script), "now"], check=False, quiet=True).returncode
+        if done not in (0, 2):
+            raise Stop("An update was cut off, and the server from before it is not back yet. Run this again in a "
+                       "few minutes.")
+    if script.exists():
+        run(["/bin/sh", str(script), "clean"], check=False, quiet=True)
     if armed:
-        raise Stop("An update was cut off: the server from before it is back now. Run this once more.")
+        raise Stop("An update was cut off: the server from before it is " + (
+            "back now." if done == 0 else "in its place again, but it does not start.") + " Run this once more.")
 
 
 def before_stop(scope: str, record: Path, opt: Path, unit_file: Path) -> None:

@@ -314,7 +314,8 @@ def settle(box, seconds=10):
     while (box.tmp / "user" / "goback" / "armed").exists():
         assert time.monotonic() < end, (box.tmp / "fake-bin" / "watch.log").read_text(encoding="utf-8")
         time.sleep(0.02)
-    while (box.tmp / "user" / "goback").exists() and time.monotonic() < end - seconds + 1:
+    end = time.monotonic() + 1
+    while (box.tmp / "user" / "goback").exists() and time.monotonic() < end:
         time.sleep(0.02)
 
 
@@ -556,6 +557,65 @@ def test_nobody_else_can_hold_the_guards_lock(old):
     """A file another user may open is a lock that user may hold: each step of the guard waited 60 seconds."""
     guard = dead(old)
     assert guard.folder.stat().st_mode & 0o777 == 0o700
+
+
+@linux_only
+def test_a_way_back_that_does_not_end_in_time_goes_on_without_the_update(old, monkeypatch, capsys):
+    """The stop hangs longer than the command waits for its script (120 s; here 1)."""
+    from rdp_kit_server import goback
+
+    ctl, slow = old.tmp / "fake-bin" / "systemctl", old.tmp / "fake-bin" / "slow"
+    ctl.write_text(ctl.read_text(encoding="utf-8").replace(
+        "    stop) rm", '    stop) [ ! -e "$FAKE/slow" ] || sleep 3; rm'), encoding="utf-8")
+    real = goback.run
+    monkeypatch.setattr(goback, "run", lambda cmd, **k: real(cmd, **({"timeout": 1} | k)))
+
+    def broken(*a, **k):
+        slow.write_text("", encoding="utf-8")
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(old.linux, "write_whole", broken)
+    assert go() == 2
+    assert (old.tmp / "user" / "goback" / "armed").exists() and not old.running.exists()
+    out = capsys.readouterr().out
+    assert "is not back yet. That goes on by itself" in out and "Not updated: the server is version" not in out
+    settle(old, 20)
+    assert as_it_was(old) and left(old) == []
+
+
+@linux_only
+def test_a_way_back_that_fails_keeps_its_guard_for_the_next_try(old):
+    guard = dead(old)
+    kept = previous.server_of(old.linux.user_opt())  # cut off with the new server in place
+    old.linux.user_opt().rename(kept)
+    shutil.copytree(old.next.path, old.linux.user_opt())
+    mv = old.tmp / "fake-bin" / "mv"
+    mv.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    mv.chmod(0o755)
+    script = guard.folder / "goback.sh"
+    for word in "now", "watch", "boot":
+        assert subprocess.run(["/bin/sh", str(script), word], check=False).returncode == 1
+        assert (guard.folder / "armed").exists() and (kept / "MANIFEST").exists()
+    with pytest.raises(util.Stop, match="is not back yet. Run this again in a few minutes"):
+        old.linux.install("user-unit", None, old.next, listen=None)
+    assert (guard.folder / "armed").exists() and (kept / "MANIFEST").exists()
+    mv.unlink()
+    assert subprocess.run(["/bin/sh", str(script), "boot"], check=False).returncode == 0
+    assert as_it_was(old) and left(old) == []
+
+
+@linux_only
+def test_an_old_server_that_does_not_start_keeps_the_guard_until_a_person_is_there(old):
+    guard = dead(old)
+    ctl = old.tmp / "fake-bin" / "systemctl"
+    text = ctl.read_text(encoding="utf-8")
+    ctl.write_text(text.replace("    start|", "    start) exit 1;;\n    "), encoding="utf-8")
+    assert not guard.restore() and (guard.folder / "armed").exists()
+    with pytest.raises(util.Stop, match="in its place again, but it does not start. Run this once more"):
+        old.linux.install("user-unit", None, old.next, listen=None)
+    assert left(old) == []  # an install by hand may repair it
+    ctl.write_text(text, encoding="utf-8")
+    assert old.linux.install("user-unit", None, old.next, listen=None).tool_version == NEW
 
 
 # --- who answers ----------------------------------------------------------------------------------
