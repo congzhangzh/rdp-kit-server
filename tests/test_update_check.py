@@ -68,7 +68,7 @@ def test_no_newer_version_and_no_network(fake, here, capsys):  # noqa: F811
     assert capsys.readouterr().out == f"You have the newest version for this system ({HAVE}).\n"
     fake.close()
     assert cli.main(["update", "--check"]) == 1
-    assert capsys.readouterr().out.startswith("Can't tell if there is a newer version: no answer from localhost")
+    assert capsys.readouterr().out.startswith("Can't tell if there is a newer version: no answer from 127.0.0.1")
 
 
 def test_turned_on_status_looks_once_a_day_at_a_terminal_only(fake, here, capsys, monkeypatch):  # noqa: F811

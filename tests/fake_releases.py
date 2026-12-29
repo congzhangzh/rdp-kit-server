@@ -28,7 +28,7 @@ class FakeReleases:
         self.cut = 0  # bytes of the promised length that never come
         cert, private = folder / "cert.pem", folder / "key.pem"
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj",
-                        "/CN=localhost", "-addext", "subjectAltName=DNS:localhost", "-keyout", str(private),
+                        "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", str(private),
                         "-out", str(cert)], check=True, capture_output=True)
         self.cert = cert
         fake = self
@@ -58,7 +58,8 @@ class FakeReleases:
         context.load_cert_chain(cert, private)
         self.server.socket = context.wrap_socket(self.server.socket, server_side=True,
                                                  do_handshake_on_connect=False)
-        self.base = f"https://localhost:{self.server.server_address[1]}"
+        # by number: Windows tries localhost over IPv6 first, 2 s for each request
+        self.base = f"https://127.0.0.1:{self.server.server_address[1]}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def close(self):
