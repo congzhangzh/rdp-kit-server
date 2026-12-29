@@ -216,10 +216,15 @@ It removes exactly what install added (it kept a record), nothing else.
   seconds, at every address where the old one did, the one you had comes back by itself, also when the update is cut off
   (a full disk, a power cut: at the next start); `rollback` goes back by hand. Before anything is replaced,
   GitHub's and PyPI's SHA-256 of the file must be the same, PyPI's provenance must say that our own release workflow made
-  it (PyPI checks that signature at the upload; this program relies on that), and what `uv` downloaded must have that
-  SHA-256. Any doubt changes nothing and is said. The download is `uv`'s, from PyPI, which is told `uv`'s version and
-  the kind of your system, as at every install. On a Mac, on Windows, and when it came another way than `uvx` or
-  `uv tool install`, it only shows the command.
+  it, the signature under that must be good and really that workflow's, and what `uv` downloaded must have that SHA-256.
+  Any doubt changes nothing and is said; a check that can't run is a doubt too, and the message then names
+  the command that installs without it. The signature is checked with
+  PyPI's and Sigstore's own code ([pypi-attestations](https://pypi.org/project/pypi-attestations/)), which is no part of this program:
+  `uv` gets it from PyPI at the first update (about 14 MB, 50 MB on the disk, kept in `uv`'s cache), every file held
+  against a SHA-256 that is in this program, and each check asks Sigstore (`tuf-repo-cdn.sigstore.dev`) for its list of trusted keys. That code
+  doesn't exist for RISC-V: there `update` works with the other checks and says that the signature is not checked. The
+  downloads are `uv`'s, from PyPI, which is told `uv`'s version and the kind of your system, as at every install.
+  On a Mac, on Windows, and when it came another way than `uvx` or `uv tool install`, it only shows the command.
 - **Camera:** clients can share their camera into this desktop: Windows 11 and Windows Server 2025, and Linux with
   v4l2loopback. On Linux, `uvx rdp-kit-server install --enable-camera` sets it up (off by default): it loads
   v4l2loopback as "FreeRDP Camera", now and at every start, and adds you to the group `video`; then sign out completely
@@ -399,7 +404,7 @@ uvx rdp-kit-server uninstall
 - **更新：** 再次运行 install 会就地更新，并保留你的选择。使用会话管理器时，更新会让已连接的客户端短暂断开；会话本身还在，可以马上重新连接。有客户端连接时，install 会先问你。新设置会在用户的服务器下次启动时生效：没有客户端连接的用户在下次连接时生效，其他用户在注销之后生效。如果你以前的某个设置文件会让新选项不起作用，install 会先问你，再把它移到一边；uninstall 会把它放回去。
 - **安全地更新。** 想先看看更新会改什么、又不做任何改动：`uvx rdp-kit-server install --dry-run`（不需要管理员权限）。在 Linux 和 Windows 上，每次更新都会保留之前的版本；macOS 上暂时还不会：在那里 `rollback` 会打印出安装之前版本的命令。`uvx rdp-kit-server rollback` 一条命令就能换回（`rollback --dry-run` 显示它会做什么；再运行一次 `rollback` 就回到较新的版本）。你的桌面选择和会话永远不会被动；已连接的客户端会断开片刻。
 - **有没有新版本？** `uvx rdp-kit-server update --check` 查一次，不做任何改动。除此之外不会向任何人查询：`uvx rdp-kit-server update --auto on` 让 `status` 也去查，每天一次，而且只在终端里（默认关闭；`--auto off` 再关掉）。查什么、向谁查：通过 https 向 GitHub（`api.github.com`）发一次请求，读取我们公开的版本列表。请求里没有版本号、没有名字，也没有任何关于你或你电脑的信息；和访问任何网页一样，GitHub 会看到你的网络地址。
-- **更新。** `uvx rdp-kit-server update` 获取最新版本，检查后装到这里；除了你自己，没有任何东西会启动它。连接会断开几秒，所有设置保持不变。如果新服务器在 60 秒内没有在原来能连上的每个地址上应答，原来的版本会自动恢复；更新中途被打断时也一样（磁盘已满；断电则在下次开机时恢复）。`rollback` 可以手动退回。替换之前会检查：GitHub 和 PyPI 上该文件的 SHA-256 必须相同，PyPI 的来源证明必须写明它出自我们自己的发布流程（签名由 PyPI 在上传时验证，本程序信任这一点），`uv` 下载到的文件也必须是这个 SHA-256。只要有疑问，就什么都不改，并说明原因。下载由 `uv` 从 PyPI 完成，和每次安装一样，PyPI 会得知 `uv` 的版本和你的系统类型。在 Mac 和 Windows 上，或者不是用 `uvx`、`uv tool install` 安装的，只显示命令。
+- **更新。** `uvx rdp-kit-server update` 获取最新版本，检查后装到这里；除了你自己，没有任何东西会启动它。连接会断开几秒，所有设置保持不变。如果新服务器在 60 秒内没有在原来能连上的每个地址上应答，原来的版本会自动恢复；更新中途被打断时也一样（磁盘已满；断电则在下次开机时恢复）。`rollback` 可以手动退回。替换之前会检查：GitHub 和 PyPI 上该文件的 SHA-256 必须相同，PyPI 的来源证明必须写明它出自我们自己的发布流程，证明上的签名必须有效，而且确实是这个流程签的，`uv` 下载到的文件也必须是这个 SHA-256。只要有疑问，就什么都不改，并说明原因；检查本身无法进行，也算有疑问，这时会写明不做这项检查的安装命令。签名用 PyPI 和 Sigstore 自己的代码（[pypi-attestations](https://pypi.org/project/pypi-attestations/)）检查，它不是本程序的一部分：第一次更新时由 `uv` 从 PyPI 下载（约 14 MB，占磁盘约 50 MB，留在 `uv` 的缓存里），每个文件都要与本程序里写明的 SHA-256 一致；每次检查都会向 Sigstore（`tuf-repo-cdn.sigstore.dev`）获取它信任的密钥列表。RISC-V 上没有这份代码：在那里 `update` 只做其他检查，并说明没有检查签名。下载由 `uv` 从 PyPI 完成，和每次安装一样，PyPI 会得知 `uv` 的版本和你的系统类型。在 Mac 和 Windows 上，或者不是用 `uvx`、`uv tool install` 安装的，只显示命令。
 - **摄像头：** 客户端可以把摄像头共享到这个桌面：Windows 11 和 Windows Server 2025，以及装有 v4l2loopback 的 Linux。在 Linux 上，`uvx rdp-kit-server install --enable-camera` 会把它设置好（默认关闭）：以“FreeRDP Camera”的名字加载 v4l2loopback，现在和以后每次开机都会加载，并把你加入 `video` 组；之后请完全注销一次（或重启）。登录时自动启动的应用可能在摄像头准备好之前就打开它，结果没有画面；关掉再打开即可。浏览器会自己找到摄像头。`--disable-camera` 撤销它，uninstall 会把它删掉。它会改动系统，所以在任何模式下，install 都会为这一步向你要一次密码（sudo）。如果没有装 v4l2loopback 软件包，install 会打印适合你的发行版的安装命令。macOS：暂不支持（需要两个 Apple 描述文件，并在真实的 Mac 上测试）。
 - **客户端 USB（Linux，预览）：** `uvx rdp-kit-server install --enable-usb=0781:5581,046d:c52b`：每个设备写成 vid:pid（在 Linux 客户端用 `lsusb`、在 Windows 客户端用 `usbipd list` 查看）。之后注销再登录一次。`--disable-usb` 可以撤销。
 - **共享驱动器（Linux，预览）：** 客户端共享的文件夹或驱动器在连接期间会出现在 `~/RemoteDrives/<名字>`，断开后就消失。它是你自己的挂载，这台电脑上的其他人看不到。要共享，可以用 RDP Kit Client 的“设备”页 → “共享文件夹”；或者 FreeRDP 的 `/drive:<名字>,<文件夹>`；或者 Windows 远程桌面的“本地资源 → 详细信息… → 驱动器”。它需要软件包 `fuse3`；缺少时 `doctor` 会告诉你。
@@ -534,7 +539,7 @@ uvx rdp-kit-server uninstall
 - **更新：** install をもう一度実行すると、その場で更新され、選んだ設定は保たれます。セッションマネージャーでは、更新すると接続中のクライアントが一瞬切断されます。セッションはそのまま残り、すぐに接続し直せます。クライアントが接続しているときは、install が先に確認します。新しい設定は、そのユーザーのサーバーが次に起動したときに反映されます。クライアントが接続していないユーザーは次の接続で、ほかのユーザーはサインアウトした後です。以前の設定ファイルのせいで新しいオプションが効かない場合、install は確認してからそれを脇へ移し、uninstall で元に戻します。
 - **安全に更新する。** 何も変えずに、更新で何が変わるかを見るには：`uvx rdp-kit-server install --dry-run`（管理者権限は不要）。Linux と Windows では、更新のたびに前のバージョンが保存されます。macOS ではまだです。macOS の `rollback` は、前のバージョンを入れるコマンドを表示します。`uvx rdp-kit-server rollback` の一つのコマンドで戻せます（`rollback --dry-run` で何をするかを表示、もう一度 `rollback` で新しい方に戻ります）。デスクトップの選択とセッションには一切触れません。接続中のクライアントは一瞬切断されます。
 - **新しいバージョンはあるか。** `uvx rdp-kit-server update --check` は一回だけ調べ、何も変えません。それ以外は誰にも問い合わせません。`uvx rdp-kit-server update --auto on` で `status` も調べるようになります（一日一回、端末でだけ。最初はオフ、`--auto off` で戻せます）。何を誰に聞くか：GitHub（`api.github.com`）に https で一回、公開されている私たちのリリース一覧を聞くだけです。バージョンも名前も、あなたやコンピューターの情報も送りません。どのウェブページとも同じく、GitHub にはインターネットのアドレスが見えます。
-- **更新。** `uvx rdp-kit-server update` は最新版を取得し、確かめてからここに入れます。始めるのはあなただけで、勝手に始まることはありません。接続は数秒切れますが、設定はすべてそのままです。新しいサーバーが、前に応答していたすべてのアドレスで 60 秒以内に応答しなければ、前の版が自動で戻ります。更新が途中で切れたときも同じです（ディスクがいっぱいのとき。停電なら次の起動時）。手で戻すには `rollback` です。置き換える前に、GitHub と PyPI のファイルの SHA-256 が同じこと、PyPI の来歴証明に私たちのリリース手順で作られたと書かれていること（署名はアップロード時に PyPI が確かめ、このプログラムはそれを信頼します）、`uv` がダウンロードしたものがその SHA-256 であることを確かめます。少しでも疑いがあれば何も変えず、そう伝えます。ダウンロードは `uv` が PyPI から行い、インストールのときと同じく `uv` のバージョンとシステムの種類が PyPI に伝わります。Mac と Windows の場合と、`uvx` や `uv tool install` 以外で入れた場合は、コマンドを表示するだけです。
+- **更新。** `uvx rdp-kit-server update` は最新版を取得し、確かめてからここに入れます。始めるのはあなただけで、勝手に始まることはありません。接続は数秒切れますが、設定はすべてそのままです。新しいサーバーが、前に応答していたすべてのアドレスで 60 秒以内に応答しなければ、前の版が自動で戻ります。更新が途中で切れたときも同じです（ディスクがいっぱいのとき。停電なら次の起動時）。手で戻すには `rollback` です。置き換える前に、GitHub と PyPI のファイルの SHA-256 が同じこと、PyPI の来歴証明に私たちのリリース手順で作られたと書かれていること、その署名が正しく、本当にその手順のものであること、`uv` がダウンロードしたものがその SHA-256 であることを確かめます。少しでも疑いがあれば何も変えず、そう伝えます。確認そのものができないときも同じで、この確認なしで入れるコマンドを表示します。署名は PyPI と Sigstore 自身のコード（[pypi-attestations](https://pypi.org/project/pypi-attestations/)）で確かめます。これはこのプログラムの一部ではなく、最初の更新のときに `uv` が PyPI から取得します（約 14 MB、ディスク上で約 50 MB、`uv` のキャッシュに残ります）。どのファイルも、このプログラムに書かれた SHA-256 と一致しなければなりません。確認のたびに、信頼する鍵の一覧を Sigstore（`tuf-repo-cdn.sigstore.dev`）から取得します。RISC-V 用のコードはないため、そこでは `update` はほかの確認だけを行い、署名を確かめていないと伝えます。ダウンロードは `uv` が PyPI から行い、インストールのときと同じく `uv` のバージョンとシステムの種類が PyPI に伝わります。Mac と Windows の場合と、`uvx` や `uv tool install` 以外で入れた場合は、コマンドを表示するだけです。
 - **カメラ：** クライアントのカメラをこのデスクトップで使えます：Windows 11 と Windows Server 2025、v4l2loopback を入れた Linux。Linux では `uvx rdp-kit-server install --enable-camera` で準備できます（既定はオフ）。v4l2loopback を「FreeRDP Camera」として今すぐと起動のたびに読み込み、あなたをグループ `video` に加えます。そのあと一度、完全にサインアウト（または再起動）してください。サインイン時に自動で起動するアプリは、カメラの準備ができる前に開いて映像が出ないことがあります。その場合は閉じて開き直してください。ブラウザーは自分でカメラを見つけます。`--disable-camera` で元に戻り、uninstall で取り除かれます。システムを変更するので、どのモードでも install はその部分のために一度だけパスワード（sudo）を求めます。v4l2loopback のパッケージが入っていない場合は、install がお使いのディストリビューション用のコマンドを表示します。macOS：まだ未対応です（Apple のプロファイル2つと、実機の Mac でのテストが必要です）。
 - **クライアントからの USB（Linux、プレビュー）：** `uvx rdp-kit-server install --enable-usb=0781:5581,046d:c52b`：各機器を vid:pid で指定します（Linux クライアントでは `lsusb`、Windows クライアントでは `usbipd list` で表示されます）。その後、一度サインアウトしてサインインし直してください。`--disable-usb` で元に戻ります。
 - **共有ドライブ（Linux、プレビュー）：** クライアントが共有したフォルダーやドライブは、接続中は `~/RemoteDrives/<名前>` に現れ、切断すると消えます。あなた自身のマウントなので、このコンピューターのほかの人には見えません。共有するには、RDP Kit Client の「デバイス」タブ →「共有フォルダー」、FreeRDP の `/drive:<名前>,<フォルダー>`、または Windows のリモート デスクトップの「ローカル リソース → 詳細 → ドライブ」を使います。パッケージ `fuse3` が必要で、ないときは `doctor` が教えてくれます。
@@ -766,10 +771,16 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
   ne répond pas en 60 secondes, à chaque adresse où l’ancien répondait, l’ancien revient tout seul, même si la mise à jour
   est interrompue (disque plein ; coupure de courant : au prochain démarrage) ; `rollback` revient en arrière à la main. Avant
   tout remplacement, le SHA-256 du fichier doit être le même chez GitHub et chez PyPI, la provenance de PyPI doit dire que
-  notre propre procédure de publication l’a fait (PyPI vérifie cette signature à l’envoi ; ce programme s’y fie), et ce que
-  `uv` a téléchargé doit avoir ce SHA-256. Au moindre doute, rien ne change et c’est dit. Le téléchargement est fait par
-  `uv` depuis PyPI, qui apprend la version de `uv` et le type de votre système, comme à chaque installation. Sur un Mac,
-  sous Windows, ou si le serveur n’est pas venu par `uvx` ou `uv tool install`, seule la commande est affichée.
+  notre propre procédure de publication l’a fait, la signature qui l’atteste doit être bonne et venir vraiment de cette
+  procédure, et ce que `uv` a téléchargé doit avoir ce SHA-256. Au moindre doute, rien ne change et c’est dit ; une
+  vérification qui ne peut pas se faire est un doute aussi, et le message donne alors la commande qui installe sans elle. La signature est vérifiée avec
+  le code de PyPI et de Sigstore ([pypi-attestations](https://pypi.org/project/pypi-attestations/)), qui ne fait pas partie de ce
+  programme : `uv` le prend sur PyPI à la première mise à jour (environ 14 Mo, 50 Mo sur le disque, gardés dans le cache de `uv`), chaque fichier
+  devant avoir le SHA-256 inscrit dans ce programme, et chaque vérification demande à Sigstore
+  (`tuf-repo-cdn.sigstore.dev`) sa liste de clés de confiance. Ce code n’existe pas pour RISC-V : là, `update` fait les
+  autres vérifications et dit que la signature n’est pas vérifiée. Les téléchargements sont faits par `uv` depuis PyPI, qui
+  apprend la version de `uv` et le type de votre système, comme à chaque installation. Sur un Mac, sous
+  Windows, ou si le serveur n’est pas venu par `uvx` ou `uv tool install`, seule la commande est affichée.
 - **Caméra :** les clients peuvent partager leur caméra dans ce bureau : Windows 11 et Windows Server 2025, et Linux
   avec v4l2loopback. Sous Linux, `uvx rdp-kit-server install --enable-camera` la prépare (désactivé par défaut) : il
   charge v4l2loopback sous le nom « FreeRDP Camera », maintenant et à chaque démarrage, et vous ajoute au groupe

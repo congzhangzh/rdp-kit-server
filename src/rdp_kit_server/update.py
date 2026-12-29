@@ -210,7 +210,7 @@ def update() -> int:
         if kind == updates.OTHER or not updates.uv():
             say(updates.how(command()))
             return 1
-        say("Getting it and checking it…")
+        say("Getting it and checking it…" + ("" if updates.signature_checked_here() else f" {updates.UNSIGNED}"))
         folder = updates.new_folder(rec.user_dir())
         updates.get(newer, folder)
         say(f"{DROPS} {COMES_BACK}")

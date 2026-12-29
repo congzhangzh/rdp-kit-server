@@ -21,6 +21,57 @@ from rdp_kit_server import updates
 SOURCE = Path(package.__file__).parent
 UV = shutil.which("uv")
 
+# In the place of pypi-attestations and what it needs: the same names, and a "signature" that is only words.
+# How the check goes wrong is in the attestation too ("way").
+CHECKER = {"platformdirs.py": "", "sigstore/__init__.py": "", "sigstore/errors.py": "class TUFError(Exception): pass\n",
+           "pypi_attestations/__init__.py": '''
+import os, sys, time
+from types import SimpleNamespace as Some
+from sigstore.errors import TUFError
+
+class AttestationError(ValueError): pass
+
+def Distribution(name, digest): return Some(name=name, digest=digest)
+def GitHubPublisher(repository, workflow): return Some(repository=repository, workflow=workflow)
+
+class Attestation:
+    def __init__(self, given): self.given = given
+    def verify(self, signer, file):
+        way = self.given.get("way")
+        if way == "no list of keys": raise TUFError("no route")
+        if way == "no list, no words": raise TUFError() from TimeoutError()
+        if way == "crash": raise RuntimeError("something broke")
+        if way == "ends": os._exit(0)
+        if way == "slow": time.sleep(60)
+        if way == "other words": print("all is well"); sys.stdout.flush(); os._exit(0)
+        if way == "yes, and a fault": print("signed", file.digest); sys.stdout.flush(); os._exit(3)
+        if self.given["signed"] != [file.name, file.digest, signer.repository, signer.workflow]:
+            raise AttestationError("Verification failed: not this signer or not this file")
+
+class Provenance:
+    @staticmethod
+    def model_validate(given):
+        return Some(attestation_bundles=[Some(attestations=[Attestation(a) for a in b["attestations"]])
+                                         for b in given["attestation_bundles"]])
+'''}
+CHECKER_FILE = "pypi_attestations-1.0-py3-none-any.whl"
+
+
+def pack(path: Path, name: str, version: str, files: dict[str, bytes], entry: str = "") -> bytes:
+    """A wheel with these files."""
+    info = f"{name}-{version}.dist-info"
+    files = files | {f"{info}/{n}": text.encode("utf-8") for n, text in {
+        "METADATA": f"Metadata-Version: 2.1\nName: {name.replace('_', '-')}\nVersion: {version}\n",
+        "WHEEL": "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        **({"entry_points.txt": entry} if entry else {})}.items()}
+    digest = {n: base64.urlsafe_b64encode(hashlib.sha256(data).digest()) for n, data in files.items()}
+    record = "".join(f"{n},sha256={digest[n].decode().rstrip('=')},{len(data)}\n"
+                     for n, data in files.items()) + f"{info}/RECORD,,\n"
+    with zipfile.ZipFile(path, "w") as out:
+        for n, data in (files | {f"{info}/RECORD": record.encode("utf-8")}).items():
+            out.writestr(n, data)
+    return path.read_bytes()
+
 
 class Index:
     def __init__(self, server, folder: Path):
@@ -33,15 +84,17 @@ class Index:
                      "UV_HTTP_RETRIES": "0", "SSL_CERT_FILE": str(server.cert),
                      "XDG_STATE_HOME": str(folder / "state"),
                      "XDG_CONFIG_HOME": str(folder / "config"), "UV": UV or "", "PYTHONUTF8": "1"}
+        self.pins = self.checker(CHECKER)
 
     def wheel(self, version: str, changed: dict[str, str] | None = None) -> bytes:
         """This source as version; it asks this server where it would ask GitHub and PyPI."""
         path = self.folder / "wheel.zip"
-        info, files = f"{updates.MODULE}-{version}.dist-info", {}
+        files = {}
         for source in sorted(SOURCE.rglob("*")):
             name = source.relative_to(SOURCE).as_posix()
             if source.is_file() and "__pycache__" not in name and not name.startswith(("client/", "server/")):
                 files[f"{updates.MODULE}/{name}"] = source.read_bytes()
+        files[f"{updates.MODULE}/signature_check.txt"] = self.pins.encode("utf-8")
         ours = files[f"{updates.MODULE}/updates.py"].decode("utf-8")
         ours = re.sub(r"https://(api\.github\.com/repos|pypi\.org)/", f"{self.server.base}/", ours)
         files[f"{updates.MODULE}/updates.py"] = ours.encode("utf-8")
@@ -52,21 +105,24 @@ class Index:
         files[f"{updates.MODULE}/record.py"] = ours.encode("utf-8")
         files |= {f"{updates.MODULE}/{name}": text.encode("utf-8") for name, text in (changed or {}).items()}
         entry = "start" if updates.NAME.endswith("client") else "cli"
-        files |= {f"{info}/{name}": text.encode("utf-8") for name, text in {
-            "METADATA": f"Metadata-Version: 2.1\nName: {updates.NAME}\nVersion: {version}\n",
-            "WHEEL": "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
-            "entry_points.txt": f"[console_scripts]\n{updates.NAME} = {updates.MODULE}.{entry}:main\n"}.items()}
-        digest = {name: base64.urlsafe_b64encode(hashlib.sha256(data).digest()) for name, data in files.items()}
-        record = "".join(f"{name},sha256={digest[name].decode().rstrip('=')},{len(data)}\n"
-                         for name, data in files.items()) + f"{info}/RECORD,,\n"
-        with zipfile.ZipFile(path, "w") as out:
-            for name, data in (files | {f"{info}/RECORD": record.encode("utf-8")}).items():
-                out.writestr(name, data)
-        return path.read_bytes()
+        return pack(path, updates.MODULE, version, files,
+                    f"[console_scripts]\n{updates.NAME} = {updates.MODULE}.{entry}:main\n")
+
+    def checker(self, files: dict[str, str]) -> str:
+        """What checks signatures, as a wheel on this server; the text of the list that names it."""
+        data = pack(self.folder / "checker.zip", "pypi_attestations", "1.0",
+                    {name: text.encode("utf-8") for name, text in files.items()})
+        self.server.answers |= {f"/files/{CHECKER_FILE}": data, "/simple/pypi-attestations/": {
+            "meta": {"api-version": "1.1"}, "name": "pypi-attestations", "versions": ["1.0"], "files": [
+                {"filename": CHECKER_FILE, "url": f"{self.server.base}/files/{CHECKER_FILE}",
+                 "hashes": {"sha256": hashlib.sha256(data).hexdigest()}}]}}
+        return f"pypi-attestations==1.0 --hash=sha256:{hashlib.sha256(data).hexdigest()}\n"
 
     def publish(self, version: str, changed=None, *, github=None, pypi=None, served=None, publisher=None,
-                subject=None, body="- Better."):
-        """A release everywhere; each keyword makes one place lie."""
+                subject=None, signer=(f"{updates.OWNER}/{updates.NAME}", updates.WORKFLOW), way="",
+                body="- Better."):
+        """A release everywhere; each keyword makes one place lie. signer: who really signed it;
+        way: how the check itself goes wrong."""
         data = self.wheel(version, changed)
         name, sha = f"{updates.MODULE}-{version}-py3-none-any.whl", hashlib.sha256(data).hexdigest()
         self.releases.insert(0, {"tag_name": version, "body": body, "assets": [
@@ -84,8 +140,8 @@ class Index:
             f"/files/{name}.metadata":
                 f"Metadata-Version: 2.1\nName: {updates.NAME}\nVersion: {version}\n".encode("utf-8"),
             f"/integrity/{updates.NAME}/{version}/{name}/provenance": {"attestation_bundles": [
-                {"publisher": by, "attestations": [{"envelope": {"statement": base64.b64encode(
-                    json.dumps(statement).encode("utf-8")).decode()}}]}]}}
+                {"publisher": by, "attestations": [{"way": way, "signed": [name, sha, *signer], "envelope": {
+                    "statement": base64.b64encode(json.dumps(statement).encode("utf-8")).decode()}}]}]}}
         return name
 
     def uv(self, *args) -> subprocess.CompletedProcess:
@@ -104,7 +160,7 @@ class Index:
         return self.run("--version").stdout.split()[-1]
 
     def downloads(self) -> list[str]:
-        return [r for r in self.server.requests if r.startswith("/files/") and r.endswith(".whl")]
+        return [r for r in self.server.requests if r.startswith(f"/files/{updates.MODULE}-") and r.endswith(".whl")]
 
 
 @pytest.fixture

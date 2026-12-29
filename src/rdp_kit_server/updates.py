@@ -250,18 +250,21 @@ def way() -> tuple[str, str]:
 
 # --- genuine? -------------------------------------------------------------------------------
 
-INDEX = f"https://pypi.org/simple/{NAME}/"
+PYPI = "https://pypi.org/simple/"
+INDEX = f"{PYPI}{NAME}/"
 PROVENANCE = f"https://pypi.org/integrity/{NAME}/"
 WORKFLOW = "release.yml"
 
 
-def genuine(newer: Newer) -> None:
-    """Failed unless two places agree on the file, and one of them says who made it:
+def genuine(newer: Newer, folder: Path) -> None:
+    """Failed unless two places agree on the file, and a signature says who made it:
     - GitHub's SHA-256 of the file in our release is the SHA-256 PyPI has for the same name;
     - PyPI's provenance says that this very file, by name and SHA-256, was published by the workflow
-      release.yml of our repository. PyPI checks that signature when a file is uploaded; it is not
-      checked a second time here: Python has nothing for it, and a home-made check proves nothing.
-    The bytes themselves are held against the same SHA-256 by uv (fetched)."""
+      release.yml of our repository;
+    - the signature under that is good, and the signer was that workflow (signed). Only on the kinds of computer
+      in SIGNED_ON; on the others PyPI's word for it is all there is, and whoever asks for an update is told.
+    What is signed is the name and the SHA-256, and uv refuses every byte that has not that SHA-256 (fetched). So
+    this comes first, and a file that nobody of ours signed is never even downloaded."""
     if not newer.sha256:
         raise Failed(f"GitHub gives no SHA-256 for {newer.file}")
     listed = fetch(INDEX, "application/vnd.pypi.simple.v1+json")
@@ -273,19 +276,89 @@ def genuine(newer: Newer) -> None:
             raise Failed(f"version {newer.version} was withdrawn")
         if entry["hashes"].get("sha256") != newer.sha256:
             raise Failed(f"wrong checksum: GitHub and PyPI don't have the same {newer.file}")
-        bundles = fetch(f"{PROVENANCE}{newer.version}/{newer.file}/provenance",
-                        "application/vnd.pypi.integrity.v1+json")["attestation_bundles"]
-        for bundle in bundles:
+        provenance = fetch(f"{PROVENANCE}{newer.version}/{newer.file}/provenance",
+                           "application/vnd.pypi.integrity.v1+json")
+        for bundle in provenance["attestation_bundles"]:
             by = bundle["publisher"]
             if (by.get("kind"), by.get("repository"), by.get("workflow")) != ("GitHub", f"{OWNER}/{NAME}", WORKFLOW):
                 continue
             for one in bundle["attestations"]:
                 about = json.loads(base64.b64decode(one["envelope"]["statement"], validate=True))["subject"]
                 if any(s["name"] == newer.file and s["digest"]["sha256"] == newer.sha256 for s in about):
-                    return
+                    return signed(newer, provenance, folder) if signature_checked_here() else None
     except (AttributeError, KeyError, TypeError, ValueError, RecursionError) as e:
         raise Failed("the answer of PyPI can't be read") from e
     raise Failed(f"wrong signature: nothing says that our own release made {newer.file}")
+
+
+# --- its signature ----------------------------------------------------------------------------
+
+# Where every package of signature_check.txt has a ready-made file (scripts/signature_pins.py asks). rfc3161-client
+# has none for Windows on ARM and for RISC-V, cryptography none for a Mac with an Intel processor.
+SIGNED_ON = ("linux-x86_64", "linux-aarch64", "macosx-arm64", "win-amd64")
+UNSIGNED = "On this kind of computer the signature of a new version can't be checked, only its checksum."
+CHECKER, CHECKER_PINS = (Path(__file__).with_name(f"signature_check.{kind}") for kind in ("py", "txt"))
+CHECKER_PYTHONS = (3, 11), (3, 15)  # the first and the last one with files of every package
+CHECK_SECONDS = 120.0
+WITHOUT = f"uvx {NAME}@latest install"  # for a network that blocks Sigstore
+# the user's settings for uv that count here: where things are and how to get through, not what is taken
+UV_KEEPS = ("UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_PYTHON_DOWNLOADS", "UV_SYSTEM_CERTS", "UV_NATIVE_TLS",
+            "UV_HTTP_TIMEOUT")
+
+
+def signature_checked_here() -> bool:
+    """By the kind of computer alone, before anything is tried: a check that fails is never a reason to do
+    without it."""
+    return (f"macosx-{platform.machine()}" if sys.platform == "darwin" else sysconfig.get_platform()) in SIGNED_ON
+
+
+def _checkers_python() -> str:
+    """This Python; for one the packages have no files for, any other that uv finds or brings."""
+    (first, last), here = CHECKER_PYTHONS, sys.version_info
+    if first <= here[:2] <= last and here.releaselevel == "final" and sys.implementation.name == "cpython" \
+            and not sysconfig.get_config_var("Py_GIL_DISABLED"):
+        return _python()
+    return f">={first[0]}.{first[1]},<{last[0]}.{last[1] + 1}"
+
+
+def _cant(why: str) -> Failed:
+    """No answer is no update; the way without this check is the person's to choose, so it is named. A signature
+    that is wrong names none."""
+    return Failed(f"the signature can't be checked: {why} (`{WITHOUT}` gets the new version without this check)")
+
+
+def signed(newer: Newer, provenance: dict, folder: Path) -> None:
+    """Failed unless signature_check.py says that the workflow release.yml of our repository signed this name
+    and SHA-256. What it needs is Sigstore's own code, and not among what this program needs: uv gets it from PyPI
+    the first time (about 14 MB, 50 on the disk; uv's cache keeps it), each file held against a SHA-256 that is in
+    this package, and puts it into an environment that is gone again afterwards. No answer, or one that isn't
+    understood, is a no."""
+    room = folder / "checker"
+    env = {k: v for k, v in os.environ.items()
+           if k in UV_KEEPS or not k.upper().startswith(("UV_", "PYTHON", "PIP_", "VIRTUAL_ENV"))}
+    python = room / "env" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    given = {"file": newer.file, "sha256": newer.sha256, "repository": f"{OWNER}/{NAME}", "workflow": WORKFLOW,
+             "provenance": provenance}
+    try:
+        run_uv("venv", "--no-config", "--no-project", "--python", _checkers_python(), room / "env", env=env)
+        run_uv("pip", "install", "--no-config", "--default-index", PYPI, "--require-hashes", "--no-build", "--no-deps",
+               "--python", python, "-r", CHECKER_PINS, env=env)
+        done = subprocess.run([str(python), "-I", "-B", str(CHECKER), str(room / "keys")], input=json.dumps(given),
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=CHECK_SECONDS, env=env,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired as e:
+        raise _cant(f"no answer in {CHECK_SECONDS:.0f} seconds") from e
+    except (Failed, OSError) as e:
+        raise _cant(plain(str(e))) from e
+    finally:
+        shutil.rmtree(room, ignore_errors=True)
+    if done.returncode == 0 and done.stdout == f"signed {newer.sha256}\n":
+        return
+    word, _, why = done.stdout.partition(" ")
+    if done.returncode == 0 and word == "refused":
+        raise Failed(f"wrong signature: our own release did not sign {newer.file} ({plain(why)})")
+    raise _cant(plain(why if done.returncode == 0 and word == "unknown" else
+                      (done.stderr.strip().splitlines() or ["no answer that can be understood"])[-1]))
 
 
 # --- uv does the work -------------------------------------------------------------------------
@@ -376,7 +449,7 @@ WHERE = f"import importlib.util as u; print(u.find_spec({MODULE!r}).submodule_se
 def get(newer: Newer, folder: Path) -> None:
     """The new version, checked, downloaded into folder and started once from there. Nothing that is
     installed has changed, whatever happens here."""
-    genuine(newer)
+    genuine(newer, folder)
     fetched(newer, folder, folder / "cache")
     # online once more, for what it needs besides itself; before any of it runs, it is held against the
     # checked files (this python only says where they are)

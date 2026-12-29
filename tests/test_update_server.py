@@ -85,6 +85,8 @@ def test_update_from_uvx_leaves_the_new_version_for_the_next_uvx(server):
 @pytest.mark.parametrize("lie, words", [
     ({"pypi": "1" * 64}, "wrong checksum"), ({"publisher": {"repository": "somebody/x"}}, "wrong signature"),
     ({"served": {"__init__.py": "print('another file')"}}, "wrong checksum: what was downloaded"),
+    ({"signer": ("somebody/x", "release.yml")}, "wrong signature: our own release did not sign"),
+    ({"way": "crash"}, "the signature can't be checked"),
 ])
 def test_a_file_that_is_not_ours_never_runs_and_the_server_is_not_stopped(server, lie, words):
     server.publish(NEW, server.changed, **lie)
@@ -176,6 +178,7 @@ def old(box, monkeypatch):
     monkeypatch.setenv("FAKE", str(bin_))
     monkeypatch.setenv("PATH", f"{bin_}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(linux, "run", util.run)
+    monkeypatch.setattr(linux, "connected_count", lambda listen: 0)  # not the clients of a real server on this computer
     box.running = bin_ / "running"
     box.running.write_text("", encoding="utf-8")
 
