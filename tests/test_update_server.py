@@ -671,6 +671,18 @@ def test_uninstall_beside_a_running_update_changes_nothing(old, monkeypatch, cap
     assert cli._do(cli._inner_parser().parse_args(["uninstall", "--mode", "user-unit"])) == 0
 
 
+@linux_only
+@pytest.mark.parametrize("mode", ["user-unit", "sesman"])
+def test_with_both_kinds_installed_an_update_replaces_neither(old, capsys, mode):
+    """`update` looks at the session manager's; whichever of the two install then picks, it refuses."""
+    other = rec.new(rec.system_dir(), mode="sesman", port=3388, server_version="1", kit_release="k")
+    other.add("unit", name="freerdp-shadow-sesman.service", scope="system")
+    before = other.path.read_bytes()
+    assert cli._do(cli._inner_parser().parse_args(["install", "--mode", mode, "--go-back"])) == 2
+    assert "already installed the server here as" in capsys.readouterr().out
+    assert as_it_was(old) and other.path.read_bytes() == before and left(old) == []
+
+
 # --- who answers ----------------------------------------------------------------------------------
 
 
