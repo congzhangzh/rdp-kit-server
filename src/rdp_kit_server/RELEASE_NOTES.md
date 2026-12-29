@@ -6,6 +6,12 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261229.2
+
+- Linux, GNOME: `uvx rdp-kit-server@latest install --free-memory-after 10` gives the memory of a desktop's picture back once nobody was connected for 10 minutes. The desktop and its programs go on, and the next connection gets a new picture. Off by default; `0` turns it off.
+- Linux ARM64: this version has no server for it, please stay on 20261229.1.
+- How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261229.1
 
 - Linux: `uvx rdp-kit-server@latest desktop soul` chooses [Soul](https://github.com/congzhangzh/soul-desktop) for your next connection. It starts beside a desktop you already have, and that one keeps running. The command also ends a connection to the other desktop, so the next one shows your choice. Soul itself: `uv tool install soul-desktop`.
