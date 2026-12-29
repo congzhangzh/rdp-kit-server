@@ -271,12 +271,12 @@ def speaks_rdp(address: str, port: int, manager: bool, timeout: float = 3.0) -> 
 def answering(record: rec.Record) -> set[str]:
     """The addresses of this server where somebody could connect now; behind the session manager also
     whether the program it starts for each user runs at all."""
-    where, manager = lis.of(record), record.mode == "sesman"
+    from rdp_kit_server import linux
+
+    where, manager = linux.listens_at(lis.of(record), record.mode), record.mode == "sesman"
     found = {a for a in ([where.socket] if where.socket else where.probe_host().split(","))
              if speaks_rdp(a, where.port, manager)}
     if found and manager:
-        from rdp_kit_server import linux
-
         text = run_program([str(linux.OPT / "bin" / "freerdp-shadow-cli"), "/help"], check=False, quiet=True,
                            timeout=20)
         if "bind-address" in text.stdout + text.stderr:

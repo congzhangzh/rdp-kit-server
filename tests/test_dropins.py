@@ -267,3 +267,14 @@ def test_install_by_hand_asks_before_it_stops_the_server(box, monkeypatch):
     record = linux.install("sesman", None, box.server, video={"hevc": False})
     assert asked == [[]] and [c for c in box.ran if "stop" in c]
     assert not pin.exists() and [i for i in record.items if i["kind"] == "dropin-moved"]
+
+
+@linux_only
+def test_the_address_in_a_drop_in_is_waited_for_after_the_start(box, monkeypatch):
+    """At the record's address nobody listens then, and a good install or rollback ended as a failed one."""
+    linux = box.linux
+    pin, _ = _x_old(box, monkeypatch, stays=True)  # 192.0.2.5
+    monkeypatch.setattr(linux, "_wait_listen", lambda listen, seconds: listen.text() == "192.0.2.5:3388")
+    linux.install("sesman", None, box.server, video={"hevc": False})
+    linux.rollback(linux.back_plan("sesman"))
+    assert pin.exists()

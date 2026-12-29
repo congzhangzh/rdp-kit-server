@@ -605,3 +605,16 @@ def test_a_server_that_dies_at_once_does_not_count(monkeypatch):
     monkeypatch.setattr(update, "STEADY", 0)
     assert update.accepted(None, {"a"}, 5)
     assert next(answers, "all asked") == "all asked"
+
+
+@linux_only
+def test_the_address_in_a_drop_in_is_the_one_that_has_to_answer(box):
+    server = listener("127.0.0.2", CONFIRM)
+    pin = pinned(box, port=server.getsockname()[1])
+    record = rec.Record(mode="user-unit", port=1, server_version="1", kit_release="1")
+    assert update.answering(record) == {"127.0.0.2"}
+    pin.write_text("[Service]\nExecStart=/bin/sh /bind-address:nowhere\n", encoding="utf-8")
+    where = box.linux.lis.of(record)
+    assert box.linux.listens_at(where, record.mode) == where
+    pin.write_text("[Service]\nExecStart=/bin/sh /port:3390\n", encoding="utf-8")
+    assert box.linux.listens_at(where, record.mode).text() == "127.0.0.1:3390"

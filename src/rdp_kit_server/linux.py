@@ -499,17 +499,31 @@ def doomed_text(path: Path, program: str, ours: bool) -> str:
     return f"{path} starts {program}, which " + ("this update removes" if ours else "isn't there")
 
 
-def pinned_listener(path: Path) -> str:
-    """install's switches for the addresses (and port) a drop-in pinned, "" when it pinned none:
-    retiring it drops them, install --bind keeps them."""
+def _pinned(path: Path) -> tuple[str, str]:
+    """The addresses and the port in a drop-in's command line, "" for what it doesn't name."""
     line = dropin_line(path)
     if " -- " in line:  # the session manager's own options come before its "--"
         line = line.partition(" -- ")[0]
     bind = re.search(r"(?:[ \t]--bind[ \t]+|/bind-address:)(\S+)", line)
-    if not bind:
-        return ""
     port = re.search(r"(?:[ \t]--port[ \t]+|/port:)(\d+)", line)
-    return f" --bind {bind[1]}" + (f" --port {port[1]}" if port else "")
+    return bind[1] if bind else "", port[1] if port else ""
+
+
+def pinned_listener(path: Path) -> str:
+    """install's switches for the addresses (and port) a drop-in pinned, "" when it pinned none:
+    retiring it drops them, install --bind keeps them."""
+    bind, port = _pinned(path)
+    return (f" --bind {bind}" + (f" --port {port}" if port else "")) if bind else ""
+
+
+def listens_at(where: lis.Listen, mode: str) -> lis.Listen:
+    """Where the server listens now: a drop-in that sets ExecStart= may name another place than the record."""
+    pins = pinning_dropins(SYSTEM_UNITS, SESMAN) if mode == "sesman" else pinning_dropins(user_units(), USER_UNIT)
+    bind, port = _pinned(pins[-1]) if pins else ("", "")  # systemd reads them by name: the last one counts
+    try:
+        return lis.Listen(lis.check_bind(bind or where.bind), int(port or where.port)) if bind or port else where
+    except lis.ListenError:
+        return where
 
 
 def refusal(path: Path, program: str, ours: bool, unit: str, system: bool) -> str:
@@ -1251,6 +1265,7 @@ def _started_after(scope: str, unit: str):
 
 def _start(scope: str, unit: str, mode: str, listen: lis.Listen) -> None:
     say(f"== starting {unit}")
+    listen = listens_at(listen, mode)
     run([*_systemd(scope), "daemon-reload"])
     # several installs in a row restart it often: systemd's start limit (5 in 10 s) would refuse
     run([*_systemd(scope), "reset-failed", unit], check=False, quiet=True)
