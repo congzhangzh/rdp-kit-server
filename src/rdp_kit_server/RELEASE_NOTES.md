@@ -6,6 +6,12 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261229.1
+
+- Linux: `uvx rdp-kit-server@latest desktop soul` chooses [Soul](https://github.com/congzhangzh/soul-desktop) for your next connection. It starts beside a desktop you already have, and that one keeps running. The command also ends a connection to the other desktop, so the next one shows your choice. Soul itself: `uv tool install soul-desktop`.
+- Linux: every desktop of yours has a shadow server of its own, named after it (`freerdp-sesman-shadow-gnome`, `-plasma`, `-sway`, `-soul`). The old name `freerdp-sesman-shadow` is gone. `status` and the check for connected clients before an update look at all of them.
+- How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261228.1
 
 - Linux: the session manager can start [Soul](https://github.com/congzhangzh/soul-desktop), a small desktop written in Python, beside GNOME, KDE Plasma and sway. Install Soul for your user (`~/.local/bin/soul`), then write the word `soul` into `~/.config/freerdp/sesman/desktop`. Without that word nothing changes.
