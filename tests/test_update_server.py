@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import signal
 import socket
@@ -432,7 +433,7 @@ def test_after_a_power_cut_the_old_one_is_there_before_the_server_starts(old):
         if unit.exists() and (old.tmp / "user" / "goback" / "goback.sh").exists():
             line = next(x for x in unit.read_text(encoding="utf-8").splitlines() if x.startswith("ExecStart="))
             armed = (old.tmp / "user" / "goback" / "armed").exists()
-            subprocess.run(line.removeprefix("ExecStart=").split(), check=True)
+            subprocess.run(shlex.split(line.removeprefix("ExecStart=")), check=True)
             cuts += armed
             assert left(old) == [] and (as_it_was(old) or not armed)
         old.running.write_text("", encoding="utf-8")  # the server's own unit, enabled as ever
@@ -616,6 +617,21 @@ def test_an_old_server_that_does_not_start_keeps_the_guard_until_a_person_is_the
     assert left(old) == []  # an install by hand may repair it
     ctl.write_text(text, encoding="utf-8")
     assert old.linux.install("user-unit", None, old.next, listen=None).tool_version == NEW
+
+
+@linux_only
+def test_after_a_power_cut_a_folder_name_with_a_space_is_no_hindrance(old):
+    folder = old.tmp / 'my "own" 100% $HOME state'
+    folder.mkdir()
+    shutil.copy(old.tmp / "user" / "install.json", folder)
+    guard = dead(old, folder)
+    lines = guard.boot.read_text(encoding="utf-8").splitlines()
+    words = shlex.split(next(x for x in lines if x.startswith("ExecStart=")).removeprefix("ExecStart="))
+    assert words == ["/bin/sh", str(guard.folder / "goback.sh").replace("%", "%%").replace("$", "$$"), "boot"]
+    mounts = shlex.split(next(x for x in lines if x.startswith("RequiresMountsFor=")).partition("=")[2])
+    assert mounts == [str(p).replace("%", "%%") for p in (guard.folder, old.linux.user_opt())]
+    subprocess.run([w.replace("%%", "%").replace("$$", "$") for w in words], check=True)  # as systemd reads it
+    assert old.running.exists() and not guard.folder.exists()
 
 
 # --- who answers ----------------------------------------------------------------------------------

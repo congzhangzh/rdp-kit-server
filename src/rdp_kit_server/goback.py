@@ -98,11 +98,11 @@ main "$1"
 BOOT = """[Unit]
 Description=Brings back the remote desktop server when its update was cut off
 Before=@unit@
-RequiresMountsFor=@folder@ @opt@
+RequiresMountsFor=@mounts@
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh @folder@/goback.sh boot
+ExecStart=/bin/sh @script@ boot
 
 [Install]
 WantedBy=@target@
@@ -110,6 +110,11 @@ WantedBy=@target@
 
 asked = False  # `install --go-back` (update.guarded): apply arms the guard before it stops the server
 guard: Guard | None = None  # the armed one
+
+
+def _word(path: Path) -> str:
+    """A path as one word of a line in a unit file: a home folder may hold a space or a %."""
+    return '"' + str(path).replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
 
 
 def _filled(text: str, words: dict, quote=str) -> str:
@@ -155,7 +160,9 @@ class Guard:
             (self.opt / MARK).write_text(f"{ident}\n", encoding="utf-8")
             for path in (self.unit_file, self.record):
                 shutil.copy(path, f"{path}{OLD}")
-            self.boot.write_text(_filled(BOOT, paths | {"target": target}), encoding="utf-8")
+            self.boot.write_text(_filled(BOOT, {
+                "unit": self.unit_file.name, "mounts": f"{_word(self.folder)} {_word(self.opt)}", "target": target,
+                "script": _word(self.folder / "goback.sh").replace("$", "$$")}, str), encoding="utf-8")
             run([*self.systemctl, "enable", "--quiet", self.boot.name], quiet=True)
             run([*self.systemctl, "stop", f"{WATCH}.service"], check=False, quiet=True)
             run(["systemd-run", *self.systemctl[1:], "--quiet", "--collect", f"--unit={WATCH}", "/bin/sh",
