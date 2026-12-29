@@ -55,6 +55,12 @@ jobs:
         id: kit
       - run: echo "wheel=$(ls dist/*-macosx_*.whl > /dev/null 2>&1 && echo yes || echo no)" >> "$GITHUB_OUTPUT"
         id: mac
+      # a kit release may lack Linux aarch64 (optional, as the Mac); x86_64 is always tested
+      - run: |
+          legs='{"runner":"ubuntu-24.04","arch":"x86_64"}'
+          ! ls dist/*-manylinux_*_aarch64.whl > /dev/null 2>&1 || legs="$legs,{\"runner\":\"ubuntu-24.04-arm\",\"arch\":\"aarch64\"}"
+          echo "legs=[$legs]" | tee -a "$GITHUB_OUTPUT"
+        id: linux
       - uses: actions/upload-artifact@v6
         with:
           name: dist
@@ -62,15 +68,14 @@ jobs:
     outputs:
       kit: ${{ steps.kit.outputs.release }}
       mac: ${{ steps.mac.outputs.wheel }}  # no: this kit release has no Mac files
+      linux: ${{ steps.linux.outputs.legs }}
 
   linux:
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { runner: ubuntu-24.04, arch: x86_64 }
-          - { runner: ubuntu-24.04-arm, arch: aarch64 }
+        include: ${{ fromJSON(needs.build.outputs.linux) }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
