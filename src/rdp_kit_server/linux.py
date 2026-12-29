@@ -1771,6 +1771,7 @@ def remove_previous(mode: str) -> list[str]:
     """Uninstall's last step: the kept version and its notes."""
     if mode not in ("sesman", "user-unit"):
         return []
+    goback.alone(record_dir(mode) / "install.json")  # first: beside an update nothing is removed, its guard neither
     goback.sweep(record_dir(mode) / "install.json")
     return previous.remove(record_dir(mode), OPT if mode == "sesman" else user_opt())
 

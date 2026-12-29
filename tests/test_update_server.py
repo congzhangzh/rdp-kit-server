@@ -634,6 +634,22 @@ def test_after_a_power_cut_a_folder_name_with_a_space_is_no_hindrance(old):
     assert old.running.exists() and not guard.folder.exists()
 
 
+@linux_only
+def test_uninstall_beside_a_running_update_changes_nothing(old, monkeypatch, capsys):
+    from rdp_kit_server import goback
+
+    guard = goback.Guard("user", old.tmp / "user" / "install.json", old.linux.user_opt(), old.unit)
+    guard.arm()
+    try:
+        before = snapshot(old.linux.user_opt().parent), snapshot(guard.folder)
+        assert cli._do(cli._inner_parser().parse_args(["uninstall", "--mode", "user-unit"])) == 2
+        assert "An update is running here now. Nothing was changed." in capsys.readouterr().out
+        assert before == (snapshot(old.linux.user_opt().parent), snapshot(guard.folder)) and as_it_was(old)
+    finally:
+        guard.disarm()
+    assert cli._do(cli._inner_parser().parse_args(["uninstall", "--mode", "user-unit"])) == 0
+
+
 # --- who answers ----------------------------------------------------------------------------------
 
 
