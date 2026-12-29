@@ -246,3 +246,18 @@ def test_the_system_unit(here):
     text = hub.unit_text("system", {"hub": "fe80::1%eth0", "port": 3395}, ("127.0.0.1", 3388))
     assert "DynamicUser=yes" in text and "StateDirectory=rdp-kit-hub\n" in text and '"fe80::1%%eth0"' in text
     assert "WantedBy=multi-user.target" in text and "User=root" not in text
+
+
+def test_a_port_that_was_opened_for_this_computer(here, capsys):
+    here.install()
+    for wrong in (["--port", "0"], ["--known-as", "192.0.2.7:40123"], ["--port", "3399", "--known-as", "192.0.2.7"],
+                  ["--port", "3399", "--known-as", "home.example:40123"]):
+        assert cli.main(["hub", "join", "hub.example", "c0de", *wrong]) == 2
+    assert not here.calls.exists() and not hub._here()
+    assert cli.main(["hub", "join", "hub.example", "c0de", "--port", "3391", "--known-as", "[2001:db8::7]:40123"]) == 0
+    unit = (linux.user_units() / hub.UNIT).read_text(encoding="utf-8")
+    assert f'"{hub.OURS}" "--port" "3391" "--known-as" "2001:db8::7" "40123" "computer"' in unit
+    assert '"hub.example" "3395" "127.0.0.1" "3388"' in unit
+    assert "straight to each other" in capsys.readouterr().out
+    # it stays when the server moves to another port
+    assert hub._open(hub._here()[1]) == ["--port", "3391", "--known-as", "2001:db8::7", "40123"]

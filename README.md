@@ -123,8 +123,10 @@ is on, the same switch lets the server in.
 ## Reach it by an ID, through a hub of your own (Linux, a preview)
 
 No VPN, no address to remember and no router settings at the computer you reach. One of your Linux
-computers runs the hub; the others must be able to reach its UDP port 3395 (behind a router at home,
-open that one port there). Everything goes through the hub, and the network must let UDP through.
+computers runs the hub; the others must be able to reach its port 3395 (behind a router at home,
+open that one port there, for UDP and TCP). Where their networks allow it, the two computers then talk
+straight to each other; where not, the hub carries everything, sealed. A network that lets no UDP
+through works too, over TCP.
 
 ```
 uvx rdp-kit-server hub                         # on the hub's computer: runs the hub until you close it
@@ -335,7 +337,7 @@ UDP 不能穿过 SSH 隧道，所以网页只在浏览器能通过 UDP 到达的
 
 ## 用 ID 连接，通过你自己的 hub（Linux，预览版）
 
-不需要 VPN，不用记地址，被连接的电脑也不用改路由器设置。你的一台 Linux 电脑运行 hub（中转站），其他设备必须能访问它的 UDP 端口 3395（如果它在家用路由器后面，请在那里开放这一个端口）。所有数据都经过 hub，网络必须允许 UDP。
+不需要 VPN，不用记地址，被连接的电脑也不用改路由器设置。你的一台 Linux 电脑运行 hub（中转站），其他设备必须能访问它的端口 3395（如果它在家用路由器后面，请在那里开放这一个端口，UDP 和 TCP 都要）。网络允许时，两台电脑直接相连；不允许时，由 hub 转发，内容全程加密。不允许 UDP 的网络也可以用，走 TCP。
 
 ```
 uvx rdp-kit-server hub                         # 在 hub 电脑上：运行 hub，直到你关闭它
@@ -468,7 +470,7 @@ UDPはSSHトンネルを通らないので、ページがWebTransportを使う�
 
 ## ID で接続する：自分のハブを通して（Linux、プレビュー版）
 
-VPN も、アドレスを覚えることも、接続先のコンピューター側でのルーター設定も要りません。Linux コンピューターの 1 台でハブを動かします。ほかの機器から、その UDP ポート 3395 に届く必要があります（家庭用ルーターの内側にある場合は、そこでこのポートを 1 つだけ開けます）。通信はすべてハブを通り、ネットワークが UDP を通す必要があります。
+VPN も、アドレスを覚えることも、接続先のコンピューター側でのルーター設定も要りません。Linux コンピューターの 1 台でハブを動かします。ほかの機器から、そのポート 3395 に届く必要があります（家庭用ルーターの内側にある場合は、そこでこのポートを 1 つだけ、UDP と TCP の両方で開けます）。ネットワークが許せば 2 台は直接つながり、許さなければハブが中継します。中身はずっと暗号化されたままです。UDP を通さないネットワークでも、TCP で使えます。
 
 ```
 uvx rdp-kit-server hub                         # ハブのコンピューターで：閉じるまでハブを動かす
@@ -655,7 +657,7 @@ laisse entrer le serveur.
 
 ## S'y connecter par un ID, à travers votre propre hub (Linux, version préliminaire)
 
-Pas de VPN, pas d'adresse à retenir, aucun réglage de routeur du côté de l'ordinateur à joindre. Un de vos ordinateurs Linux fait tourner le hub ; les autres doivent pouvoir atteindre son port UDP 3395 (derrière un routeur à la maison, ouvrez-y ce seul port). Tout passe par le hub, et le réseau doit laisser passer l'UDP.
+Pas de VPN, pas d'adresse à retenir, aucun réglage de routeur du côté de l'ordinateur à joindre. Un de vos ordinateurs Linux fait tourner le hub ; les autres doivent pouvoir atteindre son port 3395 (derrière un routeur à la maison, ouvrez-y ce seul port, en UDP et en TCP). Quand leurs réseaux le permettent, les deux ordinateurs se parlent directement ; sinon le hub transporte tout, chiffré de bout en bout. Un réseau qui bloque l'UDP convient aussi, en TCP.
 
 ```
 uvx rdp-kit-server hub                         # sur l'ordinateur du hub : le hub tourne jusqu'à ce que vous le fermiez

@@ -18,6 +18,7 @@ anybody is logged in), beside a user-unit server a user unit, which needs no roo
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
 import re
@@ -34,7 +35,8 @@ from rdp_kit_server.util import Stop, is_admin, run, run_as_admin, say
 
 NAME = "freerdp-session-hub"
 UNIT = "rdp-kit-hub.service"
-PORT = 3395  # UDP; 3390 is the web gateway in our READMEs, 3388 is the server's and 3389 the system's own RDP server's
+# UDP and TCP; 3390 is the web gateway in our READMEs, 3388 is the server's and 3389 the system's own RDP server's
+PORT = 3395
 OURS = f"{TOOL} hub"
 STATE = Path("/var/lib/rdp-kit-hub")  # StateDirectory= of the system unit
 NONE_HERE = "this version of rdp-kit-server has no session hub for this computer (Linux only for now)."
@@ -155,8 +157,9 @@ def cmd_start(args) -> int:
     if lock is None:
         raise Stop("your hub runs already on this computer")
     os.set_inheritable(lock, True)
-    say(f"The hub takes UDP port {args.port}, and runs until you close it (Ctrl-C). The other computers must be able "
-        "to reach that port: behind a router at home, open this one port there.")
+    say(f"The hub takes port {args.port}, and runs until you close it (Ctrl-C). The other computers must be able "
+        "to reach that port: behind a router at home, open this one port there, for UDP and for TCP. (UDP alone "
+        "works too, except for a device in a network that lets no UDP through.)")
     say(f"To let a device in, in another window: {OURS} invite computer")
     say(f"                                   or: {OURS} invite app")
     sys.stdout.flush()
@@ -221,9 +224,34 @@ def _target(record: rec.Record) -> tuple[str, int]:
     return host, where.port
 
 
+def _open(info: dict) -> list[str]:
+    """For the direct line: the port that somebody opened for this computer, and where the others reach it."""
+    words = ["--port", str(info["own_port"])] if info.get("own_port") else []
+    return words + (["--known-as", *map(str, info["known_as"])] if info.get("known_as") else [])
+
+
+def _open_words(args) -> tuple[int | None, list | None]:
+    """--port and --known-as of `hub join`, checked."""
+    if args.own_port is not None and not 0 < args.own_port < 65536:
+        raise Stop("--port: a port is a number from 1 to 65535")
+    if not args.known_as:
+        return args.own_port, None
+    if not args.own_port:
+        raise Stop("--known-as goes with --port: the port of this computer that the other one leads to")
+    host, _, port = args.known_as.rpartition(":")
+    host = host.removeprefix("[").removesuffix("]")
+    try:
+        ipaddress.ip_address(host)
+        if not 0 < int(port) < 65536:
+            raise ValueError
+    except ValueError:
+        raise Stop(f"--known-as {args.known_as}: an address and a port, as 192.0.2.7:40123") from None
+    return args.own_port, [host, int(port)]
+
+
 def unit_text(scope: str, info: dict, server: tuple[str, int]) -> str:
-    words = [str(_installed(scope)), "--ours", OURS, "computer", str(_folder(scope)), info["hub"], str(info["port"]),
-             server[0], str(server[1])]
+    words = [str(_installed(scope)), "--ours", OURS, *_open(info), "computer", str(_folder(scope)), info["hub"],
+             str(info["port"]), server[0], str(server[1])]
     # systemd's own quoting: % is a specifier, $ a variable
     command = " ".join('"' + w.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
                        for w in words)
@@ -262,6 +290,7 @@ def _as_owner(scope: str, inner: list[str], why: str) -> int:
 def cmd_join(args) -> int:
     _bundled()
     place(args.hub)  # a mistake is said before a password is asked
+    _open_words(args)
     if had := _here():
         raise Stop(f"this computer is in a hub already: {had[1]['hub']}, as {had[1]['label']}. "
                    f"To leave it: {OURS} leave")
@@ -273,6 +302,8 @@ def cmd_join(args) -> int:
         raise Stop(f"the server installed here is from before the hub. Update it first: {TOOL} install")
     _target(records[0])
     name = ["--no-name"] if args.no_name else [f"--name={args.name}"] if args.name else []
+    name += [f"--port={args.own_port}"] if args.own_port else []
+    name += [f"--known-as={args.known_as}"] if args.known_as else []
     return _as_owner(scope, ["join", args.hub, args.code, *name],
                      f"join this computer to the hub and start its helper with the computer ({_unit(scope)})")
 
@@ -280,6 +311,8 @@ def cmd_join(args) -> int:
 def _join(args) -> int:
     scope, (host, port) = args.scope, place(args.hub)
     info = {"hub": host, "port": port}
+    own, known = _open_words(args)
+    info |= ({"own_port": own} if own else {}) | ({"known_as": known} if known else {})
     server = _target(_record(scope))
     folder = _folder(scope)
     fresh = not folder.exists()
@@ -303,6 +336,8 @@ def _join(args) -> int:
     say(f"A helper ({UNIT}) keeps this computer's line to the hub; it starts "
         + ("with the computer. " if scope == "system" else "when you log in. ")
         + "Nothing was opened on your router.")
+    say("Where the network allows it, the other device and this computer talk straight to each other; else the hub "
+        "carries it, sealed. On the straight way each of the two sees the other's network address.")
     say(f"To undo all this: {OURS} leave")
     return 0
 
@@ -442,7 +477,8 @@ def checks() -> list[Check]:
             return [Check("hub", FIX, f"{who}, but the hub no longer knows it",
                           f"{OURS} leave, then ask whoever runs the hub for a new code")]
         return [Check("hub", FIX, f"{who}, but the hub does not answer its helper",
-                      "check the network: the hub needs UDP; if others can reach it, ask whoever runs it")]
+                      "check the network: the hub needs UDP or TCP to its port; if others can reach it, ask whoever "
+                      "runs it")]
     return [Check("hub", OK, f"{who}; its helper ({UNIT}) runs")]
 
 
@@ -453,7 +489,7 @@ def add_parser(sub) -> None:
     text = "reach your computers by an ID or a name, through a hub of your own (Linux, a preview)"
     h = sub.add_parser("hub", help=text, allow_abbrev=False,
                        description=f"{text}. Without a word after it, it runs a hub on this computer.")
-    h.add_argument("--port", type=int, default=PORT, help=f"the hub's UDP port ({PORT})")
+    h.add_argument("--port", type=int, default=PORT, help=f"the hub's port, UDP and TCP ({PORT})")
     h.add_argument("--bind", default="::" if Path("/proc/net/if_inet6").exists() else "0.0.0.0", metavar="ADDRESS",
                    help="the address it listens on (default: every address of this computer)")
     h.set_defaults(run=cmd_start)
@@ -471,6 +507,11 @@ def add_parser(sub) -> None:
     names = j.add_mutually_exclusive_group()
     names.add_argument("--name", help="the name the others see (default: this computer's host name)")
     names.add_argument("--no-name", action="store_true", help="no name, only the ID")
+    j.add_argument("--port", type=int, dest="own_port", metavar="PORT",
+                   help="a port of this computer that you opened for it at the router, UDP and TCP: the others then "
+                   "reach it straight, without the hub (not needed: most find each other)")
+    j.add_argument("--known-as", metavar="ADDRESS:PORT",
+                   help="where the others reach that port, when the provider gave you another one")
     j.set_defaults(run=cmd_join)
     n = what.add_parser("name", help="another name for this computer", allow_abbrev=False)
     n.add_argument("name", nargs="?")
@@ -488,5 +529,7 @@ def run_inner(argv: list[str]) -> int:
     p.add_argument("--scope", choices=["system", "user"], required=True)
     p.add_argument("--name")
     p.add_argument("--no-name", action="store_true")
+    p.add_argument("--port", type=int, dest="own_port")
+    p.add_argument("--known-as")
     args = p.parse_args(argv)
     return {"join": _join, "name": _name, "leave": _leave, "uninstall": _uninstall}[args.action](args)
