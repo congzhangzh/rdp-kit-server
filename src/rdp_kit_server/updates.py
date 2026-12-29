@@ -410,7 +410,7 @@ def _aside(prefix: Path) -> Path:
     """Where the old version of the tool in prefix waits: beside uv's folder of tools (a folder more in
     there makes uv's own commands complain), or in it when that is another disk."""
     above = prefix.parent.parent
-    if above.stat().st_dev == prefix.stat().st_dev and os.access(above, os.W_OK):
+    if above.stat().st_dev == prefix.parent.stat().st_dev and os.access(above, os.W_OK):
         return above / f".{prefix.name}-before"
     return prefix.parent / f"{prefix.name}-before"
 

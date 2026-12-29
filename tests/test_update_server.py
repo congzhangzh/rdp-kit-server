@@ -120,6 +120,27 @@ def test_where_it_cant_go_back_or_came_another_way_only_the_command_is_shown(mon
     assert "To update: " in capsys.readouterr().out
 
 
+@linux_only
+@pytest.mark.parametrize("uv_can", [True, False], ids=["uv goes on", "uv then fails"])
+def test_ctrl_c_or_a_closed_terminal_while_the_command_is_replaced(server, uv_can):
+    """At the worst moment: uv has taken the old command away, the new one is not there yet. With its launcher
+    still there uv refuses then ("Executable already exists")."""
+    server.publish(NEW, server.changed)
+    uv, launcher = server.folder / "uv", server.folder / "bin" / updates.NAME
+    uv.write_text(f"""#!/bin/sh
+if [ "$1 $2" = "tool install" ]; then
+    rm -rf "$UV_TOOL_DIR/{updates.NAME}" {f"'{launcher}'" if uv_can else ""}
+    kill -INT $PPID; kill -HUP $PPID; kill -TERM $PPID
+fi
+exec '{server.env["UV"]}' "$@"
+""", encoding="utf-8")
+    uv.chmod(0o755)
+    server.env["UV"] = str(uv)
+    done = server.run("update")
+    assert done.returncode == (0 if uv_can else 1), done.stdout + done.stderr
+    assert server.version() == (NEW if uv_can else HAVE)
+
+
 # --- install --go-back: the new server has to answer --------------------------------------------------
 
 # systemd, as far as an update sees it: "running" is a file; a transient unit is a process of its own

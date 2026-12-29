@@ -230,8 +230,9 @@ def update() -> int:
         if kind == updates.UVX:  # the next plain `uvx rdp-kit-server` is the new version too
             updates.fetched(newer, folder)
         else:
-            updates.put(newer, folder, Path(sys.prefix), __version__)
-            updates.settled(Path(sys.prefix))
+            with outlast("SIGHUP", "SIGTERM"):  # for a moment there is no program here, only the old one aside
+                updates.put(newer, folder, Path(sys.prefix), __version__)
+                updates.settled(Path(sys.prefix))
         return 0
     except (updates.Failed, OSError) as e:
         say(f"Not updated: {e}.{untouched}" if untouched.startswith(" Nothing") else f"{e}.{untouched}")
@@ -321,11 +322,11 @@ class _Said:
 
 
 @contextmanager
-def outlast():
+def outlast(*more: str):
     """The keys of a terminal reach every process in it: the one that waits for the install must not end
     (and take the install's own folder away) while that one works. Handlers, not SIG_IGN: what is started
-    here gets the default again, and decides for itself."""
-    keys = [k for name in ("SIGINT", "SIGQUIT") if (k := getattr(signal, name, None))]
+    here gets the default again, and decides for itself. more: what else must not end this program."""
+    keys = [k for name in ("SIGINT", "SIGQUIT", *more) if (k := getattr(signal, name, None))]
     kept = {k: signal.signal(k, lambda *_: None) for k in keys}
     try:
         yield
