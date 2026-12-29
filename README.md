@@ -199,7 +199,7 @@ It removes exactly what install added (it kept a record), nothing else.
   briefly disconnects connected clients; their sessions stay, and they can reconnect at once. install asks first when
   clients are connected. New settings reach a user's session the next time its server starts: at the next connection for
   a user with no client connected, after signing out for the others. If an older setting file of yours would stop the
-  new options from working, install asks before moving it aside, and uninstall puts it back.
+  new options from working, install asks before moving it aside, and uninstall puts it back; `update` leaves it.
 - **Updating safely.** To see what an update would change, without changing anything:
   `uvx rdp-kit-server install --dry-run` (no administrator rights needed). On Linux and Windows every update keeps the
   version before it; on macOS not yet: there `rollback` prints the command that installs the earlier version.

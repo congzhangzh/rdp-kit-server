@@ -393,21 +393,30 @@ def asks() -> bool:
         return False
 
 
-def _pinning_dropin(record: rec.Record, path: Path, unit: str, system: bool) -> None:
-    """A drop-in that sets ExecStart=: in a terminal, install asks to move it aside (the release
-    manager, 2026-12-01), records the move, and uninstall puts it back; otherwise, or on "n",
-    the hint, and the file stays as it is. Never moved without asking."""
-    if asks():
+def _may_move(path: Path) -> bool:
+    try:
+        answer = input(f"Move it aside to {_aside(path)}? [Y/n] ").strip().lower()
+    except EOFError:
+        answer = "n"
+    return answer in ("", "y", "yes")
+
+
+def _asks_to_move() -> bool:
+    """`update` never moves a drop-in, so it asks nothing: every setting stays as it is, the address in that
+    file too, which may be the one way to this computer for the person who types."""
+    return asks() and not goback.asked
+
+
+def settle_pinning(p: Plan) -> set[Path]:
+    """The other drop-ins that set ExecStart=: in a terminal, install asks to move each aside (the release
+    manager, 2026-12-01), before it stops the server: a question may stay without an answer. Returns the
+    ones agreed to: moved later, recorded, and uninstall puts them back. Never moved without asking."""
+    agreed = set()
+    for path in [d for d in p.dropins if d not in {one[0] for one in p.doomed}] if _asks_to_move() else []:
         say(f"A drop-in {path} pins the server's arguments, so the switches would do nothing.")
-        try:
-            answer = input(f"Move it aside to {_aside(path)}? [Y/n] ").strip().lower()
-        except EOFError:
-            answer = "n"
-        if answer in ("", "y", "yes"):
-            _move_aside(record, path)
-            return
-    say(f"!! {pinning_text(path)}. To retire it by hand, when no one is connected: "
-        f"{retire_command(path, unit, system)}")
+        if _may_move(path):
+            agreed.add(path)
+    return agreed
 
 
 def _aside(path: Path) -> Path:
@@ -513,17 +522,13 @@ def refusal(path: Path, program: str, ours: bool, unit: str, system: bool) -> st
 def settle_doomed(p: Plan) -> set[Path]:
     """Before apply changes anything: each drop-in whose program won't be there afterwards is
     moved aside on a person's yes (asked in a terminal; the default is yes); otherwise (no
-    terminal: a script, CI, sudo without one; or "n") the install is refused. Returns the drop-ins
+    terminal: a script, CI, sudo without one; `update`; or "n") the install is refused. Returns the drop-ins
     agreed to: moved later, where install moves drop-ins, so uninstall puts them back."""
     agreed = set()
     for path, program, ours in p.doomed:
-        if asks():
+        if _asks_to_move():
             say(f"A drop-in {doomed_text(path, program, ours)}: the server could not start with it.")
-            try:
-                answer = input(f"Move it aside to {_aside(path)}? [Y/n] ").strip().lower()
-            except EOFError:
-                answer = "n"
-            if answer in ("", "y", "yes"):
+            if _may_move(path):
                 agreed.add(path)
                 continue
         raise Stop(refusal(path, program, ours, p.unit, p.scope == "system"))
@@ -1065,7 +1070,7 @@ def _apply(p: Plan) -> rec.Record:
         return p.old
     mode, scope, opt, units, unit, server, old = p.mode, p.scope, p.opt, p.units, p.unit, p.server, p.old
     listen, udp, chosen = p.listen, p.udp, p.chosen
-    agreed = settle_doomed(p)  # first: a refusal here changes nothing
+    agreed = settle_doomed(p) | settle_pinning(p)  # first: a refusal here changes nothing
     unrecorded = bool(old) and old.udp_off is None  # read before the record changes
     if p.hand:  # the kit's own install by hand: replaced now, after every other check
         hand_install(opt, units / unit, mode)  # no client since the plan
@@ -1191,7 +1196,8 @@ def _apply(p: Plan) -> rec.Record:
         if path in agreed:
             _move_aside(record, path)
         else:
-            _pinning_dropin(record, path, unit, scope == "system")
+            say(f"!! {pinning_text(path)}. To retire it by hand, when no one is connected: "
+                f"{retire_command(path, unit, scope == 'system')}")
     # before the server starts: it opens "FreeRDP Camera" at its start
     # the user unit's camera is set up by its own step with root rights (camera_step), before this
     if p.camera_on and mode == "sesman":

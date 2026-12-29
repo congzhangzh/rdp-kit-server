@@ -487,6 +487,57 @@ def test_the_keys_reach_the_one_that_waits_too():
     assert done.stdout.split() == ["True", "0"], done.stderr
 
 
+# --- a drop-in that sets ExecStart= -------------------------------------------------------------------
+
+
+def pinned(box, program="/bin/sh", port=3388):
+    """The administrator's own command line, with the address people reach this computer at."""
+    pin = box.unit.with_name(f"{box.unit.name}.d") / "pin.conf"
+    pin.parent.mkdir(parents=True)
+    pin.write_text(f"[Service]\nExecStart=\nExecStart={program} /bind-address:127.0.0.2 /port:{port}\n",
+                   encoding="utf-8")
+    return pin
+
+
+@linux_only
+@pytest.mark.parametrize("kept", [True, False], ids=["its program stays", "its program goes"])
+def test_update_asks_nothing_about_a_drop_in_and_leaves_it(old, monkeypatch, capsys, kept):
+    """A question while the server is stopped waited until the guard ended the good update, and a yes could
+    take away the one address the person who types comes in at."""
+    gone = old.linux.user_opt() / "bin" / "x-old"
+    gone.write_text("", encoding="utf-8")
+    pin = pinned(old, "/bin/sh" if kept else gone)
+    text = pin.read_bytes()
+    monkeypatch.setattr(old.linux, "asks", lambda: True)
+    assert go() == (0 if kept else 2)
+    out = capsys.readouterr().out
+    assert list(pin.parent.iterdir()) == [pin] and pin.read_bytes() == text and left(old) == []
+    if kept:
+        assert rec.load(old.tmp / "user").tool_version == NEW and f"!! {pin} sets ExecStart= itself" in out
+    else:  # the server is never stopped
+        assert as_it_was(old) and "Nothing has been changed. Retire it by hand" in out
+        assert not (old.tmp / "fake-bin" / "log").exists()
+
+
+@linux_only
+def test_killed_at_any_step_the_drop_in_is_where_it_was(old, monkeypatch):
+    def kill(step, number, at):
+        if number == at:
+            os.kill(os.getpid(), signal.SIGKILL)
+
+    pin = pinned(old)
+    monkeypatch.setattr(old.linux, "asks", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda *_: "y")
+    put_down(old)
+    _, steps = child(old, 0, kill)
+    for at in range(3, steps + 1, 5):
+        put_down(old)
+        code, _ = child(old, at, kill)
+        settle(old)
+        assert code == -signal.SIGKILL and list(pin.parent.iterdir()) == [pin], f"step {at} of {steps}"
+        assert as_it_was(old) or rec.load(old.tmp / "user").tool_version == NEW, f"step {at} of {steps}"
+
+
 # --- who answers ----------------------------------------------------------------------------------
 
 

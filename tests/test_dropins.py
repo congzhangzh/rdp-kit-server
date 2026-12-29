@@ -254,3 +254,16 @@ def test_the_program_a_drop_in_starts(tmp_path, box):
                        ("ExecStart=bare-name\n", None), ("ExecStart=%h/p\n", None), ("ExecStart=\n", None)):
         pin.write_text(text, encoding="utf-8")
         assert linux.dropin_program(pin) == want, text
+
+
+@linux_only
+def test_install_by_hand_asks_before_it_stops_the_server(box, monkeypatch):
+    """A question while the server is stopped locks out who can't answer it: the terminal may be gone."""
+    linux = box.linux
+    pin, _ = _x_old(box, monkeypatch, stays=True)
+    monkeypatch.setattr(linux, "asks", lambda: True)
+    asked = []
+    monkeypatch.setattr("builtins.input", lambda prompt: asked.append([c for c in box.ran if "stop" in c]) or "y")
+    record = linux.install("sesman", None, box.server, video={"hevc": False})
+    assert asked == [[]] and [c for c in box.ran if "stop" in c]
+    assert not pin.exists() and [i for i in record.items if i["kind"] == "dropin-moved"]
