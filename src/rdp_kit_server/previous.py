@@ -15,6 +15,7 @@ app itself; the A1 question about the Mac's permissions is still open).
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -28,7 +29,7 @@ from pathlib import Path
 from rdp_kit_server import TOOL, __version__
 from rdp_kit_server import record as rec
 from rdp_kit_server.bundle import manifest_version
-from rdp_kit_server.util import Stop, remove_tree, replace
+from rdp_kit_server.util import NEW, Stop, remove_tree, replace
 
 # the first rdp-kit-server that keeps the previous version at an update (the product owner's
 # "from version <V> on"); set to that release's tag in its notes commit
@@ -122,6 +123,8 @@ def keep(record_folder: Path, server_folder: Path, old_bytes: bytes, service: by
     if not (server_folder / rec.MARKER).exists():
         return False
     kept_server = server_of(server_folder)
+    with contextlib.suppress(OSError):
+        kept_server.rmdir()  # only an empty one goes: the very end of a removal that was cut off
     if kept_server.exists() and not remove_tree(kept_server):
         raise Stop(f"{kept_server} is there, and rdp-kit-server did not put it there: move it away, then "
                    f"run {TOOL} install again")
@@ -212,9 +215,9 @@ def swap(live: Path, kept: Path) -> None:
         replace(middle, kept)
 
 
-def write_back(kept: Kept, live_bytes: bytes, live_service: bytes, live: rec.Record, record_path: Path) -> None:
-    """After the swap: previous/ holds the newer version (so `rollback` again goes forward), and the
-    kept record comes back byte for byte."""
+def prepare_back(kept: Kept, live_bytes: bytes, live_service: bytes, live: rec.Record) -> Path:
+    """What write_back puts in place, written beside it: all that needs room on the disk, before the server
+    is stopped. previous/ will hold the newer version, so `rollback` again goes forward."""
     facts = json.loads((kept.folder / KEPT).read_text(encoding="utf-8"))
     name = facts["service"]
     facts.update({"kept_server": live.server_version, "kept_kit": live.kit_release, "kept_tool": live.tool_version,
@@ -222,18 +225,29 @@ def write_back(kept: Kept, live_bytes: bytes, live_service: bytes, live: rec.Rec
                   "since": time.strftime("%Y-%m-%d %H:%M:%S %z"), "by": __version__})
     fresh = kept.folder.with_name(kept.folder.name + ".new")
     shutil.rmtree(fresh, ignore_errors=True)
-    fresh.mkdir(parents=True)
-    _write(fresh / RECORD, live_bytes)
-    _write(fresh / name, live_service)
-    _write(fresh / KEPT, (json.dumps(facts, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    try:
+        fresh.mkdir(parents=True)
+        _write(fresh / RECORD, live_bytes)
+        _write(fresh / name, live_service)
+        _write(fresh / KEPT, (json.dumps(facts, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    except OSError:
+        shutil.rmtree(fresh, ignore_errors=True)
+        raise
+    return fresh
+
+
+def write_back(kept: Kept, fresh: Path, record_path: Path) -> None:
+    """After the swap: the kept record comes back byte for byte (its own file, renamed), and
+    prepare_back's notes take the place of the old ones."""
+    os.replace(kept.folder / RECORD, record_path)
     shutil.rmtree(kept.folder)
     os.replace(fresh, kept.folder)
-    _write(record_path, kept.record_bytes)
 
 
 def remove(record_folder: Path, server_folder: Path) -> list[str]:
     """Uninstall: the kept server folder (only with install's marker) and previous/. The lines to say."""
     said = []
+    shutil.rmtree(server_folder.with_name(server_folder.name + NEW), ignore_errors=True)  # of an update cut off
     kept_server = server_of(server_folder)
     if remove_tree(kept_server):
         said.append(f"== removed {kept_server} (the kept previous version)")

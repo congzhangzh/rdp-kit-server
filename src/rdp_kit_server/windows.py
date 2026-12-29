@@ -476,7 +476,7 @@ def plan(mode: str, port: int, server: Server, headless_user: str | None = None,
             raise Stop(f"something already listens on {listen.text()}. Stop it, or choose another "
                        f"port: {TOOL} install --port <port> (never 3389)")
     kept = previous.server_of(target)
-    if old and kept.exists() and not (kept / rec.MARKER).exists():
+    if old and kept.exists() and not (kept / rec.MARKER).exists() and any(kept.iterdir()):
         raise Stop(f"{kept} is there, and rdp-kit-server did not put it there: move it away, then "
                    f"run {TOOL} install again")
     quic_on = direct.choose(old, options_of(command) if command else None, listen,
@@ -694,6 +694,10 @@ def rollback(b: Back) -> rec.Record:
         say(b.warning)
     if b.clients:
         previous.going_back_ok(b.clients)
+    try:  # what needs room on the disk, before the stop
+        notes = previous.prepare_back(b.kept, b.live_bytes, b.live_command.encode("utf-8"), b.live)
+    except OSError as e:
+        raise Stop(f"{e}\n{previous.NOTHING}") from e
     say(f"== Stopping the server and bringing back FreeRDP {kept.server_version} (kit {kept.kit_release})…")
     if service_exists():
         remove_service(target / "freerdp-shadow-service.exe")
@@ -712,7 +716,7 @@ def rollback(b: Back) -> rec.Record:
         _open_firewall(scratch, lis.of(kept), kept.udp, kept.quic)
         scratch.path.unlink(missing_ok=True)
     since = b.kept.since.split(" ")[0] or "?"
-    previous.write_back(b.kept, b.live_bytes, b.live_command.encode("utf-8"), b.live, b.live.path)
+    previous.write_back(b.kept, notes, b.live.path)
     say(f"== Your saved choices from {since} are back. FreeRDP {b.live.server_version} is kept: `{TOOL} rollback` "
         "again brings it back.")
     where = lis.of(kept)

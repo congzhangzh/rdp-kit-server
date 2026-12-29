@@ -85,17 +85,49 @@ def wait_listens(port: int, seconds: float, host: str = "127.0.0.1") -> bool:
     return listens(port, host)
 
 
-def copy_server(source: Path, target: Path) -> None:
-    """The server's folder copied to target (replacing it if install made it),
-    with install's marker in it."""
+NEW = ".rdp-kit-server-new"
+
+
+def write_whole(path: Path, data: bytes) -> None:
+    """path with this content, or as it was: never half a file, on a full disk or at a power cut."""
+    fresh = path.with_name(path.name + NEW)
+    try:
+        with fresh.open("wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        if sys.platform != "win32":
+            os.chmod(fresh, 0o644)
+        os.replace(fresh, path)
+    except BaseException:
+        fresh.unlink(missing_ok=True)
+        raise
+
+
+def copy_beside(source: Path, target: Path) -> Path:
+    """The server's folder copied beside target, with install's marker in it: what takes room and time,
+    done while the old server still runs. Nothing is left of a copy that fails (a full disk)."""
     if target.exists() and not (target / MARKER).exists():
         raise Stop(f"{target} is there and rdp-kit-server did not put it there")
-    fresh = target.with_name(target.name + ".rdp-kit-server-new")
+    fresh = target.with_name(target.name + NEW)
     if fresh.exists():
         shutil.rmtree(fresh)
-    copy_plain(source, fresh)
-    (fresh / MARKER).write_text("installed by rdp-kit-server; its uninstall removes this folder\n",
-                                encoding="utf-8")
+    try:
+        copy_plain(source, fresh)
+        (fresh / MARKER).write_text("installed by rdp-kit-server; its uninstall removes this folder\n",
+                                    encoding="utf-8")
+    except BaseException:
+        shutil.rmtree(fresh, ignore_errors=True)
+        raise
+    return fresh
+
+
+def copy_server(source: Path, target: Path) -> None:
+    """The server's folder copied to target (replacing it if install made it)."""
+    put_in_place(copy_beside(source, target), target)
+
+
+def put_in_place(fresh: Path, target: Path) -> None:
     if target.exists():
         remove_tree(target)
     os.replace(fresh, target)
@@ -146,13 +178,25 @@ def replace(source: Path, target: Path) -> None:
 
 
 def remove_tree(path: Path) -> bool:
-    """A folder install made (it holds the marker); anything else is left alone."""
+    """A folder install made (it holds the marker); anything else is left alone. The marker goes last: what
+    a cut off command left of it is still known as ours, and the next one can clear it away."""
     if not path.exists():
         return False
     if not (path / MARKER).exists():
         say(f"   kept {path}: it has no {MARKER}, so rdp-kit-server did not make it")
         return False
-    when_free(lambda: shutil.rmtree(path) if path.exists() else None)
+
+    def clear() -> None:
+        if not path.exists():
+            return
+        for entry in [] if path.is_symlink() else list(path.iterdir()):
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            elif entry.name != MARKER:
+                entry.unlink()
+        shutil.rmtree(path)
+
+    when_free(clear)
     return True
 
 

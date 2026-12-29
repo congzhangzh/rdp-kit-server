@@ -26,11 +26,15 @@ class FakeReleases:
         self.requests, self.headers = [], []
         self.answers = {}  # path -> something for JSON, bytes, or an int: that status
         self.cut = 0  # bytes of the promised length that never come
-        cert, private = folder / "cert.pem", folder / "key.pem"
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj",
-                        "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", str(private),
-                        "-out", str(cert)], check=True, capture_output=True)
-        self.cert = cert
+        cert, private, ca, ca_key = (folder / n for n in ("cert.pem", "key.pem", "ca.pem", "ca-key.pem"))
+        new = ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"]
+        for command in ([*new, "-subj", "/CN=test ca", "-addext", "keyUsage=critical,keyCertSign",
+                         "-keyout", ca_key, "-out", ca],
+                        [*new, "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1", "-addext",
+                         "basicConstraints=critical,CA:FALSE", "-CA", ca, "-CAkey", ca_key, "-keyout", private,
+                         "-out", cert]):
+            subprocess.run([str(c) for c in command], check=True, capture_output=True)
+        self.cert = ca
         fake = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -47,8 +51,14 @@ class FakeReleases:
                 data = answer if isinstance(answer, bytes) else json.dumps(answer).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(data) + fake.cut))
+                self.send_header("Content-Type", "application/vnd.pypi.simple.v1+json" if "/simple/" in self.path
+                                 else "application/octet-stream")
+                self.send_header("Cache-Control", "max-age=600, public")
                 self.end_headers()
                 self.wfile.write(data)
+
+            def do_HEAD(self):
+                self.send_error(405)
 
             def log_message(self, *args):
                 pass

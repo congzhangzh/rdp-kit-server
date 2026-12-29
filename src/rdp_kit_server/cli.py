@@ -277,6 +277,8 @@ def cmd_install(args) -> int:
         say(why)
     inner = ["_do", "install", "--mode", mode, *(asked.inner_args() if asked else []),
              "--bundle", str(server.path), "--for-user", who]
+    if getattr(args, "go_back", False):
+        inner.append("--go-back")
     if headless_user:
         inner += ["--headless-user", headless_user]
     if args.udp is not None:  # neither: an update keeps what it has
@@ -360,7 +362,13 @@ def cmd_install(args) -> int:
         if mode == "sesman" and wants and who != "root" and not prestart.listed(who):
             why.insert(-1, f"put you on the session manager's pre-start list {prestart.FILE} (QUIC from the "
                            "first connect after a reboot; --disable-prestart leaves it)")
-        code = run_as_admin(inner, why)
+        if getattr(args, "go_back", False):
+            from rdp_kit_server import update
+
+            with update.outlast():
+                code = run_as_admin(inner, why)
+        else:
+            code = run_as_admin(inner, why)
     else:
         code = _do(_inner_parser().parse_args(inner[1:]))
     link_shown = code == direct.LINK_SHOWN
@@ -1001,6 +1009,11 @@ def _do(args) -> int:
         from pathlib import Path
         bundle.SERVER = Path(args.bundle)
     p = plat()
+    if args.action == "install" and args.go_back:  # `update`: the old server comes back when the new one is silent
+        from rdp_kit_server import update
+
+        args.go_back, args.log_to = False, None
+        return update.guarded(p, args.mode, lambda: _do(args))
     try:
         if args.action == "camera":  # Linux, a user-unit install's --enable-/--disable-camera
             p.camera_step(bool(args.camera), args.for_user)
@@ -1112,6 +1125,7 @@ def _inner_parser() -> argparse.ArgumentParser:
     inner.add_argument("--headless-user")
     inner.add_argument("--for-user")
     inner.add_argument("--end-sessions", action="store_true")
+    inner.add_argument("--go-back", action="store_true")
     inner.add_argument("--log-to")
     return inner
 
@@ -1276,11 +1290,13 @@ def parser() -> argparse.ArgumentParser:
     add_switches(i, with_help=True)
     i.add_argument("--dry-run", action="store_true",
                    help="show what install would change here, and change nothing (no administrator rights)")
+    # what `update` adds (and an older version's `update`, so it stays): update.guarded
+    i.add_argument("--go-back", action="store_true", help=argparse.SUPPRESS)
     i.epilog = "--socket and --bind/--port can't be used together."
     i.set_defaults(run=cmd_install)
-    up = sub.add_parser("update", help="is there a newer version? (--check); nobody is asked unless you do",
-                        allow_abbrev=False)
-    what = up.add_mutually_exclusive_group(required=True)
+    up = sub.add_parser("update", help="get the newest version, check it and put it here; every setting stays, and the "
+                        "server you have comes back by itself if the new one doesn't answer", allow_abbrev=False)
+    what = up.add_mutually_exclusive_group()
     what.add_argument("--check", action="store_true",
                       help="look once, change nothing: one question to GitHub for the list of our releases")
     what.add_argument("--auto", choices=["on", "off"],

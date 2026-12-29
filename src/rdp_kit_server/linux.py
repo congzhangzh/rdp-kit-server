@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from rdp_kit_server import TOOL, bundle, certpair, codecs, drive, previous, settings
+from rdp_kit_server import TOOL, bundle, certpair, codecs, drive, goback, previous, settings
 from rdp_kit_server import camera as cam
 from rdp_kit_server import congestion as cc
 from rdp_kit_server import firewall as fw
@@ -42,7 +42,19 @@ from rdp_kit_server import webtransport as wt
 from rdp_kit_server.bundle import Server, manifest_version
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, WARN, Check
 from rdp_kit_server.previous import BACK_FIRST, DRY_FIRST, DRY_LAST, DRY_NOW, UNTOUCHED
-from rdp_kit_server.util import Stop, copy_server, listens, remove_tree, run, say, wait_listens, which
+from rdp_kit_server.util import (
+    NEW,
+    Stop,
+    copy_beside,
+    listens,
+    put_in_place,
+    remove_tree,
+    run,
+    say,
+    wait_listens,
+    which,
+    write_whole,
+)
 
 SESMAN = "freerdp-shadow-sesman.service"
 USER_UNIT = "freerdp-shadow.service"
@@ -910,7 +922,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
             raise Stop(f"{why}. Stop it, or choose another: {TOOL} install --port <port> "
                        "(never 3389)" + (" or --socket <path>" if mode == "sesman" else ""))
     kept = previous.server_of(opt)
-    if old and kept.exists() and not (kept / rec.MARKER).exists():
+    if old and kept.exists() and not (kept / rec.MARKER).exists() and any(kept.iterdir()):
         raise Stop(f"{kept} is there, and rdp-kit-server did not put it there: move it away, then "
                    f"run {TOOL} install again")
     text = with_video(wt.with_web(qc.with_quic(with_udp(with_listen((server.path / unit).read_text(encoding="utf-8"),
@@ -1028,6 +1040,21 @@ def background_lines(p: Plan) -> list[str]:
 
 def apply(p: Plan) -> rec.Record:
     """Carry out what plan decided."""
+    goback.alone(p.folder / "install.json")
+    try:
+        return _apply(p)
+    finally:  # in its place by then, or of no use
+        shutil.rmtree(p.opt.with_name(p.opt.name + NEW), ignore_errors=True)
+
+
+def _own(tree: Path) -> None:
+    for path in [tree, *tree.rglob("*")]:
+        os.chown(path, 0, 0, follow_symlinks=False)
+        mode_bits = path.lstat().st_mode & 0o7777
+        os.chmod(path, mode_bits & ~0o022)
+
+
+def _apply(p: Plan) -> rec.Record:
     if p.unchanged and p.old:  # the same server and settings, running: no restart, nothing written
         if p.prestart_pending:  # but the pre-start list: the session manager re-reads it, no restart
             _prestart(p, p.old)
@@ -1060,6 +1087,12 @@ def apply(p: Plan) -> rec.Record:
             f"(kit {server.kit_release})")
         if mode != "sesman" or not keeps_clients((p.unit_now or b"").decode("utf-8", "replace")):
             disconnect_ok(lis.of(old))
+        # what takes time and room on the disk is done beside the old server while that still runs: an
+        # error there (a full disk) changes nothing
+        fresh = copy_beside(server.path, opt)
+        if mode == "sesman":
+            _own(fresh)
+        goback.before_stop(scope, p.folder / "install.json", opt, units / unit)
         run([*_systemd(scope), "stop", unit], check=False)
         was = lis.of(old)
         if was != listen:
@@ -1113,12 +1146,11 @@ def apply(p: Plan) -> rec.Record:
     opt.parent.mkdir(parents=True, exist_ok=True)
     for parent in created_parents:  # ~/.local/opt when it was not there
         done("emptydir", path=str(parent))
-    copy_server(server.path, opt)
-    if mode == "sesman":
-        for path in [opt, *opt.rglob("*")]:
-            os.chown(path, 0, 0, follow_symlinks=False)
-            mode_bits = path.lstat().st_mode & 0o7777
-            os.chmod(path, mode_bits & ~0o022)
+    if not old:
+        fresh = copy_beside(server.path, opt)
+        if mode == "sesman":
+            _own(fresh)
+    put_in_place(fresh, opt)
     relabel(opt)
     done("dir", path=str(opt))
 
@@ -1144,8 +1176,7 @@ def apply(p: Plan) -> rec.Record:
                 say(f"   {fm.RUNNING}")
     elif p.cc_asked and p.cc_asked != "system":
         say(cc.user_unit(p.cc_asked))
-    (units / unit).write_text(p.unit_text, encoding="utf-8")
-    os.chmod(units / unit, 0o644)
+    write_whole(units / unit, p.unit_text.encode("utf-8"))
     done("file", path=str(units / unit))
     done("unit", name=unit, scope=scope)
 
@@ -1217,6 +1248,7 @@ def _start(scope: str, unit: str, mode: str, listen: lis.Listen) -> None:
     run([*_systemd(scope), "daemon-reload"])
     # several installs in a row restart it often: systemd's start limit (5 in 10 s) would refuse
     run([*_systemd(scope), "reset-failed", unit], check=False, quiet=True)
+    goback.started()
     run([*_systemd(scope), "enable", "--now", unit])
     if mode == "sesman" and not _wait_listen(listen, 15):
         raise Stop(f"{unit} started but does not listen on {listen.text()}: "
@@ -1572,10 +1604,19 @@ def rollback(b: Back) -> rec.Record:
     """Root for sesman, the user for user-unit: the kept version back, the newer one kept in its place.
     What can fail comes before the swap: the listener, then the undo and the re-apply."""
     kept = b.kept.record
+    goback.alone(b.live.path)
     if b.warning:
         say(b.warning)
     if b.clients:
         previous.going_back_ok(b.clients)
+    try:  # all that needs room on the disk, before the stop
+        notes = previous.prepare_back(b.kept, b.live_bytes, b.live_unit, b.live)
+        unit_new = b.units / (b.unit + NEW)
+        unit_new.write_bytes(b.kept.service)
+        os.chmod(unit_new, 0o644)
+    except OSError as e:
+        (b.units / (b.unit + NEW)).unlink(missing_ok=True)
+        raise Stop(f"{e}\n{previous.NOTHING}") from e
     say(f"== Stopping the server and bringing back FreeRDP {kept.server_version} (kit {kept.kit_release})…")
     run([*_systemd(b.scope), "stop", b.unit], check=False)
     was, now = lis.of(b.live), lis.of(kept)
@@ -1583,6 +1624,8 @@ def rollback(b: Back) -> rec.Record:
         _remove_socket(was.socket)
         why = busy(now)
         if why:
+            unit_new.unlink()
+            shutil.rmtree(notes)
             run([*_systemd(b.scope), "start", b.unit], check=False)
             raise Stop(f"{why}: the kept version listens there. Stop that one, then {TOOL} rollback again.\n"
                        f"{previous.NOTHING}")
@@ -1591,10 +1634,9 @@ def rollback(b: Back) -> rec.Record:
         undo(item, b.live, False)
     reapply(b)  # before the server starts: it opens "FreeRDP Camera" at its start
     previous.swap(b.opt, b.kept.server)
-    (b.units / b.unit).write_bytes(b.kept.service)
-    os.chmod(b.units / b.unit, 0o644)
+    os.replace(unit_new, b.units / b.unit)
     since = b.kept.since.split(" ")[0] or "?"
-    previous.write_back(b.kept, b.live_bytes, b.live_unit, b.live, b.live.path)
+    previous.write_back(b.kept, notes, b.live.path)
     say(f"== Your saved choices from {since} are back. FreeRDP {b.live.server_version} is kept: `{TOOL} rollback` "
         "again brings it back.")
     if b.mode == "sesman":
@@ -1708,6 +1750,7 @@ def remove_previous(mode: str) -> list[str]:
     """Uninstall's last step: the kept version and its notes."""
     if mode not in ("sesman", "user-unit"):
         return []
+    goback.sweep(record_dir(mode) / "install.json")
     return previous.remove(record_dir(mode), OPT if mode == "sesman" else user_opt())
 
 
