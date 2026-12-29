@@ -787,6 +787,9 @@ def cmd_status(args) -> int:
     if not records:
         say(previous.STATUS_NONE)
         return 4
+    from rdp_kit_server import update
+
+    newer = update.Beside()  # asks nobody unless `update --auto on` was typed
     running, lines = p.status(records[0])
     start = p.start_line(records[0]) if hasattr(p, "start_line") else None
     if start:  # the product owner: the settings line in status too (item 9)
@@ -796,7 +799,14 @@ def cmd_status(args) -> int:
         lines.insert(at, settings.line(start[1], settings.system_name(sys.platform)))
     for line in lines:
         say(line)
+    newer.say()
     return 0 if running else 3
+
+
+def cmd_update(args) -> int:
+    from rdp_kit_server import update
+
+    return update.run(args)
 
 
 def cmd_link(args) -> int:
@@ -950,6 +960,10 @@ def cmd_uninstall(args) -> int:
             gone = desktop.undo_install(Path.home())
             if gone:
                 say(f"removed {gone} (install had chosen your desktop there)")
+    if worst == 0:
+        from rdp_kit_server import update
+
+        update.forget()
     return worst
 
 
@@ -1264,6 +1278,14 @@ def parser() -> argparse.ArgumentParser:
                    help="show what install would change here, and change nothing (no administrator rights)")
     i.epilog = "--socket and --bind/--port can't be used together."
     i.set_defaults(run=cmd_install)
+    up = sub.add_parser("update", help="is there a newer version? (--check); nobody is asked unless you do",
+                        allow_abbrev=False)
+    what = up.add_mutually_exclusive_group(required=True)
+    what.add_argument("--check", action="store_true",
+                      help="look once, change nothing: one question to GitHub for the list of our releases")
+    what.add_argument("--auto", choices=["on", "off"],
+                      help="on: status looks too, once a day and only at a terminal (off as it comes)")
+    up.set_defaults(run=cmd_update)
     r = sub.add_parser("rollback", help="go back to the version the last update replaced (Linux, Windows); "
                        "rollback again goes forward", allow_abbrev=False)
     r.add_argument("--dry-run", action="store_true", help="show what rollback would do, and change nothing")
