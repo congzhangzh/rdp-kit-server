@@ -393,7 +393,7 @@ def link_after_install(record: rec.Record, user: str) -> tuple[list[str], bool]:
 
 def cert_folder(mode: str, user: str | None = None) -> tuple[Path | None, bool]:
     """SYSTEM's folder with the certificate and key; only an administrator can look into it."""
-    return system_roaming() / "FreeRDP" / "shadow", False
+    return shadow_dir(), False
 
 
 SERVICE_FILE = "service.txt"  # previous/: the service's command line as it was

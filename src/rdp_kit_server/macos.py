@@ -153,7 +153,7 @@ def after_install(record: rec.Record, wait: float = 10.0) -> None:
 
 def cert_folder(mode: str, user: str | None = None) -> tuple[Path | None, bool]:
     """The daemon's server runs as root: the certificate and key are in root's home, for root's eyes only."""
-    return certpair.config_folder(Path(os.path.expanduser("~root"))), certpair.is_root()
+    return shadow_dir(), certpair.is_root()
 
 
 def record_dir(mode: str) -> Path:
@@ -414,14 +414,12 @@ def describe(p: Plan) -> list[str]:
 
 
 def root_home() -> Path:
-    import pwd
-
-    return Path(pwd.getpwuid(0).pw_dir)
+    return Path(os.path.expanduser("~root"))
 
 
 def shadow_dir() -> Path:
     """The daemon's server's own folder (root's): its TLS certificate, and its WebTransport certificates."""
-    return root_home() / ".config" / "freerdp" / "shadow"
+    return certpair.config_folder(root_home())
 
 
 def link(record: rec.Record, user: str) -> tuple[list[str], int]:
