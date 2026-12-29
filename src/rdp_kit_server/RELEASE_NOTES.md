@@ -6,6 +6,12 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261229.4
+
+- `rdp-kit-server update --check` says whether there is a newer version. `status` says it too, but only after you looked or turned it on with `update --auto on`. Off by default.
+- A server never shows another desktop: when the desktop it is for isn't there, it stops and says so.
+- How to update: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261229.3
 
 - The session hub (a preview for Linux): the two computers talk straight to each other where their networks allow it, over UDP or TCP; else the hub carries everything, sealed, as before. A network without UDP works too. If the hub is behind a router, open its port 3395 for TCP as well as UDP. `hub join --port <n>` uses a port you opened for this computer.
