@@ -14,6 +14,7 @@ from pathlib import Path
 
 from rdp_kit_server import DEFAULT_PORT, TOOL, __version__, bundle, codecs
 from rdp_kit_server import congestion as cc
+from rdp_kit_server import freememory as fm
 from rdp_kit_server import listen as lis
 from rdp_kit_server import quic as qc
 from rdp_kit_server import record as rec
@@ -231,6 +232,11 @@ def cmd_install(args) -> int:
             raise Stop(cc.ELSEWHERE)
         say(cc.NOTHING_ELSEWHERE)
         args.tcp_congestion = None
+    if getattr(args, "free_memory_after", None) is not None and not sys.platform.startswith("linux"):
+        if args.free_memory_after:
+            raise Stop(fm.ELSEWHERE)
+        say(fm.NOTHING_ELSEWHERE)
+        args.free_memory_after = None
     if args.quic is not None and not sys.platform.startswith("linux"):
         if qc.parse(args.quic):
             raise Stop(qc.ELSEWHERE)
@@ -295,6 +301,8 @@ def cmd_install(args) -> int:
     inner += usb_inner_args(usb)
     if args.tcp_congestion is not None:
         inner += ["--tcp-congestion", args.tcp_congestion]
+    if getattr(args, "free_memory_after", None) is not None:  # none: an update keeps what it has
+        inner += ["--free-memory-after", str(args.free_memory_after)]
     if args.open_firewall:
         inner.append("--open-firewall")
     if args.prestart is not None:  # neither: an update keeps what it has (a first install: on)
@@ -453,7 +461,8 @@ def plan_of(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None,
         return p.plan(mode, asked.port if asked else None, server, headless_user, who, listen=asked,
                       udp=args.udp, video=video, camera=args.camera, firewall=args.open_firewall,
                       tcp_congestion=args.tcp_congestion, usb=usb_asked(args), quic=quic_asked(args),
-                      web_origins=web_asked(args), web_host=web_host_asked(args), prestart=args.prestart)
+                      web_origins=web_asked(args), web_host=web_host_asked(args), prestart=args.prestart,
+                      free_memory=getattr(args, "free_memory_after", None))
     had = rec.load(p.record_dir(mode))
     port = asked.port if asked else (had.port if had else DEFAULT_PORT)
     if sys.platform == "win32":
@@ -564,6 +573,7 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
     parser.add_argument("--tcp-congestion", choices=cc.CHOICES, default=None,
                         help=h("Linux session manager: the TCP congestion control of the clients' connections: "
                                "bbr (the default), cubic, or system (the computer's own). " + cc.TRADE_OFF))
+    parser.add_argument("--free-memory-after", type=fm.minutes, default=None, metavar="<minutes>", help=h(fm.HELP))
     # gone (20261201 to 20261202.4): given, install stops with the new form (congestion.GONE)
     for gone in cc.GONE:
         parser.add_argument(gone, dest="gone_bbr", action="store_const", const=gone, default=None,
@@ -1021,7 +1031,7 @@ def _do(args) -> int:
                           args.for_user, listen=asked, udp=args.udp, video=video, camera=args.camera,
                           firewall=args.open_firewall, tcp_congestion=args.tcp_congestion, usb=usb_asked(args),
                           quic=quic_asked(args), web_origins=web_asked(args), web_host=web_host_asked(args),
-                          prestart=args.prestart)
+                          prestart=args.prestart, free_memory=args.free_memory_after)
                 _hub().follow(args.mode)
             else:  # an update without --port keeps the port it has, as on Linux
                 had = rec.load(p.record_dir(args.mode))

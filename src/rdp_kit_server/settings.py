@@ -17,7 +17,7 @@ What the options mean (FreeRDP release-20261202.9):
 - /multitransport: UDP too (+, /, :on; - or :off turns it off; the last one counts);
 - the session manager's own options before "--": --bind, --port, --socket, --udp; the plumbing it
   needs (--shadow, --headless-group, --socket-group) and --tcp-congestion (doctor's BBR line says
-  it) are known and not repeated here.
+  it) are known and not repeated here; --free-memory-after is said when it is on.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from rdp_kit_server import freememory as fm
 from rdp_kit_server import listen as lis
 from rdp_kit_server.util import run
 
@@ -35,7 +36,7 @@ OPTION = re.compile(r"([/+-])([A-Za-z0-9-]+)(?::(.*))?")
 # the session manager's options that take a value, and the ones doctor says elsewhere or that
 # are its plumbing (not repeated in the settings line)
 SESMAN_VALUED = ("--bind", "--port", "--socket", "--socket-group", "--headless-group", "--shadow",
-                 "--tcp-congestion", "--missing-address")
+                 "--tcp-congestion", "--missing-address", "--free-memory-after")
 SESMAN_QUIET = ("--socket-group", "--headless-group", "--shadow", "--tcp-congestion")
 EVERY = ("0.0.0.0", "::", "[::]", "*")
 HERE = ("127.0.0.1", "::1", "[::1]")
@@ -53,6 +54,7 @@ class Start:
     tls_only: bool = False  # /sec:tls
     no_login: bool = False  # -auth
     refuse_missing: bool = False  # the session manager's --missing-address error
+    free_memory: int = 0  # the session manager's --free-memory-after, in minutes
     other: list[str] = field(default_factory=list)
 
 
@@ -82,7 +84,9 @@ def parse(argv: list[str]) -> Start:
                     s.socket = value
                 elif word == "--missing-address" and value == "error":  # retry is its default: not said
                     s.refuse_missing = True
-                elif word == "--missing-address" and value != "retry":
+                elif word == "--free-memory-after" and value.isdecimal():
+                    s.free_memory = int(value)
+                elif word == "--free-memory-after" or word == "--missing-address" and value != "retry":
                     s.other += [word, value]
                 i += 2
                 continue
@@ -198,6 +202,8 @@ def words(s: Start, system: str = "", h264_here: bool | None = None) -> str:
         text += "".join(f"; {names[k]}: off" for k in off)
     if s.refuse_missing:
         text += f"; {REFUSE_MISSING}"
+    if s.free_memory:
+        text += f"; {fm.words(s.free_memory)}"
     if s.tls_only and not s.no_login:  # its sentence holds only while the password is checked
         text += f"; {TLS_ONLY}"
     if s.no_login:

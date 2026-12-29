@@ -32,6 +32,7 @@ from rdp_kit_server import TOOL, bundle, certpair, codecs, drive, previous, sett
 from rdp_kit_server import camera as cam
 from rdp_kit_server import congestion as cc
 from rdp_kit_server import firewall as fw
+from rdp_kit_server import freememory as fm
 from rdp_kit_server import listen as lis
 from rdp_kit_server import prestart as pre
 from rdp_kit_server import quic as qc
@@ -657,6 +658,13 @@ def sesman_has_tcp_congestion(server: Path) -> bool:
     return "--tcp-congestion" in out.stdout + out.stderr
 
 
+def sesman_has_free_memory(server: Path) -> bool:
+    """The session manager the bundle carries knows --free-memory-after."""
+    out = run([str(server / "bin" / "freerdp-shadow-sesman"), "--help"], check=False, quiet=True,
+              timeout=20)
+    return "--free-memory-after" in out.stdout + out.stderr
+
+
 def sesman_has_usb_polkit(server: Path) -> bool:
     """The session manager the bundle carries tells a client when its disk will ask for a password,
     and takes the rule's path to name the fix (--usb-polkit-rule, FreeRDP 20261207.x)."""
@@ -783,6 +791,7 @@ class Plan:
     # UDP on here (the product owner, 2026-12-22: QUIC's first connect needs it)
     udp_off: bool | None = False
     udp_with_quic: bool = False
+    free_memory: int = 0  # the session manager's --free-memory-after, in minutes; 0: off (freememory.py)
 
     @property
     def choice_pending(self) -> bool:
@@ -795,7 +804,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
          udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
          firewall: bool | None = None, tcp_congestion: str | None = None,
          usb: list[str] | None = None, quic: int | None = None, web_origins: str | None = None,
-         web_host: str | None = None, prestart: bool | None = None) -> Plan:
+         web_host: str | None = None, prestart: bool | None = None, free_memory: int | None = None) -> Plan:
     """Every check install makes before it changes anything, and what it would write. Read-only.
     listen: what install was asked for; None keeps an update's listener (a first install:
     127.0.0.1:3388); port is the platforms' shared signature, listen says it here.
@@ -811,7 +820,9 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     web_host: --web-host (webtransport.parse_host), "auto" for the bind address, None keeps
     (webtransport.chosen_host).
     prestart: --enable-prestart (True) / --disable-prestart (False), None keeps (a first install: on); the
-    session manager only (prestart_plan)."""
+    session manager only (prestart_plan).
+    free_memory: --free-memory-after's minutes, 0 for off; None keeps what an update has (a first install:
+    off); the session manager only (freememory.py)."""
     if not _has_systemd():
         raise Stop("this computer does not run systemd; the kit's server needs it on Linux")
     folder = record_dir(mode)
@@ -842,6 +853,11 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
         if cc_chosen:  # asked for, now or in the record: honoured or refused
             raise Stop(cc.MISSING)
         cc_on, cc_fallback = "system", True  # the default: said, not refused
+    free_after = (old.free_memory_after if old else 0) if free_memory is None else free_memory
+    if free_after and mode != "sesman":
+        raise Stop(fm.ELSEWHERE)
+    if free_after and not sesman_has_free_memory(server.path):
+        raise Stop(fm.MISSING)
     if camera_on and mode == "sesman":
         cam.precheck(old.items if old else [], drive.distro())
     usb_on = list(old.usb if old else []) if usb is None else usb
@@ -901,7 +917,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
                                                                     listen), udp), quic_on), quic_on, web_on, web_at),
                       chosen)
     if mode == "sesman":
-        text = cc.with_cc(text, cc_on)
+        text = fm.with_free(cc.with_cc(text, cc_on), free_after)
     text = with_usb(text, usb_on, bool(usb_on) and mode == "sesman" and sesman_has_usb_polkit(server.path))
     try:
         unit_now = (units / unit).read_bytes()
@@ -930,7 +946,8 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
                 camera_on, usb_on, cc_on, tcp_congestion, cc_chosen, firewall, headless_user, for_user, unit_now,
                 text, dropins, connected_count(lis.of(old)) if drops and not unchanged else 0,
                 keeps_previous, unchanged, cc_fallback, doomed_dropins(dropins, opt, server.path, keeps_previous),
-                render_group, render_users, prestart_on, prestart_change, prestart_pending, udp_off, udp_with_quic)
+                render_group, render_users, prestart_on, prestart_change, prestart_pending, udp_off, udp_with_quic,
+                free_after)
 
 
 def prestart_who(for_user: str | None) -> str | None:
@@ -979,10 +996,10 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
             firewall: bool | None = None, tcp_congestion: str | None = None,
             usb: list[str] | None = None, quic: int | None = None,
             web_origins: str | None = None, web_host: str | None = None,
-            prestart: bool | None = None) -> rec.Record:
+            prestart: bool | None = None, free_memory: int | None = None) -> rec.Record:
     """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user)."""
     return apply(plan(mode, port, server, headless_user, for_user, listen, udp, video, camera, firewall,
-                      tcp_congestion, usb, quic, web_origins, web_host, prestart))
+                      tcp_congestion, usb, quic, web_origins, web_host, prestart, free_memory))
 
 
 def udp_with_quic_lines(p: Plan, unrecorded: bool) -> list[str]:
@@ -1119,6 +1136,12 @@ def apply(p: Plan) -> rec.Record:
         if (record.bbr, record.tcp_congestion) != (p.cc == "bbr", p.cc_chosen):
             record.bbr, record.tcp_congestion = p.cc == "bbr", p.cc_chosen
             record.save()
+        if record.free_memory_after != p.free_memory:
+            record.free_memory_after = p.free_memory
+            record.save()
+            say(fm.now_line(p.free_memory))
+            if old:
+                say(f"   {fm.RUNNING}")
     elif p.cc_asked and p.cc_asked != "system":
         say(cc.user_unit(p.cc_asked))
     (units / unit).write_text(p.unit_text, encoding="utf-8")
@@ -1246,7 +1269,8 @@ def describe(p: Plan) -> list[str]:
     out += ["", "4. Your saved choices",
             *previous.record_lines(old, p.server, p.listen, p.udp, p.chosen, rec.path_in(p.folder),
                                    p.cc if p.mode == "sesman" else None,
-                                   p.camera_on if p.mode == "sesman" else None, "linux")]
+                                   p.camera_on if p.mode == "sesman" else None, "linux",
+                                   p.free_memory if p.mode == "sesman" else None)]
     out += [f"   {line}" for line in udp_with_quic_lines(p, bool(old) and old.udp_off is None)]
     out += [f"   {line}" for line in background_lines(p)]
     if p.old and p.old.usb != p.usb_on:  # the product owner's words (C9)

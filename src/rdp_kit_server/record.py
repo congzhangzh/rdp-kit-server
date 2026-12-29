@@ -84,6 +84,9 @@ class Record:
     # Linux session manager: install --disable-prestart kept the user who installs off its pre-start list
     # (prestart.py; the line install added is an item); on by default, and in older records
     prestart_off: bool = False
+    # Linux session manager: install --free-memory-after's minutes (freememory.py); 0 = off, by default and in
+    # older records
+    free_memory_after: int = 0
     tool_version: str = __version__
     # the rdp-kit-server whose install this one updated (rollback's "the earlier version" where none
     # is kept); "" for a first install and in older records

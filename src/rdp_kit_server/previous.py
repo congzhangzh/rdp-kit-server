@@ -336,7 +336,8 @@ def item_diff(live: list[dict], kept: list[dict]) -> tuple[list[dict], list[dict
 
 
 def record_lines(old: rec.Record | None, server, listen, udp: bool, chosen, record_path: Path,
-                 tcp_cc: str | None = None, camera: bool | None = None, system: str = "linux") -> list[str]:
+                 tcp_cc: str | None = None, camera: bool | None = None, system: str = "linux",
+                 free_memory: int | None = None) -> list[str]:
     """The dry run's "Your saved choices": each that changes, old -> new (tcp_cc, camera: Linux's
     session manager only, None elsewhere; system: linux, windows or macos)."""
     from rdp_kit_server import codecs
@@ -359,6 +360,10 @@ def record_lines(old: rec.Record | None, server, listen, udp: bool, chosen, reco
         from rdp_kit_server import congestion as cc
 
         pairs.append(("TCP congestion control", cc.name_of(cc.had(old)), cc.name_of(tcp_cc)))
+    if free_memory is not None:
+        from rdp_kit_server import freememory as fm
+
+        pairs.append(("the picture's memory is given back", fm.name_of(old.free_memory_after), fm.name_of(free_memory)))
     if camera is not None:
         pairs.append(("camera", on[old.camera], on[camera]))
     lines = [f"   {name}: {a} -> {b}" for name, a, b in pairs if a != b]
