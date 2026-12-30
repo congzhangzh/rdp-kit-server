@@ -6,6 +6,13 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261230.1
+
+- Linux: `uvx rdp-kit-server update` gets the newest version, checks it and puts it here; every setting stays. If the new server doesn't answer within 60 seconds, the one you had comes back by itself, also after a power cut. Nothing ever starts it but you. On Windows and Mac it shows the command.
+- The checksum of the download is checked against GitHub's and PyPI's. The signature is read, but not verified by us: this program takes PyPI's word that our own release workflow made the file.
+- `uninstall` beside a running update stops before it removes the server.
+- How to update to this version: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261229.4
 
 - `rdp-kit-server update --check` says whether there is a newer version. `status` says it too, but only after you looked or turned it on with `update --auto on`. Off by default.
