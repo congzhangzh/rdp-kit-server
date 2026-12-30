@@ -6,6 +6,13 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261230.2
+
+- `rdp-kit-server update` checks the signature of the new version itself: it must be the one of our own release workflow. Wrong, or no way to check it: nothing is changed, and you are told why. It counts from the update after this one.
+- The check uses PyPI's and Sigstore's own code, which `uv` gets at the first update (about 14 MB). It asks `tuf-repo-cdn.sigstore.dev` for the trusted keys; where a network blocks that, the message names the command without this check. On RISC-V that code doesn't exist: only the checksum counts there, and `update` says so.
+- The server itself has no change.
+- How to update to this version: `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261230.1
 
 - Linux: `uvx rdp-kit-server update` gets the newest version, checks it and puts it here; every setting stays. If the new server doesn't answer within 60 seconds, the one you had comes back by itself, also after a power cut. Nothing ever starts it but you. On Windows and Mac it shows the command.
