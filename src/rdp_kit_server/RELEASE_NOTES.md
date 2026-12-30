@@ -6,6 +6,12 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261230.3
+
+- Logging out of Soul, our own small Linux desktop, ends the session: the app closes, and the session manager doesn't start a new desktop. Before, it looked like a broken line and the app connected again. It needs Soul 20261230.1 or newer; GNOME and KDE Plasma did this already.
+- Newer parts inside: dav1d 1.6.0 and zlib 1.4, which repairs security problems of older versions.
+- How to update to this version: `uvx rdp-kit-server update`, or `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261230.2
 
 - `rdp-kit-server update` checks the signature of the new version itself: it must be the one of our own release workflow. Wrong, or no way to check it: nothing is changed, and you are told why. It counts from the update after this one.
