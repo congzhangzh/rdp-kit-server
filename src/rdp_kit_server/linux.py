@@ -866,6 +866,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
         raise Stop(f"rdp-kit-server installed it as {old.mode}: run {TOOL} uninstall first")
     opt, units, unit, scope = ((OPT, SYSTEM_UNITS, SESMAN, "system") if mode == "sesman"
                                else (user_opt(), user_units(), USER_UNIT, "user"))
+    libraries.stop_install(server.path, drive.distro())  # before any question to the server's own programs
     certpair.stop_install(*cert_folder(mode, for_user))
     hand = None if old else hand_install(opt, units / unit, mode)  # checked again just before it's replaced
     listen = listen or (lis.of(old) if old else lis.Listen())
@@ -2335,7 +2336,7 @@ class Web:
 
     def stands(self) -> tuple[str, str] | None:
         """What stands between a browser and this server until the user does something."""
-        if not self.desktop:
+        if not self.desktop and not self.ready():  # ready: a desktop's server runs, whatever the desktop is (Soul)
             return pre.missing_desktop(self.headless, wt.made(self.hashes, self.cert))
         return self.setting
 
@@ -2374,7 +2375,19 @@ def link(record: rec.Record, user: str) -> tuple[list[str], int]:
     disk (QUIC's port, the pages, the address browsers reach) and this user's FreeRDP folder (the WebTransport
     certificates' hashes.json, the TLS certificate shadow.crt that the shadow server presents), read-only. It waits
     for a server that is starting, and says at once what waiting can't bring."""
-    return _link(web_of(record, getpass.getuser()), user)[:2]
+    me = getpass.getuser()
+    if record.mode == "user-unit" and no_desktop_here(me):  # it starts with a desktop, and there is none
+        where = lis.of(record)
+        bind = where.bind if where.reachable() else "<an address browsers reach>"
+        return ["No link yet. No desktop is running on this computer, and none is installed. Let the server start one "
+                "for you:", f"  {TOOL} uninstall", f"  {TOOL} install --mode headless --bind {bind} --enable-quic"], 1
+    return _link(web_of(record, me), user)[:2]
+
+
+def no_desktop_here(user: str) -> bool:
+    from rdp_kit_server import desktop as choice
+
+    return choice.none_installed() and not pre.desktop_runs(pwd.getpwnam(user).pw_uid)
 
 
 def _link(web: Web, user: str) -> tuple[list[str], int, tuple[str, str] | None]:

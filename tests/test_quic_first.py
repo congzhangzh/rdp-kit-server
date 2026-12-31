@@ -280,3 +280,25 @@ def test_whether_a_server_has_it_is_read_from_the_program(host):
     assert not host.linux.sesman_has_door(host.tmp / "some")
     program.write_bytes(b"\x7fELF /multitransport\0/sesman-door\0")
     assert host.linux.sesman_has_door(host.tmp / "some")
+
+
+def test_link_says_nothing_of_a_desktop_while_its_server_is_up(host):
+    """Soul's processes have none of the names desktop_runs looks for; its server answers, so the link works now."""
+    record = host.install(listen=MESH, quic=qc.ONE_PORT)
+    host.desktop[0] = False
+    up(host)
+    lines, _code = host.linux.link(record, "sam")
+    assert not any("No desktop of yours" in line for line in lines) and "#wt=" in lines[-1]
+
+
+def test_link_without_any_desktop_names_the_headless_install(host, monkeypatch):
+    from rdp_kit_server import desktop
+
+    record = host.linux.install("user-unit", None, host.server, listen=MESH)
+    host.desktop[0] = False
+    monkeypatch.setattr(desktop, "none_installed", lambda: True)
+    lines, code = host.linux.link(record, "sam")
+    assert code == 1 and lines[0].startswith("No link yet. No desktop is running on this computer")
+    assert lines[-1].endswith(f"install --mode headless --bind {MESH.bind} --enable-quic")
+    monkeypatch.setattr(desktop, "none_installed", lambda: False)  # one is installed, nobody is logged in now
+    assert "QUIC is off" in host.linux.link(record, "sam")[0][-2]

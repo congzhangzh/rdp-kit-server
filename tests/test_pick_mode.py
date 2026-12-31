@@ -19,7 +19,13 @@ from rdp_kit_server.util import Stop  # noqa: E402
 def here(monkeypatch, tmp_path):
     """A Linux desktop: here(XDG_CURRENT_DESKTOP, XDG_SESSION_TYPE, version, installed modes)."""
 
-    def set_up(desktop="", session="wayland", version=None, installed=(), gnome_shell=False):
+    def set_up(desktop="", session="wayland", version=None, installed=(), gnome_shell=False, sessions=("xfce",)):
+        offered = tmp_path / "xsessions"  # what a login screen offers here, not on the computer the test runs on
+        shutil.rmtree(offered, ignore_errors=True)
+        offered.mkdir()
+        for name in sessions:
+            (offered / f"{name}.desktop").touch()
+        monkeypatch.setattr(choice, "SESSIONS", (offered,))
         monkeypatch.setattr(cli.sys, "platform", "linux")
         monkeypatch.setenv("HOME", str(tmp_path))  # isolate the choice file (~/.config/freerdp) from the real home
         for name, value in (("XDG_CURRENT_DESKTOP", desktop), ("XDG_SESSION_TYPE", session)):
@@ -100,6 +106,28 @@ def test_an_update_keeps_the_mode_whatever_the_desktop_and_mode_overrides(here):
     here("", version=(6, 8), installed=["sesman"])  # ssh, the session manager installed
     assert cli.pick_mode(None) == ("sesman", False, cli.KEPT_LINE["sesman"])
     assert cli.pick_mode("user-unit")[0] == "user-unit"  # --mode wins over the kept mode
+
+
+def test_a_computer_without_any_desktop_is_told_the_headless_command(here, monkeypatch):
+    here("", session="tty", sessions=())
+    monkeypatch.setattr(cli.sys, "argv", ["rdp-kit-server", "install", "--bind", "192.0.2.5", "--enable-quic"])
+    with pytest.raises(Stop) as stop:
+        cli.pick_mode(None)
+    said = str(stop.value)
+    assert "no desktop is running" in said and "Nothing was changed." in said
+    assert "install --bind 192.0.2.5 --enable-quic --mode headless\n" in said
+    assert cli.pick_mode("user-unit")[0] == "user-unit"  # named: honoured
+    here("", session="tty", sessions=(), installed=["user-unit"])  # an update goes on as before
+    assert cli.pick_mode(None)[0] == "user-unit"
+
+
+def test_the_session_manager_is_not_put_beside_the_desktops_own_server(here, monkeypatch, bundled):
+    here("", session="tty", installed=["user-unit"])
+    monkeypatch.setattr(cli, "need_server", lambda: SimpleNamespace(version="x", kit_release="y", path=bundled))
+    monkeypatch.setattr(cli, "run_as_admin", lambda *a: pytest.fail("a password was asked"))
+    with pytest.raises(Stop) as stop:
+        cli.cmd_install(cli.parser().parse_args(["install", "--mode", "headless"]))
+    assert "installed here already" in str(stop.value) and "uninstall\n" in str(stop.value)
 
 
 def test_gnome_keeps_an_installed_user_unit_too(here):

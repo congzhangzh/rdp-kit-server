@@ -23,6 +23,8 @@ from rdp_kit_server.util import run
 
 CHOICE = Path(".config") / "freerdp" / "sesman" / "desktop"
 WORDS = ("gnome", "plasma", "sway", "soul")
+SESSIONS = tuple(Path(base) / kind for base in ("/usr/share", "/usr/local/share")
+                 for kind in ("wayland-sessions", "xsessions"))
 BY_INSTALL = WORDS[:3]  # Soul is never chosen for a user: only by the word
 NAMES = {"gnome": "GNOME", "plasma": "KDE Plasma", "sway": "sway", "soul": "Soul"}
 SOUL = Path(".local") / "bin" / "soul"  # in the user's home, where the session manager starts it
@@ -63,6 +65,11 @@ def note(home: Path) -> Path:
     from rdp_kit_server import record
 
     return record.user_dir() / "desktop-by-install"
+
+
+def none_installed() -> bool:
+    """No desktop at all on this computer: no session a login screen could offer (a server without a desktop)."""
+    return not any(any(folder.glob("*.desktop")) for folder in SESSIONS)
 
 
 def running() -> str | None:

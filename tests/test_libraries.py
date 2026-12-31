@@ -10,6 +10,7 @@ import pytest
 
 from rdp_kit_server import libraries
 from rdp_kit_server.checks import FIX
+from rdp_kit_server.util import Stop
 
 pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux only")
 
@@ -54,3 +55,14 @@ def test_nothing_is_said_without_a_server_or_without_ldd(tmp_path, monkeypatch):
 @pytest.mark.parametrize("names, tool", [(["libXtst.so.6"], "pacman"), (["libnew.so.1", "libXtst.so.6"], "apt")])
 def test_unknown_packages_are_named_by_library(names, tool):
     assert libraries.install_command(names, tool) == f"install the packages that have {', '.join(names)}"
+
+
+def test_install_stops_before_it_asks_the_server_anything(tmp_path, monkeypatch):
+    _ldd(monkeypatch, LDD)
+    with pytest.raises(Stop) as stop:
+        libraries.stop_install(_opt(tmp_path), "apt")
+    said = str(stop.value)
+    assert "lacks 2 system libraries" in said and "sudo apt install libxtst6 pipewire wireplumber\n" in said
+    assert said.endswith("Then run the same command again. Nothing was changed.")
+    _ldd(monkeypatch, "")
+    libraries.stop_install(tmp_path, "apt")

@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from rdp_kit_server.checks import FIX, Check
-from rdp_kit_server.util import run
+from rdp_kit_server.util import Stop, run
 
 PROGRAMS = ("freerdp-shadow-cli", "freerdp-shadow-sesman")
 # library: (Debian and Ubuntu, Fedora); PipeWire with its session manager, since the library alone carries no sound
@@ -44,6 +44,16 @@ def install_command(names: list[str], tool: str) -> str:
         return f"install the packages that have {', '.join(names)}"
     packages = dict.fromkeys(" ".join(PACKAGES[name][column] for name in names).split())
     return f"sudo {tool} install {' '.join(packages)}"
+
+
+def stop_install(server: Path, tool: str) -> None:
+    """Before install changes or asks anything: a program that can't start answers no question about what it can do,
+    and was read as "this server has no QUIC" (a bare Debian 13, 2026-12-31); without a switch it was even installed."""
+    if names := missing(server):
+        raise Stop(f"this computer lacks {len(names)} system librar{'y' if len(names) == 1 else 'ies'} the server "
+                   f"needs, so it can't start: {', '.join(names)}\n"
+                   f"  {install_command(names, tool)}\n"
+                   "Then run the same command again. Nothing was changed.")
 
 
 def check(opt: Path, tool: str) -> Check | None:

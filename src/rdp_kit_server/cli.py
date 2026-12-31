@@ -143,6 +143,12 @@ def pick_by_desktop() -> tuple[str, bool, str]:
             return "user-unit", False, (f"mode: your own desktop ({choice.NAMES[too_old]} here is too old for "
                                         f"the session manager, which needs {choice.NEEDS[too_old][3]} or newer; "
                                         "it starts with your desktop)")
+        if choice.none_installed():  # nothing would ever start it (the product owner, 2026-12-31)
+            import shlex
+
+            typed = sys.argv[2:] if sys.argv[1:2] == ["install"] else []
+            raise Stop("no desktop is running on this computer, and none is installed. Let the server start one for "
+                       f"you:\n  {TOOL} {shlex.join(['install', *typed, '--mode', 'headless'])}\nNothing was changed.")
         return "user-unit", False, ("mode: your own desktop (no desktop session here now and none installed: "
                                     "it starts with your desktop)")
     if not word:
@@ -270,6 +276,11 @@ def cmd_install(args) -> int:
     who = installing_user()
     headless_user = who if headless else None
     before = rec.load(p.record_dir(mode))  # an update: what it had, for "what changed for you"
+    if mode == "sesman" and not before and rec.load(rec.user_dir()):
+        # asked here, as the user: the administrator's step looks in root's home and never saw it, and two servers
+        # were installed for one port (2026-12-31). Not on an update: whoever has both keeps getting updates
+        raise Stop(f"the server is installed here already, for your own desktop. Remove that one first:\n"
+                   f"  {TOOL} uninstall\nThen run the same command again. Nothing was changed.")
     asked = with_missing(asked, args.missing_address, before)
     say(f"rdp-kit-server {__version__}: the FreeRDP shadow server {server.version} "
         f"(rdp-release-kit {server.kit_release})")
@@ -316,6 +327,8 @@ def cmd_install(args) -> int:
         if new_desktop and code == 0:
             say(desktop_line(new_desktop, False))
         return code
+    if hasattr(p, "libraries"):  # Linux: before a password is asked, as the certificate below
+        p.libraries.stop_install(server.path, p.drive.distro())
     if hasattr(p, "cert_folder"):  # before a password is asked and before any step of its own (camera, USB)
         from rdp_kit_server import certpair
 
