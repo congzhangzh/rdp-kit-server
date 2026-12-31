@@ -30,6 +30,7 @@ from pathlib import Path
 from rdp_kit_server import TOOL, bundle
 from rdp_kit_server import listen as lis
 from rdp_kit_server import record as rec
+from rdp_kit_server import webtransport as web
 from rdp_kit_server.checks import FIX, OFF, OK, Check
 from rdp_kit_server.util import Stop, is_admin, run, run_as_admin, say
 
@@ -162,6 +163,7 @@ def cmd_start(args) -> int:
         "works too, except for a device in a network that lets no UDP through.)")
     say(f"To let a device in, in another window: {OURS} invite computer")
     say(f"                                   or: {OURS} invite app")
+    say(f"             or a browser, with a link: {OURS} invite web <this computer's address>")
     sys.stdout.flush()
     os.execv(program, [str(program), "--ours", OURS, "hub", str(folder), args.bind, str(args.port)])
     return 1  # not reached
@@ -179,7 +181,12 @@ def cmd_invite(args) -> int:
         say("Is the code for a computer that is to be reached, or for an app that connects? No code was made.")
         say(f"    {OURS} invite computer")
         say(f"    {OURS} invite app")
+        say(f"    {OURS} invite web <this computer's address>    (a link for a browser)")
         return 2
+    if args.kind == "web":
+        return _invite_web(program, folder, args)
+    if args.address:
+        raise Stop(f"only a link for a browser needs the hub's address: {OURS} invite {args.kind}")
     done = run([str(program), "invite", str(folder), args.kind], check=False)
     if done.returncode != 0:
         say(done.stderr.strip())
@@ -192,6 +199,26 @@ def cmd_invite(args) -> int:
         "address for <hub>:")
     say(f"    {tool} hub join <hub> {code}")
     say(TRUST)
+    return 0
+
+
+def _invite_web(program: Path, folder: Path, args) -> int:
+    if not args.address:  # never a guess: a wrong one makes a link that leads nowhere
+        say("At which address do other devices reach this computer? The link must say it. No link was made.")
+        say(f"    {OURS} invite web hub.example.org    (a name or an IP address; :<port> when it isn't {PORT})")
+        return 2
+    host, port = place(args.address)
+    at = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    done = run([str(program), "invite", str(folder), "web", at, args.page], check=False)
+    if done.returncode != 0:
+        old = "freerdp-session-hub key" in done.stderr  # its usage: it doesn't know the word
+        say("The hub of this server version lets no browsers in yet." if old else done.stderr.strip())
+        return done.returncode
+    say(done.stdout.strip())
+    say()
+    say("This link lets one browser in, once, within 10 minutes. Open it there while the hub runs; afterwards the "
+        f"page knows this hub without a link. The browser must reach {at} over UDP.")
+    say(TRUST.replace("this code", "this link", 1))
     return 0
 
 
@@ -495,7 +522,9 @@ def add_parser(sub) -> None:
     h.set_defaults(run=cmd_start)
     what = h.add_subparsers(dest="hub_command", metavar="invite | list | remove | join | name | leave")
     i = what.add_parser("invite", help="at the hub: a code that lets one device in")
-    i.add_argument("kind", nargs="?", choices=["computer", "app"])
+    i.add_argument("kind", nargs="?", choices=["computer", "app", "web"])
+    i.add_argument("address", nargs="?", help="for web: where browsers reach this hub, a name or an address")
+    i.add_argument("--page", default=web.PAGE, help="for web: the page the link opens (default: %(default)s)")
     i.set_defaults(run=cmd_invite)
     what.add_parser("list", help="at the hub: every device that has joined").set_defaults(run=cmd_list)
     r = what.add_parser("remove", help="at the hub: end a device's access")

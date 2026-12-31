@@ -112,6 +112,34 @@ def test_invite(here, capsys):
     assert "uvx rdp-kit-client hub join <hub> c0de" in capsys.readouterr().out
 
 
+def test_invite_web(here, capsys):
+    (rec.user_dir() / "hub").mkdir(parents=True)
+    (rec.user_dir() / "hub" / "line.key").write_text("k", encoding="utf-8")
+    calls = bundle.SERVER / "bin" / "calls"
+    assert cli.main(["hub", "invite", "web"]) == 2  # no guess
+    assert "No link was made" in capsys.readouterr().out and not calls.exists()
+    for typed, at in (("hub.example", "hub.example:3395"), ("192.0.2.7:3391", "192.0.2.7:3391"),
+                      ("2001:db8::7", "[2001:db8::7]:3395")):
+        assert cli.main(["hub", "invite", "web", typed]) == 0
+        out = capsys.readouterr().out
+        assert calls.read_text(encoding="utf-8").splitlines()[-1] == \
+            f"invite {rec.user_dir() / 'hub'} web {at} https://congzhangzh.github.io/freerdp-web/"
+        assert "one browser" in out and at in out and "Whoever uses this link" in out
+    assert cli.main(["hub", "invite", "web", "h", "--page", "https://p.example/"]) == 0
+    assert calls.read_text(encoding="utf-8").splitlines()[-1].endswith("web h:3395 https://p.example/")
+    capsys.readouterr()
+    assert cli.main(["hub", "invite", "app", "hub.example"]) == 2  # only the link needs it
+
+
+def test_invite_web_with_an_older_program(here, capsys):
+    (rec.user_dir() / "hub").mkdir(parents=True)
+    (rec.user_dir() / "hub" / "line.key").write_text("k", encoding="utf-8")
+    (bundle.SERVER / "bin" / hub.NAME).write_text(
+        "#!/bin/sh\necho 'freerdp-session-hub key <folder>' >&2\nexit 2\n", encoding="utf-8")
+    assert cli.main(["hub", "invite", "web", "hub.example"]) == 2
+    assert "lets no browsers in yet" in capsys.readouterr().out
+
+
 def test_an_id_may_be_typed_with_spaces(here):
     (rec.user_dir() / "hub").mkdir(parents=True)
     (rec.user_dir() / "hub" / "line.key").write_text("k", encoding="utf-8")
