@@ -6,6 +6,16 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261231.4
+
+- `hub invite web <address>`: a link that lets one browser into your hub, once, within 10 minutes. After it, the web page shows your computers and connects to them through the hub. The hub needs this version, the computers you reach don't.
+- Over TCP the server measures your line right; a small piece of data no longer waits about 44 ms.
+- With HEVC, the server no longer takes a fast line for a very slow one while there is little to send.
+- `status`, `restart`, updates, `rollback` and `uninstall` count clients over QUIC too, and say so when they can't tell.
+- New settings reach a user at their next connection.
+- On a computer without any desktop, `install` and `link` name what to install.
+- How to update to this version: `uvx rdp-kit-server update`, or `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261231.3
 
 - The same server programs as 20261231.2, built again. If you have 20261231.2, you don't need to update.
