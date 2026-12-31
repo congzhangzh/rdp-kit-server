@@ -98,3 +98,15 @@ def real_freerdp_settings_untouched():
     before = _listing(root)
     yield
     assert _listing(root) == before, f"the tests changed {root}: a fixture's isolation has a hole"
+
+
+@pytest.fixture(autouse=True)
+def no_real_shadow_sockets(monkeypatch, tmp_path_factory):
+    """No test ever sees the host's /run/user: `desktop <word>` stops the shadow server of another desktop it finds
+    there, and test_the_command, unpatched, got as far as that `systemctl --user stop` on a computer in use
+    (2026-12-31; only the test's own stand-in for shutil.which stopped it). An empty folder per test."""
+    if not sys.platform.startswith("linux"):
+        return
+    from rdp_kit_server import linux
+
+    monkeypatch.setattr(linux, "RUN_USER", tmp_path_factory.mktemp("run-user"))
