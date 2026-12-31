@@ -204,6 +204,14 @@ def version_of(word: str) -> tuple[int, int] | None:
     return int(m[1]), int(m[2] or 0)
 
 
+def to_install(tool: str) -> list[str]:
+    """The ways to a first desktop, for a computer that has none a session manager could start; [] when one is there."""
+    if any(version_of(word) is not None for word in WORDS):
+        return []
+    return [f"Soul, a small one:  {install_command('soul', tool)}, then {TOOL} desktop soul",
+            f"or GNOME:  {install_command('gnome', tool)}"]
+
+
 def readiness(word: str, tool: str) -> Check | None:
     """What stops that desktop here, with the command; None when it's ready."""
     _, _, oldest, label = NEEDS[word]

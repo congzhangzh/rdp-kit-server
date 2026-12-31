@@ -160,9 +160,15 @@ def missing_setting(names: list[str] | None, udp: bool, udp_off: bool, user: str
     return f"{why} To have it work from the first one:", f"{TOOL} install {' '.join(options)}"
 
 
-def missing_desktop(headless: bool, made: bool) -> tuple[str, str]:
+def missing_desktop(headless: bool, made: bool, install: list[str] | None = None) -> tuple[str, str]:
     """No desktop of the user runs, so the session manager starts nothing ahead of time (the product owner's words,
-    2026-12-22). headless: in the group whose desktop the first connection starts. made: the link is there already."""
+    2026-12-22). headless: in the group whose desktop the first connection starts. made: the link is there already.
+    install: how to get a first desktop, when none is installed (desktop.to_install)."""
+    if headless and install:
+        after = "connect once with the app; after it, the link works." if made else \
+            "connect once with the app and run link again."
+        return "\n  ".join(["No desktop is installed on this computer, so your first connection can't start one. "
+                            "Install one:", *install]) + f"\nThen {after}", "" if made else f"{TOOL} link"
     none = "No desktop of yours is running on this computer"
     if headless:
         text = f"{none}: your first connection starts it, and that one has to come over TCP. "

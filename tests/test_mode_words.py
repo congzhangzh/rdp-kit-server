@@ -72,7 +72,26 @@ def test_a_desktop_that_cant_start_here_is_never_promised(gnome, monkeypatch, ad
         assert why.endswith("; it is KDE Plasma, change it with uvx rdp-kit-server desktop")
         assert "GNOME" not in why
     have.clear()  # nothing installed: it never promises a desktop that can't start
-    assert cli.pick_mode("headless")[2].endswith("; GNOME isn't installed here: sudo apt install gnome-shell")
+    why = cli.pick_mode("headless")[2]
+    if admin:  # sudo can't see a Soul in the user's own home
+        assert why.endswith("; GNOME isn't installed here: sudo apt install gnome-shell")
+    else:  # both ways to a first desktop, Soul beside GNOME
+        assert why.split("\n") == [why.split("\n")[0],
+                                   "  Soul, a small one:  uv tool install soul-desktop, then uvx rdp-kit-server "
+                                   "desktop soul",
+                                   "  or GNOME:  sudo apt install gnome-shell"]
+        assert why.split("\n")[0].endswith("; no desktop is installed here yet. Install one before you connect:")
+
+
+def test_link_without_any_desktop_says_how_to_get_one(monkeypatch):
+    monkeypatch.setattr(desktop, "version_of", lambda word: None)
+    text, command = prestart.missing_desktop(True, False, desktop.to_install("apt"))
+    assert text.startswith("No desktop is installed on this computer, so your first connection can't start one.")
+    assert "uv tool install soul-desktop" in text and "sudo apt install gnome-shell" in text
+    assert text.endswith("Then connect once with the app and run link again.") and command.endswith(" link")
+    monkeypatch.setattr(desktop, "version_of", lambda word: (0, 0) if word == "soul" else None)
+    assert desktop.to_install("apt") == []  # Soul is there: the words of before
+    assert "your first connection starts it" in prestart.missing_desktop(True, False, [])[0]
 
 
 @pytest.mark.parametrize("word, name", [("KDE", "KDE Plasma"), ("sway:wlroots", "sway")])

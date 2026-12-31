@@ -70,6 +70,9 @@ def headless_line() -> str:
             other = next((w for w in ("sway",) if w != name and desktop.readiness(w, drive.distro()) is None), None)
             change = f"change it with {TOOL} desktop" + (f" {other}" if other else "")
             return f"{line}; it is {desktop.NAMES[name]}, {change}"
+    first = desktop.to_install(drive.distro())
+    if first and not is_admin():  # with sudo, Soul in the user's own home isn't seen
+        return f"{line}; no desktop is installed here yet. Install one before you connect:\n  " + "\n  ".join(first)
     word = "gnome"
     if not is_admin():  # with sudo the choice is in the home of the user, not in root's
         now = desktop.chosen(Path.home())

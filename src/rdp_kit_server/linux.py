@@ -2337,7 +2337,10 @@ class Web:
     def stands(self) -> tuple[str, str] | None:
         """What stands between a browser and this server until the user does something."""
         if not self.desktop and not self.ready():  # ready: a desktop's server runs, whatever the desktop is (Soul)
-            return pre.missing_desktop(self.headless, wt.made(self.hashes, self.cert))
+            from rdp_kit_server import desktop as choice
+
+            return pre.missing_desktop(self.headless, wt.made(self.hashes, self.cert),
+                                       choice.to_install(drive.distro()))
         return self.setting
 
 
@@ -2662,6 +2665,12 @@ def install_hints(record: rec.Record) -> list[Check]:
     hints = [c for c in drive.checks(opt, Path.home()) if c.status != OK and c.fix]
     if lacking := libraries.check(opt, drive.distro()):  # first: without them no desktop starts
         hints.insert(0, lacking)
+    if record.mode == "sesman" and me in _group_members(HEADLESS):
+        from rdp_kit_server import desktop as choice
+
+        if first := choice.to_install(drive.distro()):
+            hints.insert(0, Check("desktop", INFO, "no desktop is installed here, so your first connection can't start "
+                                  "one", "\n      ".join(first)))
     kde = _udmabuf(Path.home(), me)
     if kde:
         hints.append(kde)

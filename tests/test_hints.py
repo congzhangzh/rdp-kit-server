@@ -51,6 +51,7 @@ def test_install_hints_pick_what_isnt_ready(linux, tmp_path, monkeypatch):
     monkeypatch.setattr(linux.drive, "checks", lambda opt, home: [
         Check("drive", OK, "fine"), Check("drive", INFO, "no /dev/fuse", "sudo modprobe fuse"),
         Check("drive", INFO, "built without them")])
+    monkeypatch.setattr(linux, "_group_members", lambda group: [])  # not this computer's own
     monkeypatch.setattr(linux.Path, "home", staticmethod(lambda: tmp_path))
     monkeypatch.setattr(linux.cam, "check",
                         lambda me, tool, kit="": Check("camera", INFO, "closed", "sudo usermod -aG video"))
@@ -60,3 +61,20 @@ def test_install_hints_pick_what_isnt_ready(linux, tmp_path, monkeypatch):
     fixes = [c.fix for c in linux.install_hints(record)]
     assert fixes[0] == "sudo modprobe fuse" and fixes[2] == "sudo usermod -aG video"
     assert fixes[1].startswith("sudo usermod -aG ")  # the udmabuf group
+
+
+def test_install_ends_with_the_way_to_a_first_desktop(linux, tmp_path, monkeypatch):
+    from rdp_kit_server import desktop
+
+    record = rec.new(tmp_path / "r", mode="sesman", port=3388, server_version="1", kit_release="k")
+    monkeypatch.setattr(linux.drive, "checks", lambda opt, home: [])
+    monkeypatch.setattr(linux.drive, "distro", lambda: "apt")
+    monkeypatch.setattr(linux.Path, "home", staticmethod(lambda: tmp_path))
+    monkeypatch.setenv("USER", "mia")
+    monkeypatch.setattr(linux, "_group_members", lambda group: ["mia"])
+    monkeypatch.setattr(desktop, "version_of", lambda word: None)
+    first = linux.install_hints(record)[0]
+    assert "no desktop is installed here" in first.text
+    assert "uv tool install soul-desktop" in first.fix and "sudo apt install gnome-shell" in first.fix
+    monkeypatch.setattr(linux, "_group_members", lambda group: [])  # nobody's desktop is started for them
+    assert linux.install_hints(record) == []
