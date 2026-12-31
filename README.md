@@ -132,6 +132,7 @@ through works too, over TCP.
 uvx rdp-kit-server hub                         # on the hub's computer: runs the hub until you close it
 uvx rdp-kit-server hub invite computer         # there, in a second window: a code for one computer
 uvx rdp-kit-server hub invite app              # and a code for the place where you sit
+uvx rdp-kit-server hub invite web <hub>        # or a link for a browser: nothing to install where you sit
 uvx rdp-kit-server hub join <hub> <code>       # on the computer to be reached, after install
 uvx rdp-kit-client hub join <hub> <code>       # where you sit, once
 uvx rdp-kit-client hub connect <ID or name>
@@ -143,6 +144,18 @@ and `hub remove <ID or name>` at the hub show the devices and end one's access. 
 reached, `join` adds one service, `rdp-kit-hub`, that keeps its line to the hub; `hub leave` takes it
 away again, and so does `uninstall`. Give a code only to people you trust: whoever has joined sees the
 names of all computers of the hub and reaches their login, and your password is the lock there.
+
+**In a browser:** `hub invite web <hub>` prints a link. Open it once in the browser you want to use,
+press Join, and pick your computer from the list; after that, [the
+page](https://congzhangzh.github.io/freerdp-web/) knows your hub. The browser must reach the hub over
+UDP, and everything goes through the hub, sealed all the way to the computer. The browser keeps its own
+key: whoever uses that browser profile sees the names of your computers, and your password is the lock
+there. Tried in Chromium. Firefox 153 passed a shorter test without a real desktop; Safari isn't tried
+yet. That key belongs to the whole site address, `congzhangzh.github.io`: our other pages there could
+read it too, and so could anyone who got control of one of them. Only this project's GitHub account
+publishes there. If you don't want to rely on that, run your own copy of the page (over https) and name
+it with `--page`. The hub answers browsers only while at least one is on its list, and for up to a day
+after the last link was made; otherwise that door is closed.
 
 ## Moving from xrdp
 
@@ -362,12 +375,15 @@ UDP 不能穿过 SSH 隧道，所以网页只在浏览器能通过 UDP 到达的
 uvx rdp-kit-server hub                         # 在 hub 电脑上：运行 hub，直到你关闭它
 uvx rdp-kit-server hub invite computer         # 同一台电脑，另开一个窗口：给一台电脑的邀请码
 uvx rdp-kit-server hub invite app              # 再给你使用的那台设备一个邀请码
+uvx rdp-kit-server hub invite web <hub>        # 或者给浏览器一个链接：你使用的设备上什么都不用安装
 uvx rdp-kit-server hub join <hub> <code>       # 在被连接的电脑上，先完成 install
 uvx rdp-kit-client hub join <hub> <code>       # 在你使用的电脑上，只需一次
 uvx rdp-kit-client hub connect <ID or name>
 ```
 
 `<hub>` 是 hub 电脑的地址。每个邀请码只能让一台设备加入一次，10 分钟内有效。每台设备得到一个固定不变的九位数字 ID；名称可有可无（`hub name`）。在 hub 电脑上，`hub list` 列出所有设备，`hub remove <ID or name>` 取消一台设备的访问权。在被连接的电脑上，`join` 会添加一个服务 `rdp-kit-hub`，由它保持与 hub 的连接；`hub leave` 会把它删除，`uninstall` 也会。邀请码只给你信任的人：加入的人能看到这个 hub 里所有电脑的名称，也能到达它们的登录界面，那里的锁就是你的密码。
+
+**在浏览器里：** `hub invite web <hub>` 会显示一个链接。在你想用的浏览器里打开一次，点“加入”，再从列表中选择你的电脑；以后[这个网页](https://congzhangzh.github.io/freerdp-web/)就认识你的 hub 了。浏览器必须能通过 UDP 访问 hub；所有内容都经过 hub，一直加密到那台电脑。密钥保存在浏览器里：使用同一个浏览器配置文件的人能看到你的电脑名称，那里的锁就是你的密码。已在 Chromium 中试过。Firefox 153 只通过了较短的测试，没有连接真实桌面；Safari 还没有试过。这个密钥属于整个网站地址 `congzhangzh.github.io`：我们在那里的其他网页也能读取它，控制了其中某个网页的人也能读取。只有本项目的 GitHub 账号能在那里发布网页。如果你不想依赖这一点，请运行你自己的网页副本（通过 https），并用 `--page` 指定它。只有列表中至少有一个浏览器时，以及最后一个链接生成后的一天之内，hub 才会回应浏览器；其他时候这扇门是关着的。
 
 ## 从 xrdp 迁移
 
@@ -497,12 +513,15 @@ VPN も、アドレスを覚えることも、接続先のコンピューター�
 uvx rdp-kit-server hub                         # ハブのコンピューターで：閉じるまでハブを動かす
 uvx rdp-kit-server hub invite computer         # 同じコンピューターの別のウィンドウで：コンピューター 1 台分の招待コード
 uvx rdp-kit-server hub invite app              # 手元の機器のための招待コード
+uvx rdp-kit-server hub invite web <hub>        # またはブラウザー用のリンク：手元の機器には何も入れなくてよい
 uvx rdp-kit-server hub join <hub> <code>       # 接続先のコンピューターで、install の後に
 uvx rdp-kit-client hub join <hub> <code>       # 手元のコンピューターで、1 回だけ
 uvx rdp-kit-client hub connect <ID or name>
 ```
 
 `<hub>` はハブのコンピューターのアドレスです。招待コード 1 つで参加できるのは 1 台、1 回だけで、有効時間は 10 分です。各機器には変わらない 9 桁の ID が付きます。名前は任意です（`hub name`）。ハブのコンピューターでは、`hub list` で機器の一覧を表示し、`hub remove <ID or name>` で 1 台のアクセスを終わらせます。接続先のコンピューターでは、`join` がサービス `rdp-kit-hub` を 1 つ追加し、ハブとの接続を保ちます。`hub leave` で取り除かれ、`uninstall` でも取り除かれます。招待コードは信頼できる人にだけ渡してください。参加した人には、このハブのすべてのコンピューターの名前が見え、そのログイン画面まで届きます。そこを守るのはあなたのパスワードです。
+
+**ブラウザーで：** `hub invite web <hub>` を実行するとリンクが表示されます。使いたいブラウザーで一度だけ開き、「参加する」を押して、一覧からコンピューターを選びます。その後は[このページ](https://congzhangzh.github.io/freerdp-web/)があなたのハブを覚えています。ブラウザーからハブへ UDP で届く必要があります。通信はすべてハブを通り、接続先のコンピューターまで暗号化されたままです。鍵はブラウザーに保存されます。同じブラウザー プロファイルを使う人にはコンピューターの名前が見えますが、そこを守るのはあなたのパスワードです。Chromium で試しました。Firefox 153 は、実際のデスクトップを使わない短いテストだけです。Safari ではまだ試していません。この鍵はサイトのアドレス `congzhangzh.github.io` 全体に属します。そこにある私たちのほかのページからも読み取れます。そのどれかを乗っ取った人にも読み取れます。そこに公開できるのは、このプロジェクトの GitHub アカウントだけです。それに頼りたくない場合は、ページのコピーを自分で（https で）動かし、`--page` で指定してください。ハブがブラウザーに応答するのは、一覧にブラウザーが 1 つ以上ある間と、最後のリンクを作ってから最長 1 日の間だけです。それ以外のとき、この入口は閉じています。
 
 ## xrdp からの移行
 
@@ -686,12 +705,15 @@ Pas de VPN, pas d'adresse à retenir, aucun réglage de routeur du côté de l'o
 uvx rdp-kit-server hub                         # sur l'ordinateur du hub : le hub tourne jusqu'à ce que vous le fermiez
 uvx rdp-kit-server hub invite computer         # au même endroit, dans une deuxième fenêtre : un code pour un ordinateur
 uvx rdp-kit-server hub invite app              # et un code pour l'appareil que vous utilisez
+uvx rdp-kit-server hub invite web <hub>        # ou un lien pour un navigateur : rien à installer là où vous êtes
 uvx rdp-kit-server hub join <hub> <code>       # sur l'ordinateur à joindre, après install
 uvx rdp-kit-client hub join <hub> <code>       # là où vous êtes, une seule fois
 uvx rdp-kit-client hub connect <ID or name>
 ```
 
 `<hub>` est l'adresse de l'ordinateur du hub. Chaque code fait entrer un seul appareil, une seule fois, dans les 10 minutes. Chaque appareil reçoit un ID de neuf chiffres qui ne change pas ; le nom est facultatif (`hub name`). Sur l'ordinateur du hub, `hub list` montre les appareils et `hub remove <ID or name>` met fin à l'accès de l'un d'eux. Sur l'ordinateur à joindre, `join` ajoute un seul service, `rdp-kit-hub`, qui garde la liaison avec le hub ; `hub leave` le retire, et `uninstall` aussi. Ne donnez un code qu'à des personnes de confiance : qui est entré voit les noms de tous les ordinateurs du hub et arrive jusqu'à leur écran de connexion, où votre mot de passe est le verrou.
+
+**Dans un navigateur :** `hub invite web <hub>` affiche un lien. Ouvrez-le une fois dans le navigateur de votre choix, cliquez sur Rejoindre et choisissez votre ordinateur dans la liste ; ensuite, [la page](https://congzhangzh.github.io/freerdp-web/) connaît votre hub. Le navigateur doit pouvoir atteindre le hub en UDP, et tout passe par le hub, chiffré jusqu'à l'ordinateur. Le navigateur garde sa propre clé : qui utilise ce profil de navigateur voit les noms de vos ordinateurs, et votre mot de passe y est le verrou. Essayé dans Chromium. Firefox 153 a réussi un test plus court, sans vrai bureau ; Safari n'a pas encore été essayé. Cette clé appartient à toute l'adresse du site, `congzhangzh.github.io` : nos autres pages à cette adresse pourraient la lire aussi, de même que quiconque prendrait le contrôle de l'une d'elles. Seul le compte GitHub de ce projet y publie. Si vous ne voulez pas dépendre de cela, utilisez votre propre copie de la page (en https) et indiquez-la avec `--page`. Le hub ne répond aux navigateurs que tant qu'il y en a au moins un dans sa liste, et jusqu'à un jour après la création du dernier lien ; sinon, cette porte est fermée.
 
 ## Passer de xrdp à notre serveur
 
