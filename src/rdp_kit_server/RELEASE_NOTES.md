@@ -6,6 +6,15 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261231.2
+
+- The app can change the codec, its colour and its depth in a running session. If a codec breaks down later, the server goes on with the next one that both can do. It needs the app of this version.
+- `install` stops before it changes anything when the computer lacks system libraries the server needs, and gives the one command that installs them. Before, it said that the server had no QUIC, or installed a server that couldn't start.
+- On a computer without any desktop, `install` and `link` show the command that lets the server start one for you (`--mode headless`).
+- `install --mode headless` beside a server for your own desktop is refused with the command that removes the first one. Before, both were installed for the same port.
+- `link` no longer says that no desktop of yours is running while your server is up.
+- How to update to this version: `uvx rdp-kit-server update`, or `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261231.1
 
 - The same server programs as 20261230.3, built again with a new web page. If you have 20261230.3, you don't need to update.
