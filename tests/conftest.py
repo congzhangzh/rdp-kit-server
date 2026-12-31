@@ -110,3 +110,14 @@ def no_real_shadow_sockets(monkeypatch, tmp_path_factory):
     from rdp_kit_server import linux
 
     monkeypatch.setattr(linux, "RUN_USER", tmp_path_factory.mktemp("run-user"))
+
+
+@pytest.fixture(autouse=True)
+def a_desktop_is_installed(monkeypatch, tmp_path_factory):
+    """Every test's computer has a desktop: `link` and `install` say something else on one without, and GitHub's
+    Linux machine is one without (2026-12-31). A test about a computer without a desktop patches none_installed."""
+    from rdp_kit_server import desktop
+
+    folder = tmp_path_factory.mktemp("wayland-sessions")
+    (folder / "gnome.desktop").write_text("[Desktop Entry]\nName=GNOME\n", encoding="utf-8")
+    monkeypatch.setattr(desktop, "SESSIONS", (folder,))
