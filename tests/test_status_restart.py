@@ -102,7 +102,8 @@ def again(request, linux_cli):
 @linux_only
 def test_idle_users_stop_before_the_session_manager_starts(linux_cli, again, monkeypatch):
     u = linux_cli
-    monkeypatch.setattr(u.linux, "stop_idle_shadows", lambda table=None, why="update": u.ran.append(["idle"]))
+    monkeypatch.setattr(u.linux, "stop_idle_shadows",
+                        lambda table=None, why="update", clients=None: u.ran.append(["idle"]))
     again()
     assert _while_stopped(u.ran)
 
@@ -111,7 +112,7 @@ def test_idle_users_stop_before_the_session_manager_starts(linux_cli, again, mon
 def test_the_server_starts_again_when_the_step_between_fails(linux_cli, again, monkeypatch):
     u = linux_cli
 
-    def fails(table=None, why="update"):
+    def fails(table=None, why="update", clients=None):
         u.ran.append(["idle"])
         raise OSError("the terminal is gone")
 
@@ -127,7 +128,7 @@ def test_no_signal_comes_between_the_stop_and_the_start(linux_cli, again, monkey
     u, number = linux_cli, getattr(signal, name)
     before = signal.getsignal(number)
 
-    def closed(table=None, why="update"):
+    def closed(table=None, why="update", clients=None):
         os.kill(os.getpid(), number)  # a Ctrl-C, a closed terminal
         # what systemctl gets from us: ignored there too
         assert subprocess.run(["sh", "-c", f"kill -{name[3:]} $$; echo alive"], capture_output=True,
@@ -145,7 +146,7 @@ def test_restart_of_the_session_manager_asks_for_rights_once_and_restarts_idle_u
     u.linux.install("sesman", None, u.server, for_user="alice")
     stopped = []
     monkeypatch.setattr(u.linux, "stop_idle_shadows",
-                        lambda table=None, why="update": (stopped.append(why), u.ran.append(["idle"])))
+                        lambda table=None, why="update", clients=None: (stopped.append(why), u.ran.append(["idle"])))
     u.ran.clear()
     assert cli.main(["restart"]) == 0
     assert u.asked and u.asked[0][0] == ["_do", "restart", "--mode", "sesman"]

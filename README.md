@@ -210,8 +210,7 @@ It removes exactly what install added (it kept a record), nothing else.
   one.
 - **Updates:** running install again updates in place and keeps your choices. With the session manager, an update
   briefly disconnects connected clients; their sessions stay, and they can reconnect at once. install asks first when
-  clients are connected. New settings reach a user's session the next time its server starts: at the next connection for
-  a user with no client connected, after signing out for the others. If an older setting file of yours would stop the
+  clients are connected. New settings reach a user's session at the next connection. If an older setting file of yours would stop the
   new options from working, install asks before moving it aside, and uninstall puts it back; `update` leaves it.
 - **Updating safely.** To see what an update would change, without changing anything:
   `uvx rdp-kit-server install --dry-run` (no administrator rights needed). On Linux and Windows every update keeps the
@@ -417,7 +416,7 @@ uvx rdp-kit-server uninstall
 
 - **Linux：** 安装时自动选择模式。GNOME，以及 Wayland 上的 KDE Plasma（KWin 6.8 或更新）和 sway（1.12 或更新）用会话管理器：你在这台电脑上登录了桌面时，就可以连接。如果想在没有人登录时也能连接（例如重启之后），请运行一次 `uvx rdp-kit-server install --mode headless`，服务器就会为你启动一个桌面。其他桌面或 X11 上的 KDE Plasma 则共享你自己的桌面。更新时保留已有的模式。用 `--mode sesman|user-unit|headless` 可自行指定。
 - **macOS：** FreeRDP Shadow 需要两项权限：“录屏与系统录音”和“辅助功能”。缺少时，如果你就在这台 Mac 前，install 会替你打开“系统设置”里的这两处，在那里允许 FreeRDP Shadow 即可。尚未允许时 `doctor` 会提示。已使用 Developer ID 签名：之后的更新应当会保留权限。从较早的未签名版本第一次更新时会再询问一次：先删除旧的 FreeRDP Shadow 条目（−），再允许新的。
-- **更新：** 再次运行 install 会就地更新，并保留你的选择。使用会话管理器时，更新会让已连接的客户端短暂断开；会话本身还在，可以马上重新连接。有客户端连接时，install 会先问你。新设置会在用户的服务器下次启动时生效：没有客户端连接的用户在下次连接时生效，其他用户在注销之后生效。如果你以前的某个设置文件会让新选项不起作用，install 会先问你，再把它移到一边；uninstall 会把它放回去。
+- **更新：** 再次运行 install 会就地更新，并保留你的选择。使用会话管理器时，更新会让已连接的客户端短暂断开；会话本身还在，可以马上重新连接。有客户端连接时，install 会先问你。新设置会在用户下次连接时生效。如果你以前的某个设置文件会让新选项不起作用，install 会先问你，再把它移到一边；uninstall 会把它放回去。
 - **安全地更新。** 想先看看更新会改什么、又不做任何改动：`uvx rdp-kit-server install --dry-run`（不需要管理员权限）。在 Linux 和 Windows 上，每次更新都会保留之前的版本；macOS 上暂时还不会：在那里 `rollback` 会打印出安装之前版本的命令。`uvx rdp-kit-server rollback` 一条命令就能换回（`rollback --dry-run` 显示它会做什么；再运行一次 `rollback` 就回到较新的版本）。你的桌面选择和会话永远不会被动；已连接的客户端会断开片刻。
 - **有没有新版本？** `uvx rdp-kit-server update --check` 查一次，不做任何改动。除此之外不会向任何人查询：`uvx rdp-kit-server update --auto on` 让 `status` 也去查，每天一次，而且只在终端里（默认关闭；`--auto off` 再关掉）。查什么、向谁查：通过 https 向 GitHub（`api.github.com`）发一次请求，读取我们公开的版本列表。请求里没有版本号、没有名字，也没有任何关于你或你电脑的信息；和访问任何网页一样，GitHub 会看到你的网络地址。
 - **更新。** `uvx rdp-kit-server update` 获取最新版本，检查后装到这里；除了你自己，没有任何东西会启动它。连接会断开几秒，所有设置保持不变。如果新服务器在 60 秒内没有在原来能连上的每个地址上应答，原来的版本会自动恢复；更新中途被打断时也一样（磁盘已满；断电则在下次开机时恢复）。`rollback` 可以手动退回。替换之前会检查：GitHub 和 PyPI 上该文件的 SHA-256 必须相同，PyPI 的来源证明必须写明它出自我们自己的发布流程，证明上的签名必须有效，而且确实是这个流程签的，`uv` 下载到的文件也必须是这个 SHA-256。只要有疑问，就什么都不改，并说明原因；检查本身无法进行，也算有疑问，这时会写明不做这项检查的安装命令。签名用 PyPI 和 Sigstore 自己的代码（[pypi-attestations](https://pypi.org/project/pypi-attestations/)）检查，它不是本程序的一部分：第一次更新时由 `uv` 从 PyPI 下载（约 14 MB，占磁盘约 50 MB，留在 `uv` 的缓存里），每个文件都要与本程序里写明的 SHA-256 一致；每次检查都会向 Sigstore（`tuf-repo-cdn.sigstore.dev`）获取它信任的密钥列表。RISC-V 上没有这份代码：在那里 `update` 只做其他检查，并说明没有检查签名。下载由 `uv` 从 PyPI 完成，和每次安装一样，PyPI 会得知 `uv` 的版本和你的系统类型。在 Mac 和 Windows 上，或者不是用 `uvx`、`uv tool install` 安装的，只显示命令。
@@ -555,7 +554,7 @@ uvx rdp-kit-server uninstall
 
 - **Linux：** モードは自動で選びます。GNOME と、Wayland の KDE Plasma（KWin 6.8 以降）、sway（1.12 以降）ではセッションマネージャーになり、このコンピューターで自分のデスクトップにログインしている間、接続できます。誰もログインしていないとき（再起動の後など）にも接続するには、`uvx rdp-kit-server install --mode headless` を一度実行してください。サーバーがデスクトップを起動します。ほかのデスクトップや X11 の KDE Plasma では、自分のデスクトップを共有します。更新では今のモードを保ちます。`--mode sesman|user-unit|headless` で自分で選べます。
 - **macOS：** FreeRDP Shadow には二つの許可が必要です：画面収録とシステムオーディオ録音、およびアクセシビリティ。足りないときに Mac の前にいれば、install がシステム設定の両方の画面を開くので、そこで FreeRDP Shadow を許可してください。未許可なら `doctor` が知らせます。Developer ID で署名済み：以降の更新では許可が保持されるはずです。署名のない以前の版からの最初の更新では、もう一度確認されます。古い FreeRDP Shadow の項目を削除し（−）、新しいものを許可してください。
-- **更新：** install をもう一度実行すると、その場で更新され、選んだ設定は保たれます。セッションマネージャーでは、更新すると接続中のクライアントが一瞬切断されます。セッションはそのまま残り、すぐに接続し直せます。クライアントが接続しているときは、install が先に確認します。新しい設定は、そのユーザーのサーバーが次に起動したときに反映されます。クライアントが接続していないユーザーは次の接続で、ほかのユーザーはサインアウトした後です。以前の設定ファイルのせいで新しいオプションが効かない場合、install は確認してからそれを脇へ移し、uninstall で元に戻します。
+- **更新：** install をもう一度実行すると、その場で更新され、選んだ設定は保たれます。セッションマネージャーでは、更新すると接続中のクライアントが一瞬切断されます。セッションはそのまま残り、すぐに接続し直せます。クライアントが接続しているときは、install が先に確認します。新しい設定は、そのユーザーの次の接続から反映されます。以前の設定ファイルのせいで新しいオプションが効かない場合、install は確認してからそれを脇へ移し、uninstall で元に戻します。
 - **安全に更新する。** 何も変えずに、更新で何が変わるかを見るには：`uvx rdp-kit-server install --dry-run`（管理者権限は不要）。Linux と Windows では、更新のたびに前のバージョンが保存されます。macOS ではまだです。macOS の `rollback` は、前のバージョンを入れるコマンドを表示します。`uvx rdp-kit-server rollback` の一つのコマンドで戻せます（`rollback --dry-run` で何をするかを表示、もう一度 `rollback` で新しい方に戻ります）。デスクトップの選択とセッションには一切触れません。接続中のクライアントは一瞬切断されます。
 - **新しいバージョンはあるか。** `uvx rdp-kit-server update --check` は一回だけ調べ、何も変えません。それ以外は誰にも問い合わせません。`uvx rdp-kit-server update --auto on` で `status` も調べるようになります（一日一回、端末でだけ。最初はオフ、`--auto off` で戻せます）。何を誰に聞くか：GitHub（`api.github.com`）に https で一回、公開されている私たちのリリース一覧を聞くだけです。バージョンも名前も、あなたやコンピューターの情報も送りません。どのウェブページとも同じく、GitHub にはインターネットのアドレスが見えます。
 - **更新。** `uvx rdp-kit-server update` は最新版を取得し、確かめてからここに入れます。始めるのはあなただけで、勝手に始まることはありません。接続は数秒切れますが、設定はすべてそのままです。新しいサーバーが、前に応答していたすべてのアドレスで 60 秒以内に応答しなければ、前の版が自動で戻ります。更新が途中で切れたときも同じです（ディスクがいっぱいのとき。停電なら次の起動時）。手で戻すには `rollback` です。置き換える前に、GitHub と PyPI のファイルの SHA-256 が同じこと、PyPI の来歴証明に私たちのリリース手順で作られたと書かれていること、その署名が正しく、本当にその手順のものであること、`uv` がダウンロードしたものがその SHA-256 であることを確かめます。少しでも疑いがあれば何も変えず、そう伝えます。確認そのものができないときも同じで、この確認なしで入れるコマンドを表示します。署名は PyPI と Sigstore 自身のコード（[pypi-attestations](https://pypi.org/project/pypi-attestations/)）で確かめます。これはこのプログラムの一部ではなく、最初の更新のときに `uv` が PyPI から取得します（約 14 MB、ディスク上で約 50 MB、`uv` のキャッシュに残ります）。どのファイルも、このプログラムに書かれた SHA-256 と一致しなければなりません。確認のたびに、信頼する鍵の一覧を Sigstore（`tuf-repo-cdn.sigstore.dev`）から取得します。RISC-V 用のコードはないため、そこでは `update` はほかの確認だけを行い、署名を確かめていないと伝えます。ダウンロードは `uv` が PyPI から行い、インストールのときと同じく `uv` のバージョンとシステムの種類が PyPI に伝わります。Mac と Windows の場合と、`uvx` や `uv tool install` 以外で入れた場合は、コマンドを表示するだけです。
@@ -774,8 +773,7 @@ Il retire exactement ce que l’installation a ajouté (il en garde la liste), r
 - **Mises à jour :** relancer install met à jour sur place et garde vos choix. Avec le gestionnaire de sessions, une
   mise à jour déconnecte un instant les clients connectés ; leurs sessions restent, et ils peuvent se reconnecter
   aussitôt. install demande d’abord quand des clients sont connectés. Les nouveaux réglages arrivent dans la session
-  d’un utilisateur au prochain démarrage de son serveur : à la connexion suivante pour un utilisateur sans client
-  connecté, après sa déconnexion de la session pour les autres. Si un ancien fichier de réglages à vous empêche les
+  d’un utilisateur à sa connexion suivante. Si un ancien fichier de réglages à vous empêche les
   nouvelles options d’agir, install demande avant de le mettre de côté, et uninstall le remet en place.
 - **Mettre à jour sans risque.** Pour voir ce qu’une mise à jour changerait, sans rien changer :
   `uvx rdp-kit-server install --dry-run` (sans droits d’administrateur). Sous Linux et Windows, chaque mise à jour garde

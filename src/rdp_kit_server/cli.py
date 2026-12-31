@@ -953,6 +953,8 @@ def cmd_desktop(args) -> int:
 
 
 def cmd_uninstall(args) -> int:
+    from rdp_kit_server import previous
+
     p = plat()
     records = rec.find()
     for step in (getattr(p, "CAMERA", None), getattr(p, "FIREWALL", None), getattr(p, "USB", None)):
@@ -965,6 +967,8 @@ def cmd_uninstall(args) -> int:
             say("rdp-kit-server installed nothing here: nothing to remove.")
         return worst
     for record in records:
+        if record.mode in previous.MODE_NAMES and hasattr(p, "clients"):
+            previous.removing_says(p.clients(record))
         system = bool(record.path) and rec.system_dir() in (record.path.parent, *record.path.parent.parents)
         inner = ["_do", "uninstall", "--mode", record.mode]
         if args.end_sessions:

@@ -683,7 +683,7 @@ def back_plan(mode: str) -> Back:
                                                        or live.udp != kept.record.udp
                                                        or live.quic != kept.record.quic))
     return Back(mode, live, live.path.read_bytes(), service_command(), kept, options, moves,
-                connected_count(lis.of(live).port), certpair.before_rollback(*cert_folder(mode)))
+                clients(live), certpair.before_rollback(*cert_folder(mode)))
 
 
 def rollback(b: Back) -> rec.Record:
@@ -768,11 +768,16 @@ def status(record: rec.Record) -> tuple[bool, list[str]]:
     running = service_state() == "running"
     extra = ["camera: off (install --disable-camera)"] if record.camera_off else []
     return running, previous.status_lines(record, running, running and listens(where.port, host=where.probe_host()),
-                                          connected_count(where.port), "windows", extra)
+                                          clients(record), "windows", extra)
 
 
-def restart_clients(record: rec.Record) -> int:
-    return connected_count(lis.of(record).port)
+def clients(record: rec.Record) -> previous.Clients:
+    """The clients connected now; those over QUIC can't be counted here yet."""
+    return previous.Clients(connected_count(lis.of(record).port),
+                            unsure=bool(record.quic) and service_state() == "running")
+
+
+restart_clients = clients
 
 
 def restart(record: rec.Record) -> None:

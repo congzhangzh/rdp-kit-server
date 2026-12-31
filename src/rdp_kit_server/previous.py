@@ -392,9 +392,41 @@ QUIC_UNCOUNTED = ("Clients connected over QUIC can't be counted here. If someone
                   "the session is cut off.")
 
 
+class Clients(int):
+    """How many clients are connected, as far as it can be told. unsure: there may be more, over QUIC, on a server
+    that can't be asked. Then it is true, even at 0: such a server counts as in use."""
+    unsure: bool
+
+    def __new__(cls, count: int = 0, unsure: bool = False):
+        self = super().__new__(cls, count)
+        self.unsure = unsure
+        return self
+
+    def __bool__(self) -> bool:
+        return int(self) > 0 or self.unsure
+
+    def plus(self, other: int) -> Clients:
+        return Clients(int(self) + int(other), self.unsure or getattr(other, "unsure", False))
+
+
+CANT_TELL = "Can't tell whether clients are connected over QUIC"
+
+
+def unsure_lead(count: int) -> str | None:
+    """How a sentence about the connected clients begins when their number can't be told; None when it can."""
+    if not getattr(count, "unsure", False):
+        return None
+    if not int(count):
+        return CANT_TELL
+    return f"At least {count} client{' is' if count == 1 else 's are'} connected, maybe more over QUIC"
+
+
 def clients_now(count: int) -> str:
     """The dry run's line for the clients an update or a going back would disconnect (the product
     owner's words; one client in the singular, the live check of 20261202.1)."""
+    lead = unsure_lead(count)
+    if lead:
+        return f"{lead}: they would be disconnected for a moment; their sessions stay."
     if count == 1:
         return "1 client is connected now: it would be disconnected for a moment; its session stays."
     return f"{count} clients are connected now: they would be disconnected for a moment; their sessions stay."
@@ -423,7 +455,7 @@ def status_lines(record, running: bool, listening: bool, clients: int, system: s
     state = ("running" if listening else "running, but not listening yet") if running else "stopped"
     lines = [f"FreeRDP Shadow server {record.server_version} (kit {record.kit_release}), {mode}: {state}",
              f"listening on {where.text()}" + (" (TCP and UDP)" if record.udp else ""),
-             "1 client connected" if clients == 1 else f"{clients} clients connected",
+             unsure_lead(clients) or ("1 client connected" if clients == 1 else f"{clients} clients connected"),
              codecs.summary(codecs.of(record), system), *(extra or [])]
     if not running:
         lines.append(f"To start it: {TOOL} restart. To see why it stopped: {TOOL} doctor")
@@ -437,7 +469,9 @@ def restarting_ok(count: int) -> None:
 
     if not count:
         return
-    text = ("1 client is connected: restarting disconnects it for a moment; its session stays." if count == 1 else
+    lead = unsure_lead(count)
+    text = (f"{lead}: restarting disconnects them for a moment; their sessions stay." if lead else
+            "1 client is connected: restarting disconnects it for a moment; its session stays." if count == 1 else
             f"{count} clients are connected: restarting disconnects them for a moment; their sessions stay.")
     try:
         terminal = sys.stdin.isatty()
@@ -454,6 +488,15 @@ def restarting_ok(count: int) -> None:
     say(f"== {text}")
 
 
+def removing_says(count: int) -> None:
+    """uninstall with clients connected: said before the server goes."""
+    from rdp_kit_server.util import say
+
+    if count:
+        lead = unsure_lead(count) or ("1 client is connected" if count == 1 else f"{count} clients are connected")
+        say(f"== {lead}: uninstalling disconnects {'it' if count == 1 and not unsure_lead(count) else 'them'}.")
+
+
 def going_back_ok(count: int) -> None:
     """rollback with clients connected: asked in a terminal (no: nothing changes), said once
     without one (the product owner's words, B1)."""
@@ -461,13 +504,15 @@ def going_back_ok(count: int) -> None:
 
     if not count:
         return
+    lead = unsure_lead(count)
     try:
         terminal = sys.stdin.isatty()
     except (AttributeError, ValueError):
         terminal = False
     if terminal:
         try:
-            answer = input(("1 client is connected: going back disconnects it for a moment; its session stays."
+            answer = input((f"{lead}: going back disconnects them for a moment; their sessions stay." if lead else
+                            "1 client is connected: going back disconnects it for a moment; its session stays."
                             if count == 1 else
                             f"{count} clients are connected: going back disconnects them for a moment; their "
                             "sessions stay.") + " Go back? [Y/n] ").strip().lower()
@@ -476,5 +521,6 @@ def going_back_ok(count: int) -> None:
         if answer not in ("", "y", "yes"):
             raise Stop(f"{SAID_NO}\n{NOTHING}")
         return
-    say("== 1 client is connected: it will be disconnected for a moment; its session stays." if count == 1 else
+    say(f"== {lead}: they will be disconnected for a moment; their sessions stay." if lead else
+        "== 1 client is connected: it will be disconnected for a moment; its session stays." if count == 1 else
         f"== {count} clients are connected: they will be disconnected for a moment; their sessions stay.")

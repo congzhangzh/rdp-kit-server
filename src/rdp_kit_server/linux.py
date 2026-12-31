@@ -342,6 +342,18 @@ def with_usb(text: str, allow: list[str], polkit: bool = False) -> str:
     return "\n".join(lines)
 
 
+STATS_ON = "Environment=FREERDP_SHADOW_STATS_IPC=on"
+
+
+def with_stats(text: str, quic: int) -> str:
+    """The unit with the shadow server's statistics socket on when it takes QUIC (FreeRDP's own default is off):
+    only there a client over QUIC is named (stats_clients). The session manager passes it on to each user's server."""
+    lines = [line for line in text.split("\n") if line != STATS_ON]
+    if quic:
+        lines.insert(next(i for i, line in enumerate(lines) if line.strip() == "[Service]") + 1, STATS_ON)
+    return "\n".join(lines)
+
+
 def with_video(text: str, video: codecs.Video) -> str:
     """The unit with this choice of codecs on its ExecStart= line: the kit's own codec options
     (/gfx-av1 /gfx-av2) taken out and the choice's put in their place (codecs.args)."""
@@ -589,17 +601,19 @@ def connected_to(unit_text: str) -> str | None:
     port = re.search(r"(?:--port[ \t]+|/port:)(\d+)", line)
     number = port[1] if port else "3388"
     out = run(["ss", "-Htn", "state", "established", f"( sport = :{number} )"], check=False, quiet=True)
-    return f"port {number}" if out.returncode == 0 and out.stdout.strip() else None
+    if out.returncode == 0 and out.stdout.strip():
+        return f"port {number}"
+    return f"UDP port {number} (QUIC)" if int(quic_connected(lis.Listen(port=int(number)))) else None
 
 
-def connected_count(listen: lis.Listen) -> int:
+def connected_count(listen: lis.Listen) -> previous.Clients:
     """How many clients are connected to this listener now: its socket's connected ends or the
     established TCP connections on its port, and those over QUIC, which neither shows."""
     if listen.socket:
-        return unix_connected(listen.socket) + quic_connected(listen)
+        return quic_connected(listen).plus(unix_connected(listen.socket))
     out = run(["ss", "-Htn", "state", "established", f"( sport = :{listen.port} )"], check=False, quiet=True)
     tcp = len([line for line in out.stdout.splitlines() if line.strip()]) if out.returncode == 0 else 0
-    return tcp + quic_connected(listen)
+    return quic_connected(listen).plus(tcp)
 
 
 def keeps_clients(unit_text: str) -> bool:
@@ -619,7 +633,9 @@ def disconnect_ok(listen: lis.Listen) -> None:
     if not count:
         return
     many = count > 1
-    text = (f"{count} client{'s' if many else ''} connected: updating disconnects {'them' if many else 'it'} for "
+    lead = previous.unsure_lead(count)
+    text = (f"{lead}: updating disconnects them for a moment (their sessions stay)." if lead else
+            f"{count} client{'s' if many else ''} connected: updating disconnects {'them' if many else 'it'} for "
             f"a moment ({'their sessions stay' if many else 'its session stays'}).")
     if asks():
         try:
@@ -951,6 +967,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     if mode == "sesman":
         text = fm.with_free(cc.with_cc(text, cc_on), free_after)
     text = with_usb(text, usb_on, bool(usb_on) and mode == "sesman" and sesman_has_usb_polkit(server.path))
+    text = with_stats(text, quic_on)
     try:
         unit_now = (units / unit).read_bytes()
     except OSError:
@@ -1113,6 +1130,7 @@ def _apply(p: Plan) -> rec.Record:
         if mode == "sesman":
             _own(fresh)
         goback.before_stop(scope, p.folder / "install.json", opt, units / unit)
+        clients = shadow_clients() if mode == "sesman" else {}
         run([*_systemd(scope), "stop", unit], check=False)
         was = lis.of(old)
         if was != listen:
@@ -1239,7 +1257,7 @@ def _apply(p: Plan) -> rec.Record:
     # a user-unit install's --open-firewall is its own step with root rights (firewall_step), after this
     if mode == "sesman" and old:
         with _started_after(scope, unit):
-            stop_idle_shadows()
+            stop_idle_shadows(clients=clients)
     _start(scope, unit, mode, listen)
     return record
 
@@ -1511,7 +1529,11 @@ def start_line(record: rec.Record) -> tuple[str, list[str]] | None:
         return raw, raw.split()
 
 
-def restart_clients(record: rec.Record) -> int:
+def clients(record: rec.Record) -> previous.Clients:
+    return connected_count(lis.of(record))
+
+
+def restart_clients(record: rec.Record) -> previous.Clients:
     """The clients a restart would disconnect: the session manager's TCP relays survive one only
     with KillMode=process in its unit (keeps_clients); its QUIC port closes with it, always."""
     _, _, path = _scope_unit(record)
@@ -1526,14 +1548,15 @@ def restart_clients(record: rec.Record) -> int:
 
 def restart(record: rec.Record) -> None:
     """restart: the unit again, so the server reads its settings again; with the session manager,
-    each user's idle shadow server too (stop_idle_shadows: it starts again at the next connection)."""
+    each user's shadow server too (stop_idle_shadows: it starts again at the next connection)."""
     scope, unit, _ = _scope_unit(record)
     where = lis.of(record)
     say(f"== restarting {unit}")
     if record.mode == "sesman":
+        clients = shadow_clients()
         with _started_after(scope, unit):
             run([*_systemd(scope), "stop", unit], check=False)
-            stop_idle_shadows(why="restart")
+            stop_idle_shadows(why="restart", clients=clients)
     else:
         run([*_systemd(scope), "reset-failed", unit], check=False, quiet=True)  # a start limit hit earlier
         run([*_systemd(scope), "restart", unit])
@@ -1556,7 +1579,7 @@ def shadow_users() -> list[str]:
 
 
 def idle_shadow_users(table: str | None = None) -> list[str]:
-    """The users whose shadow server has no client now (what stop_idle_shadows would stop)."""
+    """The users with a shadow server that certainly has no client now."""
     names = []
     for uid_dir in sorted(RUN_USER.glob("[0-9]*")):
         try:
@@ -1566,7 +1589,7 @@ def idle_shadow_users(table: str | None = None) -> list[str]:
             name = pwd.getpwuid(int(uid_dir.name)).pw_name
         except (OSError, KeyError, ValueError):
             continue
-        if any(not unix_connected(str(s), table) and not _quic_of(uid_dir, f"/ipc-socket:{s}", table) for s in socks):
+        if any(not clients_of(s, table) for s in socks):
             names.append(name)
     return names
 
@@ -1640,6 +1663,7 @@ def rollback(b: Back) -> rec.Record:
         (b.units / (b.unit + NEW)).unlink(missing_ok=True)
         raise Stop(f"{e}\n{previous.NOTHING}") from e
     say(f"== Stopping the server and bringing back FreeRDP {kept.server_version} (kit {kept.kit_release})…")
+    clients = shadow_clients() if b.mode == "sesman" else {}
     run([*_systemd(b.scope), "stop", b.unit], check=False)
     was, now = lis.of(b.live), lis.of(kept)
     if was != now:
@@ -1663,7 +1687,7 @@ def rollback(b: Back) -> rec.Record:
         "again brings it back.")
     if b.mode == "sesman":
         with _started_after(b.scope, b.unit):
-            stop_idle_shadows()
+            stop_idle_shadows(clients=clients)
     _start(b.scope, b.unit, b.mode, now)
     say(f"== The server is running, listening on {now.text()}.")
     if any(i["kind"] == "camera-file" for i in b.removed):
@@ -2152,70 +2176,121 @@ PROC = Path("/proc")
 STATS_FRESH_MS = 60_000  # a client reports every 5 s; one that left stays in the last line until the next
 
 
-def stats_clients(sock: Path, timeout: float = 1.0) -> list[dict]:
-    """The clients a shadow server names on its statistics socket (shadow_stats_ipc.h: a reader gets
-    the newest line at once; only the server's own user may read it). [] when it can't be read."""
+def _connect_as_owner(s: socket.socket, sock: Path) -> None:
+    """The server answers its own user only, not even root (shadow_stats_ipc.c, same_user: the effective user at
+    the connect): root's step connects as that user."""
+    me = os.geteuid()
+    owner = sock.stat().st_uid if me == 0 else me
+    if owner != me:
+        os.seteuid(owner)
+    try:
+        s.connect(str(sock))
+    finally:
+        if owner != me:
+            os.seteuid(me)
+
+
+def stats_clients(sock: Path, timeout: float = 1.0) -> list[dict] | None:
+    """The clients a shadow server names on its statistics socket (shadow_stats_ipc.h: a reader gets the newest
+    line at once). [] too when it has no line yet: nobody was connected for 5 s since it started. None when it
+    can't be read."""
     data = b""
     try:
         with socket.socket(socket.AF_UNIX) as s:
             s.settimeout(timeout)
-            s.connect(str(sock))
-            while b"\n" not in data and len(data) < 1 << 20:
-                part = s.recv(65536)
+            _connect_as_owner(s, sock)
+            deadline = time.monotonic() + 5 * timeout  # a server that drips its line must not hold up root's step
+            while b"\n" not in data and len(data) < 1 << 20 and time.monotonic() < deadline:
+                try:
+                    part = s.recv(65536)
+                except TimeoutError:
+                    if data:
+                        return None
+                    return []
                 if not part:
                     break
                 data += part
-        line = json.loads(data.split(b"\n", 1)[0])
-    except (OSError, ValueError):
-        return []
-    clients = line.get("clients") if isinstance(line, dict) else None
-    now = time.time() * 1000
-    return [c for c in clients or [] if isinstance(c, dict) and now - (c.get("time_ms") or 0) < STATS_FRESH_MS]
+        clients = json.loads(data.split(b"\n", 1)[0])["clients"]
+        now = time.time() * 1000
+        return [c for c in clients if now - (c.get("time_ms") or 0) < STATS_FRESH_MS]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        return None
 
 
-def _quic_of(uid_dir: Path, argument: str, table: str | None = None) -> int:
-    """The QUIC clients of the shadow server in this runtime folder that was started with `argument`
-    (a pattern; another server of the same user is not ours). A TCP client has a peer there, or, behind the
-    session manager, a connected end of the server's own socket: the rest came over QUIC."""
-    count = 0
-    try:
-        found = sorted(uid_dir.glob("freerdp-shadow-*.stats.sock"))
-    except OSError:  # another user's folder
-        return 0
-    for sock in found:
+def _shadow_processes(argument: str) -> list[tuple[int, str, bool]]:
+    """The running shadow servers started with `argument` (a pattern): pid, the argument itself, takes QUIC."""
+    found = []
+    for line in PROC.glob("[0-9]*/cmdline"):
         try:
-            args = (PROC / sock.name.split("-")[2].split(".")[0] / "cmdline").read_bytes().split(b"\0")
-        except OSError:  # a server that is gone leaves its socket file
+            words = [a.decode(errors="replace") for a in line.read_bytes().split(b"\0")]
+        except OSError:  # gone meanwhile
             continue
-        words = [a.decode(errors="replace") for a in args]
         mine = next((w for w in words if fnmatchcase(w, argument)), None)
-        if mine is None:
+        if mine is not None and "freerdp-shadow" in words[0]:
+            forms = [m for w in words for m in [qc.CLI_OPTION.fullmatch(f" {w}")] if m]
+            found.append((int(line.parent.name), mine, bool(forms) and forms[-1][1] != "-" and forms[-1][2] != "off"))
+    return sorted(found)
+
+
+def _quic_of(argument: str, table: str | None = None) -> previous.Clients:
+    """The QUIC clients of the running shadow servers that were started with `argument` (a pattern; another server
+    of the same user is not ours). A TCP client has a peer in the statistics, or, behind the session manager, a
+    connected end of the server's own socket: the rest came over QUIC. A server that takes QUIC and can't be asked
+    (no statistics socket, another user's) makes the count unsure."""
+    count = previous.Clients()
+    for pid, mine, quic in _shadow_processes(argument):
+        named = None
+        for uid_dir in sorted(RUN_USER.glob("[0-9]*")):
+            sock = uid_dir / f"freerdp-shadow-{pid}.stats.sock"
+            try:
+                sock.stat()
+            except OSError:  # not there, or another user's folder
+                continue
+            named = stats_clients(sock)
+            break
+        if named is None:
+            count = previous.Clients(count, count.unsure or quic)
             continue
-        here = len([c for c in stats_clients(sock) if not c.get("peer")])
+        here = len([c for c in named if not c.get("peer")])
         if here and mine.startswith("/ipc-socket:"):  # each server's own socket: a user can have several servers
             here = max(0, here - unix_connected(mine.split(":", 1)[1], table))
-        count += here
+        count = count.plus(here)
     return count
 
 
-def quic_connected(listen: lis.Listen) -> int:
-    """How many clients are connected over QUIC now. `ss` can't tell: they share one UDP port. Seen:
-    the servers of the user who asks; another user's are closed to everyone else."""
-    count = 0
+def quic_connected(listen: lis.Listen) -> previous.Clients:
+    """How many clients are connected over QUIC now. `ss` can't tell: they share one UDP port."""
+    count = _quic_of(f"/ipc-socket:{RUN_USER}/[0-9]*/{SHADOW_UNITS}.sock")
+    return count.plus(_quic_of(f"/port:{listen.port}"))
+
+
+def clients_of(sock: Path, table: str | None = None) -> previous.Clients:
+    """The clients of one user's shadow server behind the session manager, whatever way they came: the one place
+    that says whether it is in use (true when it can't be told)."""
+    return _quic_of(f"/ipc-socket:{sock}", table).plus(unix_connected(str(sock), table))
+
+
+def shadow_clients() -> dict[Path, previous.Clients]:
+    """clients_of each user's shadow server. Asked before the session manager stops: the stop cuts them all off."""
+    found: dict[Path, previous.Clients] = {}
     for uid_dir in sorted(RUN_USER.glob("[0-9]*")):
-        for argument in (f"/ipc-socket:{uid_dir}/{SHADOW_UNITS}.sock", f"/port:{listen.port}"):
-            count += _quic_of(uid_dir, argument)
-    return count
+        try:
+            found.update({sock: clients_of(sock) for sock in shadow_sockets(uid_dir)})
+        except OSError:  # another user's folder this process may not look into
+            continue
+    return found
 
 
 RELAYS_END = 3.0  # seconds, for all users together
 
 
-def stop_idle_shadows(table: str | None = None, why: str = "update") -> None:
-    """After an update of the session manager: each user's shadow server with no client is
-    stopped, so the session manager starts it at the next connection with the new arguments
-    (it starts them with the arguments it has at that moment). One with a client keeps running,
-    and is named. The users' GNOME sessions aren't touched.
+def stop_idle_shadows(table: str | None = None, why: str = "update",
+                      clients: dict[Path, previous.Clients] | None = None) -> None:
+    """After an update of the session manager: each user's shadow server is stopped, so the session manager
+    starts it at the next connection with the new arguments (it starts them with the arguments it has at that
+    moment). One that still has a client's relay (KillMode=process) keeps running. clients: shadow_clients() from
+    before the stop, so that a server whose clients the stop cut off is never called idle; they were asked about
+    before (disconnect_ok, restarting_ok, going_back_ok). The users' desktops aren't touched.
 
     Called while the session manager is stopped: at its start it hands QUIC to the user's server that
     runs then, and looks again only 10 s later. One stopped after that start left browsers without a
@@ -2249,7 +2324,12 @@ def stop_idle_shadows(table: str | None = None, why: str = "update") -> None:
             continue
         out = run(["systemctl", "--user", f"--machine={name}@.host", "stop", f"{sock.stem}.service"],
                   check=False, quiet=True, timeout=10)  # one user's hanging systemd must not keep everybody out
-        if out.returncode == 0:
+        had = (clients or {}).get(sock)
+        if out.returncode == 0 and had:
+            say((f"== {name}'s shadow server was in use" if int(had) else
+                 f"== Can't tell whether {name}'s shadow server was in use")
+                + ": stopped (the session stays); it starts with the new settings at the next connection.")
+        elif out.returncode == 0:
             say(f"== {name}'s shadow server was idle: stopped; it starts with the new settings at the next "
                 "connection." if why == "restart" else
                 f"== {name}'s shadow server had no client: stopped, it starts with the new settings at the "

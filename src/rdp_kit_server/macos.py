@@ -221,11 +221,15 @@ def status(record: rec.Record) -> tuple[bool, list[str]]:
     where = lis.of(record)
     up = running()
     return up, previous.status_lines(record, up, up and listens(where.port, host=where.probe_host()),
-                                     connected_count(where.port), "macos")
+                                     clients(record), "macos")
 
 
-def restart_clients(record: rec.Record) -> int:
-    return connected_count(lis.of(record).port)
+def clients(record: rec.Record) -> previous.Clients:
+    """The clients connected now; those over QUIC can't be counted here yet."""
+    return previous.Clients(connected_count(lis.of(record).port), unsure=bool(record.quic) and running())
+
+
+restart_clients = clients
 
 
 def restart(record: rec.Record) -> None:
