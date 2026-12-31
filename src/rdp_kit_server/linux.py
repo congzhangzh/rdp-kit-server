@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from rdp_kit_server import TOOL, bundle, certpair, codecs, drive, goback, previous, settings
+from rdp_kit_server import TOOL, bundle, certpair, codecs, drive, goback, libraries, previous, settings
 from rdp_kit_server import camera as cam
 from rdp_kit_server import congestion as cc
 from rdp_kit_server import firewall as fw
@@ -2414,6 +2414,8 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     if active == "active":
         checks.extend(waiting_checks(record))
     checks.append(_version(opt, record, bundled))
+    if lacking := libraries.check(opt, drive.distro()):
+        checks.append(lacking)
     if kept := kept_check(record):
         checks.append(kept)
     try:
@@ -2645,6 +2647,8 @@ def install_hints(record: rec.Record) -> list[Check]:
     me = os.environ.get("USER") or ""
     opt = OPT if record.mode == "sesman" else user_opt()
     hints = [c for c in drive.checks(opt, Path.home()) if c.status != OK and c.fix]
+    if lacking := libraries.check(opt, drive.distro()):  # first: without them no desktop starts
+        hints.insert(0, lacking)
     kde = _udmabuf(Path.home(), me)
     if kde:
         hints.append(kde)
