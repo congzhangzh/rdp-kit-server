@@ -6,6 +6,11 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20261231.3
+
+- The same server programs as 20261231.2, built again. If you have 20261231.2, you don't need to update.
+- How to update to this version: `uvx rdp-kit-server update`, or `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261231.2
 
 - The app can change the codec, its colour and its depth in a running session. If a codec breaks down later, the server goes on with the next one that both can do. It needs the app of this version.
