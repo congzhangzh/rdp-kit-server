@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import stat
 import sys
+from types import SimpleNamespace
 
 import pytest
 from test_no_op import restarted, up  # noqa: F401 - the fixture
@@ -270,8 +271,10 @@ def test_doctor_line():
 
 @linux_only
 @pytest.mark.parametrize("headless", ["alice", None])
-def test_a_plain_install_gives_no_warning_about_pre_start(box, headless):  # noqa: F811
+def test_a_plain_install_gives_no_warning_about_pre_start(box, headless, monkeypatch):  # noqa: F811
     """install [--mode headless] lists the user and leaves UDP off: our own default, so a word and no warning."""
+    # the group exists only here: a fresh machine has none, and groupadd doesn't really run
+    monkeypatch.setattr(box.linux.grp, "getgrnam", lambda name: SimpleNamespace(gr_name=name, gr_mem=[]))
     record = box.linux.install("sesman", None, box.server, headless_user=headless, for_user="alice")
     check = box.linux.prestart_check(record, box.sesman_unit.read_text(encoding="utf-8"))
     assert text() == "alice\n" and not record.udp
