@@ -6,6 +6,13 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20270101.2
+
+- On Arch Linux and openSUSE, `install` and `doctor` give the command for missing libraries; before, they named only the libraries.
+- README: a table of the systems it was tried on. On openSUSE the server starts, but nobody can connect yet. The app uses QUIC and UDP by itself, and which codecs have 10 bits is said as it is.
+- Tests changed: `test_libraries` expects the new names; `test/linux.sh` can take another Debian. New: `test/system-run.sh`, `test_systems`.
+- How to update to this version: `uvx rdp-kit-server update`, or `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20270101.1
 
 - With several users on one computer, the app can connect over QUIC from the first connection after a logout: after a login over QUIC it holds a random ticket for the next time. The app needs this version too. A user's very first connection still goes over TCP.
