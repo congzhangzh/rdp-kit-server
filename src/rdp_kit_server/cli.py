@@ -961,7 +961,7 @@ def cmd_uninstall(args) -> int:
         extra = rec.load(p.record_dir(step)) if step else None  # Linux: a user-unit install's root steps
         if extra:
             records.append(extra)
-    worst, hub_gone = _hub().uninstall() if sys.platform.startswith("linux") else (0, False)
+    worst, hub_gone = _hub().uninstall() if sys.platform != "darwin" else (0, False)
     if not records:
         if not hub_gone:
             say("rdp-kit-server installed nothing here: nothing to remove.")
@@ -996,14 +996,14 @@ def cmd_uninstall(args) -> int:
 
 
 def _hub():
-    """The session hub's commands (Linux only)."""
+    """The session hub's commands (not on macOS yet)."""
     from rdp_kit_server import hub
 
     return hub
 
 
 def _no_hub(args) -> int:
-    raise Stop("this version of rdp-kit-server has no session hub for this computer (Linux only for now).")
+    raise Stop("this version of rdp-kit-server has no session hub for this computer (Linux and Windows for now).")
 
 
 def _item_text(item: dict) -> str:
@@ -1043,7 +1043,7 @@ def _do(args) -> int:
             return 0
         if args.action == "rollback":  # Linux and Windows
             p.rollback(p.back_plan(args.mode))
-            if sys.platform.startswith("linux"):
+            if sys.platform != "darwin":
                 _hub().follow(args.mode)
             return 0
         if args.action == "restart":
@@ -1082,6 +1082,8 @@ def _do(args) -> int:
                                    listen=asked, udp=args.udp, firewall=args.open_firewall,
                                    quic=quic_asked(args), web_origins=web_asked(args), web_host=web_host_asked(args),
                                    **({"camera": args.camera} if sys.platform == "win32" else {}))
+                if sys.platform != "darwin":
+                    _hub().follow(args.mode)
                 if quic_asked(args):  # with the rights to read the certificates: the link itself, now
                     lines, shown = p.link_after_install(record, args.for_user or "")
                     for line in lines:
@@ -1195,7 +1197,7 @@ def doctor_checks() -> tuple[list[Check], bundle.Server | None]:
         else:  # a list: one line per address other computers reach (the product owner's words)
             checks.extend(Check("firewall", WARN, f"{lis.bracketed(a)} is reachable by other computers on that "
                                 "network, without SSH") for a in where.reachable())
-    if sys.platform.startswith("linux"):
+    if sys.platform != "darwin":
         checks.extend(_hub().checks())
     return checks, server
 
@@ -1354,10 +1356,10 @@ def parser() -> argparse.ArgumentParser:
     d.add_argument("--json", action="store_true")
     d.add_argument("--raw", action="store_true", help="print the line the server starts with, as it is")
     d.set_defaults(run=cmd_doctor)
-    if sys.platform.startswith("linux"):
+    if sys.platform != "darwin":
         _hub().add_parser(sub)
     else:
-        h = sub.add_parser("hub", help="Linux only for now: reach your computers by an ID, through a hub of your own")
+        h = sub.add_parser("hub", help="Not on macOS yet: reach your computers by an ID, through a hub of your own")
         h.add_argument("rest", nargs="*")
         h.set_defaults(run=_no_hub)
     return top
