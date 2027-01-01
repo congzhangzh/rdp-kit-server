@@ -52,7 +52,19 @@ def test_nothing_is_said_without_a_server_or_without_ldd(tmp_path, monkeypatch):
     assert libraries.check(_opt(tmp_path), "apt") is None
 
 
-@pytest.mark.parametrize("names, tool", [(["libXtst.so.6"], "pacman"), (["libnew.so.1", "libXtst.so.6"], "apt")])
+@pytest.mark.parametrize("tool, command", [
+    ("zypper", "sudo zypper install libXtst6 pipewire wireplumber libwayland-client0"),
+    ("pacman", "sudo pacman -S libxtst pipewire wireplumber wayland")])
+def test_opensuse_and_arch_get_their_own_names(tool, command):
+    names = ["libXtst.so.6", "libpipewire-0.3.so.0", "libwayland-client.so.0"]
+    assert libraries.install_command(names, tool) == command
+
+
+def test_every_library_has_a_package_for_every_tool():
+    assert all(len(packages) == len(libraries.TOOLS) for packages in libraries.PACKAGES.values())
+
+
+@pytest.mark.parametrize("names, tool", [(["libXtst.so.6"], ""), (["libnew.so.1", "libXtst.so.6"], "apt")])
 def test_unknown_packages_are_named_by_library(names, tool):
     assert libraries.install_command(names, tool) == f"install the packages that have {', '.join(names)}"
 

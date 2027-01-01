@@ -10,18 +10,20 @@ from rdp_kit_server.checks import FIX, Check
 from rdp_kit_server.util import Stop, run
 
 PROGRAMS = ("freerdp-shadow-cli", "freerdp-shadow-sesman")
-# library: (Debian and Ubuntu, Fedora); PipeWire with its session manager, since the library alone carries no sound
+# library: its package for each package tool (drive.distro); PipeWire with its session manager, since the library alone
+# carries no sound
+TOOLS = ("apt", "dnf", "zypper", "pacman")
 PACKAGES = {
-    "libpipewire-0.3.so.0": ("pipewire wireplumber", "pipewire wireplumber"),
-    "libXtst.so.6": ("libxtst6", "libXtst"),
-    "libXdamage.so.1": ("libxdamage1", "libXdamage"),
-    "libXfixes.so.3": ("libxfixes3", "libXfixes"),
-    "libXinerama.so.1": ("libxinerama1", "libXinerama"),
-    "libXext.so.6": ("libxext6", "libXext"),
-    "libX11.so.6": ("libx11-6", "libX11"),
-    "libxkbcommon.so.0": ("libxkbcommon0", "libxkbcommon"),
-    "libwayland-client.so.0": ("libwayland-client0", "libwayland-client"),
-    "libpam.so.0": ("libpam0g", "pam-libs"),
+    "libpipewire-0.3.so.0": ("pipewire wireplumber",) * 4,
+    "libXtst.so.6": ("libxtst6", "libXtst", "libXtst6", "libxtst"),
+    "libXdamage.so.1": ("libxdamage1", "libXdamage", "libXdamage1", "libxdamage"),
+    "libXfixes.so.3": ("libxfixes3", "libXfixes", "libXfixes3", "libxfixes"),
+    "libXinerama.so.1": ("libxinerama1", "libXinerama", "libXinerama1", "libxinerama"),
+    "libXext.so.6": ("libxext6", "libXext", "libXext6", "libxext"),
+    "libX11.so.6": ("libx11-6", "libX11", "libX11-6", "libx11"),
+    "libxkbcommon.so.0": ("libxkbcommon0", "libxkbcommon", "libxkbcommon0", "libxkbcommon"),
+    "libwayland-client.so.0": ("libwayland-client0", "libwayland-client", "libwayland-client0", "wayland"),
+    "libpam.so.0": ("libpam0g", "pam-libs", "pam", "pam"),
 }
 NOT_FOUND = re.compile(r"^\s*(\S+) => not found\s*$", re.M)
 
@@ -39,11 +41,10 @@ def missing(opt: Path) -> list[str]:
 
 def install_command(names: list[str], tool: str) -> str:
     """One command for all of them, or their names where the packages aren't known."""
-    column = {"apt": 0, "dnf": 1}.get(tool)
-    if column is None or any(name not in PACKAGES for name in names):
+    if tool not in TOOLS or any(name not in PACKAGES for name in names):
         return f"install the packages that have {', '.join(names)}"
-    packages = dict.fromkeys(" ".join(PACKAGES[name][column] for name in names).split())
-    return f"sudo {tool} install {' '.join(packages)}"
+    packages = dict.fromkeys(" ".join(PACKAGES[name][TOOLS.index(tool)] for name in names).split())
+    return f"sudo {tool} {'-S' if tool == 'pacman' else 'install'} {' '.join(packages)}"
 
 
 def stop_install(server: Path, tool: str) -> None:
