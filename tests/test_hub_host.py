@@ -4,6 +4,8 @@ they can't show (accounts, rights, launchd, Windows' service manager) GitHub's m
 
 from __future__ import annotations
 
+import errno
+import socket
 import subprocess
 import sys
 
@@ -22,6 +24,7 @@ from rdp_kit_server import record as rec
 HOST_PROGRAM = MAC_PROGRAM.replace('echo k > "$2/line.key"; echo 5b3d',
                                    'echo k | tee "$2/line.key" > "$2/line.crt"; echo 5b3d')
 assert HOST_PROGRAM != MAC_PROGRAM
+TAKEN = svc._taken  # box puts a stand-in in its place
 
 
 class Windows:
@@ -295,6 +298,28 @@ def test_windows_firewall_that_is_off_keeps_nobody_out(box, capsys):
     box.off = ["Public"]  # the network at home is still guarded, the one of the cafe isn't
     shut, = svc.checks()[1:]
     assert "can't reach this hub yet" in shut.text
+
+
+def test_a_port_that_is_taken_for_ipv4_only(box, monkeypatch):
+    """macOS lets :: have it then; here the stand-in for the system does."""
+    asked = []
+
+    class Socket:
+        def __init__(self, family, kind):
+            self.kind = kind
+
+        __enter__ = lambda self: self
+        __exit__ = setsockopt = lambda self, *args: None
+
+        def bind(self, at):
+            asked.append(at[0])
+            if at[0] == "0.0.0.0" and self.kind == socket.SOCK_DGRAM:
+                raise OSError(errno.EADDRINUSE, "in use")
+
+    monkeypatch.setattr(svc.socket, "socket", Socket)
+    with pytest.raises(svc.Stop, match=r"\(UDP\) is in use"):
+        TAKEN("::", 3395)
+    assert asked == ["0.0.0.0", "0.0.0.0"]
 
 
 def test_a_hub_from_the_terminal_comes_along(box):

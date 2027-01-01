@@ -411,22 +411,24 @@ def _away() -> None:
 
 def _taken(bind: str, port: int) -> None:
     """Stops when something else has the port, or this computer doesn't have the address."""
-    family = socket.AF_INET6 if ":" in bind else socket.AF_INET
-    for kind, word in ((socket.SOCK_STREAM, "TCP"), (socket.SOCK_DGRAM, "UDP")):
-        with socket.socket(family, kind) as s:
-            if sys.platform == "win32":  # there SO_REUSEADDR takes a port that somebody has
-                s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-            elif kind == socket.SOCK_STREAM:
-                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            if family == socket.AF_INET6:
-                s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
-            try:
-                s.bind((bind, port))
-            except OSError as e:
-                if e.errno == errno.EADDRINUSE or getattr(e, "winerror", 0) in (10013, 10048):
-                    raise Stop(f"port {port} ({word}) is in use on this computer already. Another one: "
-                               f"{hub.OURS} install --port {port + 1}\n{NOTHING}") from None
-                raise Stop(f"the hub can't listen on {bind}: {e.strerror}.\n{NOTHING}") from None
+    # macOS gives :: away while another program has the port for IPv4, so that one is asked for by itself
+    for at in (["0.0.0.0", bind] if bind == "::" and _host() else [bind]):
+        family = socket.AF_INET6 if ":" in at else socket.AF_INET
+        for kind, word in ((socket.SOCK_STREAM, "TCP"), (socket.SOCK_DGRAM, "UDP")):
+            with socket.socket(family, kind) as s:
+                if sys.platform == "win32":  # there SO_REUSEADDR takes a port that somebody has
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                elif kind == socket.SOCK_STREAM:
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                if family == socket.AF_INET6:
+                    s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+                try:
+                    s.bind((at, port))
+                except OSError as e:
+                    if e.errno == errno.EADDRINUSE or getattr(e, "winerror", 0) in (10013, 10048):
+                        raise Stop(f"port {port} ({word}) is in use on this computer already. Another one: "
+                                   f"{hub.OURS} install --port {port + 1}\n{NOTHING}") from None
+                    raise Stop(f"the hub can't listen on {at}: {e.strerror}.\n{NOTHING}") from None
 
 
 def _wanted(args, had: dict | None) -> dict:
