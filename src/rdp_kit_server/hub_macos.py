@@ -3,7 +3,8 @@
 | What                     | Where                                                                       |
 |--------------------------|-----------------------------------------------------------------------------|
 | the program              | in the server's app, /Applications/FreeRDP-Shadow.app, which is root's       |
-| the helper's key and log | /Library/Application Support/rdp-kit-server/hub/data/, for its account only  |
+| the helper's key         | /Library/Application Support/rdp-kit-server/hub/data/, for its account only  |
+| its log                  | log.txt beside data/, where only root makes files: no link can be put there  |
 | what join made           | made.json beside data/: the account and the addresses; only those go again   |
 | the daemons              | /Library/LaunchDaemons/io.github.congzhangzh.rdp-kit-hub*.plist              |
 
@@ -58,7 +59,7 @@ def folder() -> Path:
 
 
 def _log() -> Path:
-    return folder() / "log.txt"
+    return top() / "log.txt"
 
 
 def _plist(label: str) -> Path:
@@ -211,10 +212,11 @@ def start(words: list[str]) -> None:
     add = "; ".join(f"/sbin/ifconfig lo0 alias {a} netmask 255.255.255.255" for a in made["addresses"]) or ":"
     _load(ADDRESSES_LABEL, {"ProgramArguments": ["/bin/sh", "-c", add], "RunAtLoad": True})
     log = _log()
-    if log.is_symlink() or not log.exists() or log.stat().st_size > 1_000_000:
-        if log.exists() and not log.is_symlink():
-            os.replace(log, log.with_suffix(".old"))
-        log.unlink(missing_ok=True)
+    if log.exists() and log.stat().st_size > 1_000_000:
+        os.replace(log, log.with_suffix(".old"))
+    # made here and given to the account: launchd opens it again at each start, as whom doesn't matter then
+    os.close(os.open(log, os.O_WRONLY | os.O_CREAT, 0o600))
+    os.chown(log, made["number"], made["number"], follow_symlinks=False)
     _load(LABEL, {"ProgramArguments": [str(installed()), *words], "UserName": ACCOUNT, "GroupName": ACCOUNT,
                   "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 5, "Umask": 0o077,
                   "WorkingDirectory": "/", "StandardOutPath": str(log), "StandardErrorPath": str(log)})
@@ -261,7 +263,8 @@ def remove() -> None:
             fd = os.open(folder() / "line.key", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(key)
-    (top() / "made.json").unlink(missing_ok=True)
+    for path in (top() / "made.json", _log(), _log().with_suffix(".old")):
+        path.unlink(missing_ok=True)
 
 
 def clear() -> None:
