@@ -170,9 +170,10 @@ uvx rdp-kit-client hub join <hub> <code>       # where you sit, once
 uvx rdp-kit-client hub connect <ID or name>
 ```
 
-The hub and the computer you reach need Linux for now. Where you sit, it can be Linux, a Mac or
-Windows. On Windows, type the commands with `uvx` as they stand here, in Windows Terminal or
-PowerShell.
+The computer you reach can run Linux, Windows or macOS. The hub itself needs Linux for now. `join`
+makes no firewall rule: when the direct way is blocked, the hub carries the connection, encrypted from
+end to end. Where you sit, it can be Linux, a Mac or Windows. On Windows, type the commands with `uvx`
+as they stand here, in Windows Terminal or PowerShell.
 
 `<hub>` is the address of the hub's computer. Each code lets one device in, once, within 10 minutes.
 Every device gets an ID of nine digits that stays the same; a name is optional (`hub name`). `hub list`
@@ -455,7 +456,7 @@ uvx rdp-kit-client hub join <hub> <code>       # 在你使用的电脑上，只�
 uvx rdp-kit-client hub connect <ID or name>
 ```
 
-hub 和被连接的电脑目前需要 Linux。你使用的电脑可以是 Linux、Mac 或 Windows。在 Windows 上，请在 Windows Terminal 或 PowerShell 中照这里的写法输入命令，带上 `uvx`。
+被连接的电脑可以是 Linux、Windows 或 macOS。hub 本身目前需要 Linux。`join` 不会添加防火墙规则：直接的路不通时，由 hub 转发连接，内容全程加密。你使用的电脑可以是 Linux、Mac 或 Windows。在 Windows 上，请在 Windows Terminal 或 PowerShell 中照这里的写法输入命令，带上 `uvx`。
 
 `<hub>` 是 hub 电脑的地址。每个邀请码只能让一台设备加入一次，10 分钟内有效。每台设备得到一个固定不变的九位数字 ID；名称可有可无（`hub name`）。在 hub 电脑上，`hub list` 列出所有设备，`hub remove <ID or name>` 取消一台设备的访问权。在被连接的电脑上，`join` 会添加一个服务 `rdp-kit-hub`，由它保持与 hub 的连接；`hub leave` 会把它删除，`uninstall` 也会。邀请码只给你信任的人：加入的人能看到这个 hub 里所有电脑的名称，也能到达它们的登录界面，那里的锁就是你的密码。
 
@@ -623,7 +624,7 @@ uvx rdp-kit-client hub join <hub> <code>       # 手元のコンピューター�
 uvx rdp-kit-client hub connect <ID or name>
 ```
 
-ハブと接続先のコンピューターには、今のところ Linux が必要です。手元のコンピューターは Linux、Mac、Windows のどれでもかまいません。Windows では、Windows Terminal か PowerShell で、ここに書かれているとおり `uvx` を付けて入力してください。
+接続先のコンピューターは Linux、Windows、macOS のどれでもかまいません。ハブ自体は今のところ Linux が必要です。`join` はファイアウォールの規則を作りません。直接つながらないときは、ハブが接続を中継します。内容は端から端まで暗号化されています。手元のコンピューターは Linux、Mac、Windows のどれでもかまいません。Windows では、Windows Terminal か PowerShell で、ここに書かれているとおり `uvx` を付けて入力してください。
 
 `<hub>` はハブのコンピューターのアドレスです。招待コード 1 つで参加できるのは 1 台、1 回だけで、有効時間は 10 分です。各機器には変わらない 9 桁の ID が付きます。名前は任意です（`hub name`）。ハブのコンピューターでは、`hub list` で機器の一覧を表示し、`hub remove <ID or name>` で 1 台のアクセスを終わらせます。接続先のコンピューターでは、`join` がサービス `rdp-kit-hub` を 1 つ追加し、ハブとの接続を保ちます。`hub leave` で取り除かれ、`uninstall` でも取り除かれます。招待コードは信頼できる人にだけ渡してください。参加した人には、このハブのすべてのコンピューターの名前が見え、そのログイン画面まで届きます。そこを守るのはあなたのパスワードです。
 
@@ -849,7 +850,7 @@ uvx rdp-kit-client hub join <hub> <code>       # là où vous êtes, une seule f
 uvx rdp-kit-client hub connect <ID or name>
 ```
 
-Le hub et l'ordinateur à joindre doivent pour l'instant être sous Linux. Là où vous êtes, ce peut être Linux, un Mac ou Windows. Sous Windows, tapez les commandes telles quelles, avec `uvx`, dans Windows Terminal ou PowerShell.
+L'ordinateur à joindre peut être sous Linux, Windows ou macOS. Le hub lui-même a pour l'instant besoin de Linux. `join` n'ajoute aucune règle de pare-feu : quand la voie directe est bloquée, le hub relaie la connexion, chiffrée de bout en bout. Là où vous êtes, ce peut être Linux, un Mac ou Windows. Sous Windows, tapez les commandes telles quelles, avec `uvx`, dans Windows Terminal ou PowerShell.
 
 `<hub>` est l'adresse de l'ordinateur du hub. Chaque code fait entrer un seul appareil, une seule fois, dans les 10 minutes. Chaque appareil reçoit un ID de neuf chiffres qui ne change pas ; le nom est facultatif (`hub name`). Sur l'ordinateur du hub, `hub list` montre les appareils et `hub remove <ID or name>` met fin à l'accès de l'un d'eux. Sur l'ordinateur à joindre, `join` ajoute un seul service, `rdp-kit-hub`, qui garde la liaison avec le hub ; `hub leave` le retire, et `uninstall` aussi. Ne donnez un code qu'à des personnes de confiance : qui est entré voit les noms de tous les ordinateurs du hub et arrive jusqu'à leur écran de connexion, où votre mot de passe est le verrou.
 
