@@ -53,6 +53,9 @@ STARTS_IN = 10.0  # seconds
 NOTHING = "Nothing was changed."
 BREAKS = "Open desktops that go through your session hub break off for a moment: the hub starts again."
 EVERYWHERE = ("::", "0.0.0.0")
+# a folder for its owner only. Python gives such a one rights of its own on Windows, and nothing of host.close()'s
+# would reach into it; there every folder in the closed one is closed already
+OWN = 0o777 if sys.platform == "win32" else 0o700
 NO_LINK = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
 
 SERVICE = """\
@@ -236,7 +239,7 @@ def _copy(source: Path, target: Path) -> None:
         if name in ("running", "lock", "log.txt", "log.txt.old") or name.endswith(".new"):
             continue
         if stat.S_ISDIR(os.lstat(source / name).st_mode):
-            (target / name).mkdir(mode=0o700)
+            (target / name).mkdir(mode=OWN)
             _copy(source / name, target / name)
             continue
         if os.path.islink(source / name):  # Windows opens what it leads to
@@ -258,7 +261,7 @@ def _bring(source: Path | None) -> None:
     if os.path.lexists(fresh):  # of an install that was cut off
         shutil.rmtree(fresh)
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    fresh.mkdir(mode=0o700)
+    fresh.mkdir(mode=OWN)
     try:
         if host := _host():
             host.close(fresh)
@@ -279,7 +282,7 @@ def take_back() -> None:
     fresh = STATE.with_name(STATE.name + NEW)
     if os.path.lexists(fresh):
         shutil.rmtree(fresh)
-    fresh.mkdir(mode=0o700)
+    fresh.mkdir(mode=OWN)
     try:
         _copy(STATE, fresh)
     except BaseException as e:
