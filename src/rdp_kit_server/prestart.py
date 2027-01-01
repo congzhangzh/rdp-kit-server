@@ -18,7 +18,7 @@ import re
 from pathlib import Path
 
 from rdp_kit_server import TOOL
-from rdp_kit_server.checks import INFO, OK, WARN
+from rdp_kit_server.checks import INFO, OK
 
 FILE = Path("/etc/freerdp/sesman/prestart")
 KIND = "prestart"
@@ -124,8 +124,9 @@ def doctor_line(names: list[str] | None, udp: bool, path: Path | None = None) ->
     if udp:
         return OK, (f"pre-start: {who} (the session manager runs with --udp: their shadow servers serve QUIC "
                     "from the first connect)"), ""
-    return WARN, (f"pre-start: {who}, but the session manager runs without --udp, which pre-start needs: "
-                  "nobody is pre-started"), f"{TOOL} install --enable-udp"
+    # what a plain install leaves: on the list, and RDP's own UDP off. Nothing is wrong with it, so no warning
+    return INFO, (f"pre-start: {who}, once RDP's own UDP is on (the session manager runs without --udp). Until then "
+                  "the first connection starts the server, over TCP"), f"{TOOL} install --enable-udp (if you want it)"
 
 NOT_UP = ("Your server hasn't answered yet, so the link may not work at once. To see why:", f"{TOOL} doctor")
 

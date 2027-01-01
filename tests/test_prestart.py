@@ -21,7 +21,7 @@ from rdp_kit_server import cli
 from rdp_kit_server import listen as lis
 from rdp_kit_server import prestart as pre
 from rdp_kit_server import record as rec
-from rdp_kit_server.checks import INFO, OK, WARN
+from rdp_kit_server.checks import INFO, OK
 
 # the file's own tests: POSIX modes and owners (the list is the Linux session manager's; Windows imports the module)
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
@@ -257,8 +257,20 @@ def test_doctor_line():
         OK, "pre-start: alice, bob (the session manager runs with --udp: their shadow servers serve QUIC from the "
             "first connect)", "")
     status, words, fix = pre.doctor_line(["alice"], False)
-    assert status == WARN and "runs without --udp, which pre-start needs" in words and "--enable-udp" in fix
+    assert status == INFO and "runs without --udp" in words and "--enable-udp" in fix
     assert pre.doctor_line(None, True)[1] == f"pre-start: {pre.FILE} can't be read here"
+
+
+@linux_only
+@pytest.mark.parametrize("headless", ["alice", None])
+def test_a_plain_install_gives_no_warning_about_pre_start(box, headless):  # noqa: F811
+    """install [--mode headless] lists the user and leaves UDP off: our own default, so a word and no warning."""
+    record = box.linux.install("sesman", None, box.server, headless_user=headless, for_user="alice")
+    check = box.linux.prestart_check(record, box.sesman_unit.read_text(encoding="utf-8"))
+    assert text() == "alice\n" and not record.udp
+    assert check.status == INFO
+    assert check.text == ("pre-start: alice, once RDP's own UDP is on (the session manager runs without --udp). Until "
+                          "then the first connection starts the server, over TCP")
 
 
 @linux_only
@@ -267,7 +279,7 @@ def test_linux_doctor_reads_the_list_and_the_units_udp(box, monkeypatch):  # noq
     record = linux.install("sesman", None, box.server, for_user="alice", listen=lis.Listen("192.0.2.5"), udp=True)
     unit = box.sesman_unit.read_text(encoding="utf-8")
     assert linux.prestart_check(record, unit).status == OK
-    assert linux.prestart_check(record, SESMAN_UNIT).status == WARN  # --udp taken out by hand: the unit wins
+    assert linux.prestart_check(record, SESMAN_UNIT).status == INFO  # --udp taken out by hand: the unit wins
     assert linux.prestart_check(record, None).status == OK  # no unit to read: the record
     pre.FILE.write_text("", encoding="utf-8")
     assert linux.prestart_check(record, unit).text.startswith(pre.NOBODY)
