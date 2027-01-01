@@ -131,9 +131,3 @@ def test_an_update_restarts_it_and_a_version_without_a_hub_stops_it(here, capsys
     put_program(here.calls.parent)
     hub.follow("service")
     assert here.state == "4"
-
-
-def test_the_hub_itself_is_for_linux_for_now(here, capsys):
-    for words in (["hub"], ["hub", "invite", "app"], ["hub", "list"], ["hub", "remove", "x"]):
-        assert cli.main(words) == 2
-        assert "runs on a Linux computer for now" in capsys.readouterr().out
