@@ -77,9 +77,11 @@ if [ -n "$(lacks "$server"/bin/*)" ]; then
         check "the system has every package of that command" '[ $? = 0 ]'
     fi
 fi
-# the app's README names one library the system must have: PulseAudio's
+# the app's README names what every desktop has and a bare system lacks: PulseAudio's library, and fontconfig with a
+# font, without which the newest Pythons' Tk (9.0) opens no window
 case $tool in apt) pulse=libpulse0;; dnf) pulse=pulseaudio-libs;; zypper) pulse=libpulse0;; pacman) pulse=libpulse;; esac
-add $pulse >> /out/packages.log 2>&1
+case $tool in apt) font=fonts-dejavu-core;; dnf) font=dejavu-sans-fonts;; zypper) font=dejavu-fonts;; pacman) font=ttf-dejavu;; esac
+add $pulse fontconfig $font >> /out/packages.log 2>&1
 [ -z "$LOSE" ] || find /usr/lib /usr/lib64 /lib -name "$LOSE*" -delete 2> /dev/null
 check "the server's programs find every library" '[ -z "$(lacks "$server"/bin/*)" ]' "$(lacks "$server"/bin/* | tr -s '\t\n' ' ')"
 check "the app's programs find every library" '[ -z "$(lacks "$client"/{sdl-freerdp,freerdp-session-hub})" ]' \
