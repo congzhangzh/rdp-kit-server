@@ -113,10 +113,13 @@ check "doctor: installed, running, version ok" \
 other_user() {  # other_user <tcp|quic> <address>
     [ $have_user = 1 ] || return
     local want log before after c told
+    mkdir -p "$OUT/client-home"
     want="login as 'kittest' refused: this screen belongs to '$(id -un)'"
     log=$OUT/other-user-$1.wlog
     before=$(sudo grep -cF "$want" /var/log/freerdp-shadow/daemon.log)
-    WLOG_LEVEL=DEBUG WLOG_APPENDER=FILE WLOG_FILEAPPENDER_OUTPUT_FILE_PATH="$OUT" \
+    # a home of its own: over QUIC the client keeps its tickets in ~/.config/freerdp, which is not the server's to remove
+    HOME="$OUT/client-home" XDG_CONFIG_HOME="$OUT/client-home/.config" \
+        WLOG_LEVEL=DEBUG WLOG_APPENDER=FILE WLOG_FILEAPPENDER_OUTPUT_FILE_PATH="$OUT" \
         WLOG_FILEAPPENDER_OUTPUT_FILE_NAME="other-user-$1.wlog" "$CLIENT" "/v:$2:3388" /u:kittest "/p:$PW" \
         /cert:ignore /sec:tls /size:1280x720 "/transport:$1" > "$OUT/other-user-$1.out" 2>&1 &
     c=$!

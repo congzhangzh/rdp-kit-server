@@ -9,6 +9,7 @@ release page doesn't show it.
 ## 20270101.1
 
 - With several users on one computer, the app can connect over QUIC from the first connection after a logout: after a login over QUIC it holds a random ticket for the next time. The app needs this version too. A user's very first connection still goes over TCP.
+- A test changed: `test/macos.sh`. Its client now has a home folder of its own, because over QUIC the app keeps its tickets there; before, the test took that folder for something the server had left behind.
 - How to update to this version: `uvx rdp-kit-server update`, or `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
 
 ## 20261231.4
