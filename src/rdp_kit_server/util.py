@@ -15,6 +15,7 @@ from rdp_kit_server.record import MARKER
 
 class Stop(Exception):
     """Install or uninstall cannot go on: the message says why and what to do."""
+    code = 2  # the exit code
 
 
 def say(line: str = "") -> None:

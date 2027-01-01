@@ -1507,6 +1507,19 @@ def waiting_checks(record: rec.Record) -> list[Check]:
                   "(ip -brief address)") for a, why in sesman_waiting(record).items()]
 
 
+def unit_argv(unit: bytes) -> list[str]:
+    """The words of a unit file's start line, [] when it has none."""
+    import shlex
+
+    starts = [line.partition("=")[2].strip() for line in unit.decode("utf-8", "replace").split("\n")
+              if line.startswith("ExecStart=")]
+    raw = next((s for s in reversed(starts) if s), "").lstrip("-@+!:")
+    try:
+        return shlex.split(raw)
+    except ValueError:
+        return raw.split()
+
+
 def start_line(record: rec.Record) -> tuple[str, list[str]] | None:
     """The line the server really starts with: systemd's own ExecStart= for the unit (a drop-in's
     included), else the unit file's; (as written, its words)."""
@@ -1616,6 +1629,11 @@ class Back:
     removed: list[dict]  # the update took them away: put back, with install's own functions
     clients: int
     warning: str = ""  # the certificate and its key (certpair.before_rollback)
+
+    def reach(self) -> tuple[rec.Record, rec.Record]:
+        """Where the server listens now, and where it would after going back: what the two units start."""
+        return previous.served(self.live, unit_argv(self.live_unit)), \
+            previous.served(self.kept.record, unit_argv(self.kept.service))
 
 
 def back_plan(mode: str) -> Back:
@@ -1777,7 +1795,7 @@ def describe_back(b: Back) -> list[str]:
     out += [f"   {Path(i['path'])}: " + ("put back in place" if i in b.added else "moved aside again")
             for i in moved] or ["   no change"]
     since = b.kept.since.split(" ")[0] or "?"
-    out += ["", "4. Your saved choices", f"   the ones saved on {since} come back"]
+    out += ["", "4. Your saved choices", *previous.back_choices(*b.reach(), since)]
     out += ["", "5. Other changes (groups, camera, firewall)"]
     others = [i for i in (*b.added, *b.removed) if i["kind"] != "dropin-moved"]
     out += [f"   Undoing what the update added: {item_text(i)}" for i in others if i in b.added]

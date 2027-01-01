@@ -284,6 +284,8 @@ def cmd_install(args) -> int:
         # were installed for one port (2026-12-31). Not on an update: whoever has both keeps getting updates
         raise Stop(f"the server is installed here already, for your own desktop. Remove that one first:\n"
                    f"  {TOOL} uninstall\nThen run the same command again. Nothing was changed.")
+    if before:  # --bind alone keeps the port the server has, --port alone its addresses
+        asked = lis.from_options(args.bind, args.port, args.socket, args.missing_address, lis.of(before))
     asked = with_missing(asked, args.missing_address, before)
     say(f"rdp-kit-server {__version__}: the FreeRDP shadow server {server.version} "
         f"(rdp-release-kit {server.kit_release})")
@@ -790,7 +792,11 @@ def cmd_rollback(args) -> int:
         if getattr(back, "warning", ""):
             say(back.warning)
         return 0
+    from rdp_kit_server import previous
+
     inner = ["_do", "rollback", "--mode", record.mode]
+    if previous.settings_back_ok(*back.reach(), args.wider):
+        inner.append(previous.WIDER_SWITCH)
     system = bool(record.path) and rec.system_dir() in (record.path.parent, *record.path.parent.parents)
     if p.needs_admin(record.mode) and system and not is_admin():
         kept = back.kept.record
@@ -1039,7 +1045,12 @@ def _do(args) -> int:
             p.usb_step(usb_asked(args) or [], args.for_user)
             return 0
         if args.action == "rollback":  # Linux and Windows
-            p.rollback(p.back_plan(args.mode))
+            from rdp_kit_server import previous
+
+            back = p.back_plan(args.mode)
+            if not args.wider and previous.reached_by_more(*back.reach()):  # not what was said yes to
+                previous.settings_back_ok(*back.reach(), False)
+            p.rollback(back)
             _hub().follow(args.mode)
             return 0
         if args.action == "restart":
@@ -1121,7 +1132,7 @@ def _do(args) -> int:
                 say(f"What it did put here is in its record: {TOOL} uninstall removes it.")
             elif left:
                 rec.remove(left)
-        return 2
+        return getattr(e, "code", 2)
     finally:
         if args.log_to:
             sys.stdout.flush()
@@ -1143,6 +1154,7 @@ def _inner_parser() -> argparse.ArgumentParser:
     inner.add_argument("--for-user")
     inner.add_argument("--end-sessions", action="store_true")
     inner.add_argument("--go-back", action="store_true")
+    inner.add_argument("--wider", action="store_true")  # rollback: said yes to
     inner.add_argument("--log-to")
     return inner
 
@@ -1280,6 +1292,8 @@ def cmd_doctor(args) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
+    from rdp_kit_server import previous
+
     top = argparse.ArgumentParser(
         prog="rdp-kit-server", allow_abbrev=False,
         description="Install, check and remove rdp-release-kit's FreeRDP shadow server: "
@@ -1321,6 +1335,7 @@ def parser() -> argparse.ArgumentParser:
     r = sub.add_parser("rollback", help="go back to the version the last update replaced (Linux, Windows); "
                        "rollback again goes forward", allow_abbrev=False)
     r.add_argument("--dry-run", action="store_true", help="show what rollback would do, and change nothing")
+    r.add_argument("--wider", action="store_true", help=previous.WIDER_HELP)
     r.set_defaults(run=cmd_rollback)
     u = sub.add_parser("uninstall", help="remove exactly what install put here")
     u.add_argument("--end-sessions", action="store_true",
@@ -1370,7 +1385,7 @@ def main(argv: list[str] | None = None) -> int:
         return args.run(args)
     except Stop as e:
         say(f"rdp-kit-server: {e}")
-        return 2
+        return e.code
     except KeyboardInterrupt:
         return 130
 
