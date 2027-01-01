@@ -6,6 +6,16 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20270101.4
+
+- On Linux a browser on another computer needs one SSH line and nothing to install: the server brings a web gateway, on port 3390 of its own computer. `uvx rdp-kit-server link` prints the line, and a link that fills the web client in and names the server's certificate. It lets in the web client's page only (`--web-origins` names others) and leads to this server only. Every user and program on this computer can reach the login there, as on port 3388. With `--socket` there is none. <!-- on update linux: The web gateway is new and on: a browser on another computer reaches this server with one SSH line (`uvx rdp-kit-server link` prints it). Every user of this computer can reach the login on 127.0.0.1:3390 too. Off: `uvx rdp-kit-server install --disable-web-gateway`. -->
+- `hub` and `hub install` run on Windows and on a Mac too (a preview). Nothing is opened in the computer's firewall without `--open-firewall`, and `hub uninstall` closes what it opened. `hub status` and `doctor` say when the firewall keeps the others out. Not tried: Windows 10 and 11, a restart of the whole computer, and on a Mac a device that calls from outside.
+- On a Mac, `doctor` says when the firewall keeps the server closed.
+- `doctor` no longer warns about pre-start after a plain `install`: with RDP's own UDP off, which is the default, it says so as information, and `install` no longer promises a pre-start then.
+- The `--help` of every `hub` word says what it does and has an example.
+- Tests changed, none made weaker: `conftest`, `test_hub_service`, `test_quic` and `test_udp` know the new settings, and `test_prestart` expects information where `doctor` warned. The container test checks the gateway too, and the container has one more right for it. Removed: `test_the_hub_itself_is_for_linux_for_now`, because that is no longer true. New: `test_hub_host`, `test_webgateway`.
+- How to update to this version: `uvx rdp-kit-server update`, or `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20270101.3
 
 - `hub join` works on Windows and on a Mac too (a preview): you reach that computer by its ID or a name. It calls the hub itself, and no firewall rule is made for it. Not tried: two computers over a real network, Windows 10 and 11, Windows on ARM.
