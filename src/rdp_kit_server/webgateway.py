@@ -421,7 +421,7 @@ def connect_lines(record: rec.Record) -> list[str]:
     """The end of an install: the browser's way."""
     if not usable(record):
         return []
-    return [f"With a browser, nothing to install there: {ssh_line()},",
+    return [f"With a browser, nothing to install where you sit: {ssh_line()},",
             f"then open the link that {TOOL} link prints here."]
 
 

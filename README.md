@@ -69,21 +69,22 @@ ssh -L 13388:127.0.0.1:3388 <user>@<this computer>
 
 then open `127.0.0.1:13388` in a client, for example `uvx rdp-kit-client`.
 
-**Linux: with a browser, and nothing to install there.** The server brings a web gateway, on port 3390 of its own
+**Linux: with a browser, and nothing to install where you sit.** The server brings a web gateway, on port 3390 of its own
 computer. One SSH line leads a browser on another computer to it:
 
 ```
 ssh -N -L 13390:127.0.0.1:3390 <user>@<this computer>
 ```
 
-then open the link that `uvx rdp-kit-server link` prints on this computer. It fills the
+Chrome, Edge and Firefox; Safari doesn't let the page open such a connection. Then open the link that
+`uvx rdp-kit-server link` prints on this computer. It fills the
 [web client](https://congzhangzh.github.io/freerdp-web/) in and names the server's certificate, so the browser takes no
 other one. (Without the link: Advanced, the gateway `127.0.0.1:13390`. The browser then trusts the certificate it meets
 first.)
 
 The gateway listens on 127.0.0.1 and ::1 only, lets in the web client's page only (`--web-origins
 https://rdp.example.org` names others, comma separated), and leads to this server and nowhere else. What it opens: every
-user and program on this computer reaches the login there, as on port 3388. `install` turns it on, and so does the first
+user and program on this computer reaches the login screen there, as on port 3388. `install` turns it on, and so does the first
 update from a version without it; `uvx rdp-kit-server install --disable-web-gateway` turns it off and an update keeps that
 (`--enable-web-gateway` turns it on again). With `--socket` there is none. If something else has port 3390, the server
 runs without it, and `doctor` says who has the port.
@@ -430,15 +431,15 @@ ssh -L 13388:127.0.0.1:3388 <用户>@<这台电脑>
 
 然后在客户端中打开 `127.0.0.1:13388`，例如 `uvx rdp-kit-client`。
 
-**Linux：用浏览器连接，对方电脑上什么都不用装。** 服务器自带一个网页网关，在它自己电脑的 3390 端口上。另一台电脑上的浏览器，用一行 SSH 就能到达：
+**Linux：用浏览器连接，你手边的电脑上什么都不用装。** 服务器自带一个网页网关，在服务器那台电脑的 3390 端口上。另一台电脑上的浏览器，用一行 SSH 就能到达：
 
 ```
 ssh -N -L 13390:127.0.0.1:3390 <用户>@<这台电脑>
 ```
 
-然后打开 `uvx rdp-kit-server link` 在这台电脑上给出的链接。它会填好[网页客户端](https://congzhangzh.github.io/freerdp-web/)，并写明服务器的证书，所以浏览器不接受别的证书。（不用链接时：在“高级”里把网关填成 `127.0.0.1:13390`；这时浏览器会信任它第一次遇到的证书。）
+可以用 Chrome、Edge 和 Firefox；Safari 不允许页面打开这样的连接。然后打开 `uvx rdp-kit-server link` 在这台电脑上给出的链接。它会填好[网页客户端](https://congzhangzh.github.io/freerdp-web/)，并写明服务器的证书，所以浏览器不接受别的证书。（不用链接时：在“高级”里把网关填成 `127.0.0.1:13390`；这时浏览器会信任它第一次遇到的证书。）
 
-网关只监听 127.0.0.1 和 ::1，只让网页客户端自己的页面进来（`--web-origins https://rdp.example.org` 可以指定其他页面，用逗号分隔），并且只通向这个服务器。它开放了什么：这台电脑上的每个用户和程序都能从那里到达登录，和 3388 端口一样。`install` 会打开它，从没有它的版本第一次更新时也会打开；`uvx rdp-kit-server install --disable-web-gateway` 关闭它，以后的更新会保持关闭（`--enable-web-gateway` 重新打开）。使用 `--socket` 时没有网关。如果 3390 端口已被别的程序占用，服务器照常运行，只是没有网关，`doctor` 会说明是谁占用了端口。
+网关只监听 127.0.0.1 和 ::1，只让网页客户端自己的页面进来（`--web-origins https://rdp.example.org` 可以指定其他页面，用逗号分隔），并且只通向这个服务器。它开放了什么：这台电脑上的每个用户和程序都能从那里到达登录界面，和 3388 端口一样。`install` 会打开它，从没有它的版本第一次更新时也会打开；`uvx rdp-kit-server install --disable-web-gateway` 关闭它，以后的更新会保持关闭（`--enable-web-gateway` 重新打开）。使用 `--socket` 时没有网关。如果 3390 端口已被别的程序占用，服务器照常运行，只是没有网关，`doctor` 会说明是谁占用了端口。
 
 **Linux 会话管理器：用套接字代替端口。** `uvx rdp-kit-server install --socket` 让服务器在一个文件 `/run/freerdp-sesman/sesman.socket` 上监听，而不是端口 3388。只有 `freerdp-sesman` 组的成员能打开它；安装时会把你加入这个组（重新登录，或运行 `newgrp freerdp-sesman`，才能在已经打开的终端里使用）。客户端同样通过 SSH 连接，只是连到这个套接字：
 
@@ -608,15 +609,15 @@ ssh -L 13388:127.0.0.1:3388 <ユーザー>@<このコンピューター>
 
 その後、クライアントで `127.0.0.1:13388` を開きます（例：`uvx rdp-kit-client`）。
 
-**Linux：ブラウザーで。相手側には何も入れません。** サーバーには Web ゲートウェイが付いていて、そのコンピューター自身のポート 3390 で待ち受けます。別のコンピューターのブラウザーは、SSH の 1 行でそこに届きます。
+**Linux：ブラウザーで。手元のコンピューターには何もインストールしません。** サーバーには Web ゲートウェイが付いていて、そのコンピューター自身のポート 3390 で待ち受けます。別のコンピューターのブラウザーは、SSH の 1 行でそこに届きます。
 
 ```
 ssh -N -L 13390:127.0.0.1:3390 <ユーザー>@<このコンピューター>
 ```
 
-その後、このコンピューターで `uvx rdp-kit-server link` が表示するリンクを開きます。リンクは [Web クライアント](https://congzhangzh.github.io/freerdp-web/)の入力を済ませ、サーバーの証明書も指定するので、ブラウザーはほかの証明書を受け付けません。（リンクを使わない場合：「詳細」のゲートウェイに `127.0.0.1:13390` を入れます。このときブラウザーは、最初に出会った証明書を信頼します。）
+使えるのは Chrome、Edge、Firefox です。Safari では、ページがこのような接続を開けません。その後、このコンピューターで `uvx rdp-kit-server link` が表示するリンクを開きます。リンクは [Web クライアント](https://congzhangzh.github.io/freerdp-web/)の入力を済ませ、サーバーの証明書も指定するので、ブラウザーはほかの証明書を受け付けません。（リンクを使わない場合：「詳細」のゲートウェイに `127.0.0.1:13390` を入れます。このときブラウザーは、最初に出会った証明書を信頼します。）
 
-ゲートウェイは 127.0.0.1 と ::1 だけで待ち受け、Web クライアント自身のページだけを通し（`--web-origins https://rdp.example.org` でほかのページを指定、カンマ区切り）、このサーバーにだけつなぎます。これで開くもの：このコンピューターのすべてのユーザーとプログラムが、ポート 3388 と同じように、そこからログインに届きます。`install` で有効になり、ゲートウェイのないバージョンからの最初の更新でも有効になります。`uvx rdp-kit-server install --disable-web-gateway` で無効になり、更新してもそのままです（`--enable-web-gateway` で再び有効）。`--socket` のときはありません。ポート 3390 をほかのものが使っている場合、サーバーはゲートウェイなしで動き、`doctor` が誰が使っているかを示します。
+ゲートウェイは 127.0.0.1 と ::1 だけで待ち受け、Web クライアント自身のページだけを通し（`--web-origins https://rdp.example.org` でほかのページを指定、カンマ区切り）、このサーバーにだけつなぎます。これで開くもの：このコンピューターのすべてのユーザーとプログラムが、ポート 3388 と同じように、そこからログイン画面に到達できます。`install` で有効になり、ゲートウェイのないバージョンからの最初の更新でも有効になります。`uvx rdp-kit-server install --disable-web-gateway` で無効になり、更新してもそのままです（`--enable-web-gateway` で再び有効）。`--socket` のときはありません。ポート 3390 をほかのものが使っている場合、サーバーはゲートウェイなしで動き、`doctor` が誰が使っているかを示します。
 
 **Linux のセッションマネージャー：ポートの代わりにソケット。** `uvx rdp-kit-server install --socket` で、サーバーはポート 3388 ではなく、ファイル `/run/freerdp-sesman/sesman.socket` で待ち受けます。開けるのは `freerdp-sesman` グループのメンバーだけです。インストール時にあなたが追加されます（すでに開いているターミナルで使うには、ログインし直すか `newgrp freerdp-sesman` を実行します）。クライアントは同じように SSH 経由で、このソケットに接続します：
 
@@ -795,21 +796,22 @@ ssh -L 13388:127.0.0.1:3388 <utilisateur>@<cet ordinateur>
 
 puis ouvrez `127.0.0.1:13388` dans un client, par exemple `uvx rdp-kit-client`.
 
-**Linux : avec un navigateur, sans rien installer de l’autre côté.** Le serveur apporte une passerelle web, sur le port
+**Linux : avec un navigateur, sans rien installer là où vous êtes.** Le serveur apporte une passerelle web, sur le port
 3390 de son propre ordinateur. Une ligne SSH y mène un navigateur d’un autre ordinateur :
 
 ```
 ssh -N -L 13390:127.0.0.1:3390 <utilisateur>@<cet ordinateur>
 ```
 
-puis ouvrez le lien que `uvx rdp-kit-server link` affiche sur cet ordinateur. Il remplit le
+Chrome, Edge et Firefox ; Safari ne laisse pas la page ouvrir une telle connexion. Ouvrez ensuite le lien que
+`uvx rdp-kit-server link` affiche sur cet ordinateur. Il remplit le
 [client web](https://congzhangzh.github.io/freerdp-web/) et désigne le certificat du serveur : le navigateur n’en accepte
 aucun autre. (Sans le lien : Avancé, la passerelle `127.0.0.1:13390`. Le navigateur fait alors confiance au premier
 certificat qu’il rencontre.)
 
 La passerelle n’écoute que sur 127.0.0.1 et ::1, ne laisse entrer que la page du client web (`--web-origins
 https://rdp.example.org` en nomme d’autres, séparées par des virgules) et ne mène qu’à ce serveur. Ce qu’elle ouvre : chaque
-utilisateur et chaque programme de cet ordinateur y atteint la connexion, comme sur le port 3388. `install` l’active, et
+utilisateur et chaque programme de cet ordinateur y atteint l’écran de connexion, comme sur le port 3388. `install` l’active, et
 aussi la première mise à jour depuis une version qui ne l’avait pas ; `uvx rdp-kit-server install --disable-web-gateway` la
 coupe, et une mise à jour garde ce choix (`--enable-web-gateway` la remet). Avec `--socket`, il n’y en a pas. Si autre
 chose occupe le port 3390, le serveur tourne sans elle, et `doctor` dit qui occupe le port.
