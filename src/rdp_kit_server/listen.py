@@ -107,10 +107,12 @@ class Listen:
 
 
 def from_options(bind: str | None, port: int | None, sock: str | None,
-                 missing: str | None = None) -> Listen | None:
+                 missing: str | None = None, had: Listen | None = None) -> Listen | None:
     """The listener the options ask for; None when they ask for none (then an update keeps the
-    one it has, a first install takes 127.0.0.1:3388). missing (--missing-address) alone is
-    joined to the kept listener by the caller, which knows it."""
+    one it has, a first install takes 127.0.0.1:3388). had: where the server listens now; --bind alone
+    keeps its port and --port alone its addresses, as every other setting stays (a first install, or a
+    server on a socket, has neither: the defaults). missing (--missing-address) alone is joined to the
+    kept listener by the caller, which knows it."""
     if sock is not None:
         if bind is not None or port is not None:
             raise ListenError("--socket listens on a socket instead of an address and a port: "
@@ -120,11 +122,13 @@ def from_options(bind: str | None, port: int | None, sock: str | None,
         return Listen(socket=check_socket_path(sock))
     if bind is None and port is None:
         return None
-    port = DEFAULT_PORT if port is None else port
+    if had is None or had.socket:
+        had = Listen()
+    port = had.port if port is None else port
     if port == 3389 or not 1 <= port <= 65535:
         raise ListenError("--port: 3389 stays free for the system's own RDP servers; "
                           "choose another (3388 is the kit's)")
-    return Listen(bind=check_bind(DEFAULT_BIND if bind is None else bind), port=port,
+    return Listen(bind=check_bind(had.bind if bind is None else bind), port=port,
                   missing=missing_value(missing))
 
 

@@ -24,6 +24,7 @@ import shutil
 import sys
 import time
 from dataclasses import dataclass
+from dataclasses import replace as replace_fields
 from pathlib import Path
 
 from rdp_kit_server import TOOL, __version__
@@ -495,6 +496,116 @@ def removing_says(count: int) -> None:
     if count:
         lead = unsure_lead(count) or ("1 client is connected" if count == 1 else f"{count} clients are connected")
         say(f"== {lead}: uninstalling disconnects {'it' if count == 1 and not unsure_lead(count) else 'them'}.")
+
+
+# rollback brings the settings back with the version, and with them where the server can be reached. It says what
+# changes there before anything is stopped, and where others could reach the server then who can't now, a person
+# says yes to it (2027-01-01: after `install --bind 127.0.0.1` a rollback had put the server on the network again,
+# QUIC included, without a word)
+WIDER = 5  # the exit code when nobody is there to be asked
+WIDER_SWITCH = "--wider"
+WIDER_HELP = ("go back also when the server can then be reached by more than now (another address, a port instead of "
+              "a socket, UDP, QUIC): at a terminal rollback asks, without one it stops (exit code 5)")
+BACK_TOO = "== Your settings from before the last change come back too:"
+
+
+class Wider(Stop):
+    code = WIDER
+
+
+def served(record: rec.Record, argv: list[str]) -> rec.Record:
+    """The record with the address, port, UDP and QUIC of the service's own start line: a unit changed by hand comes
+    back as it was, whatever its record says. No address in it: every one, as the server takes it. No line, or one
+    that can't be read: the record."""
+    from rdp_kit_server import listen as lis
+    from rdp_kit_server import quic as qc
+    from rdp_kit_server import settings
+
+    if not argv:
+        return record
+    start = settings.parse(argv)
+    try:
+        where = lis.Listen(socket=start.socket) if start.socket else lis.Listen(
+            lis.check_bind(start.bind or "0.0.0.0"), int(start.port or 3389))
+    except ValueError:  # lis.ListenError is one
+        return record
+    out = replace_fields(record, udp=start.udp, quic=qc.port_of("ExecStart=" + " ".join(argv)))
+    lis.store(out, where)
+    return out
+
+
+def reach_changes(live: rec.Record, kept: rec.Record) -> list[str]:
+    """The address, port, UDP and QUIC a rollback changes, each "from … to …"; [] when they stay."""
+    from rdp_kit_server import listen as lis
+
+    was, now = lis.of(live), lis.of(kept)
+    on = {True: "on", False: "off"}
+    pairs = [("address", *(f"the socket {at.socket}" if at.socket else at.addresses() for at in (was, now))),
+             ("port", *("none" if at.socket else str(at.port) for at in (was, now))),
+             ("UDP", on[live.udp], on[kept.udp]),
+             ("QUIC", *(f"on (UDP {r.quic})" if r.quic else "off" for r in (live, kept)))]
+    return [f"   {name}: from {a} to {b}" for name, a, b in pairs if a != b]
+
+
+def reached_by_more(live: rec.Record, kept: rec.Record) -> bool:
+    """The kept settings let somebody reach the server who can't now: a further address other computers reach, a
+    port instead of the socket, UDP or QUIC on. 0.0.0.0 has every IPv4 address in it, :: every IPv6 one."""
+    from rdp_kit_server import listen as lis
+
+    was, now = lis.of(live), lis.of(kept)
+    if (kept.udp and not live.udp) or (kept.quic and not live.quic) or (was.socket and not now.socket):
+        return True
+    have = {*was.reachable()}
+    return any(a not in have and ("::" if ":" in a else "0.0.0.0") not in have for a in now.reachable())
+
+
+def reach_text(record: rec.Record) -> str:
+    """`192.0.2.10:3388`, `192.0.2.10:3388 (with UDP and QUIC)`."""
+    from rdp_kit_server import listen as lis
+
+    more = [name for name, on in (("UDP", record.udp), ("QUIC", record.quic)) if on]
+    return lis.of(record).text() + (f" (with {' and '.join(more)})" if more else "")
+
+
+def settings_back_ok(live: rec.Record, kept: rec.Record, agreed: bool) -> bool:
+    """rollback, before any password is asked and before anything is stopped: says what changes, and asks where the
+    server would be reached by more than now (no by default). agreed: --wider was typed. -> whether it would be."""
+    from rdp_kit_server.util import say
+
+    changes = reach_changes(live, kept)
+    if changes:
+        say(BACK_TOO)
+        for line in changes:
+            say(line)
+    if not reached_by_more(live, kept):
+        return False
+    if agreed:
+        return True
+    new, old = reach_text(kept), reach_text(live)
+    try:
+        terminal = sys.stdin.isatty()
+    except (AttributeError, ValueError):
+        terminal = False
+    if not terminal:
+        raise Wider(f"The server will listen on {new} again; now it listens on {old}. There is no terminal here to "
+                    f"ask at. To go back all the same: {TOOL} rollback {WIDER_SWITCH}\n{NOTHING}")
+    try:
+        answer = input(f"The server will listen on {new} again; now it listens on {old}. Go back all the same? "
+                       "[y/N] ").strip().lower()
+    except EOFError:
+        answer = ""
+    if answer not in ("y", "yes"):
+        raise Stop(f"{SAID_NO}\n{NOTHING}")
+    return True
+
+
+def back_choices(live: rec.Record, kept: rec.Record, since: str) -> list[str]:
+    """rollback --dry-run, "Your saved choices": the same lines, and that it asks."""
+    lines = [f"   the ones saved on {since} come back", *reach_changes(live, kept)]
+    if reached_by_more(live, kept):
+        lines.append("   The server could then be reached by more than now: rollback asks first (without a terminal: "
+                     f"{TOOL} rollback {WIDER_SWITCH}).")
+    return lines
 
 
 def going_back_ok(count: int) -> None:

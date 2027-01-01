@@ -663,6 +663,11 @@ class Back:
     clients: int
     warning: str = ""  # the certificate and its key (certpair.before_rollback)
 
+    def reach(self) -> tuple[rec.Record, rec.Record]:
+        """Where the server listens now, and where it would after going back: what the two command lines say."""
+        return previous.served(self.live, _split(self.live_command)), \
+            previous.served(self.kept.record, _split(self.kept.service.decode("utf-8", "replace")))
+
 
 def back_plan(mode: str) -> Back:
     folder = record_dir(mode)
@@ -743,7 +748,7 @@ def describe_back(b: Back) -> list[str]:
     else:
         out += ([f"   - {' '.join(now)}"] if now is not None else []) + [f"   + {' '.join(b.kept_options)}"]
     out += ["", "3. Setting files beside the service", "   none", "",
-            "4. Your saved choices", f"   the ones saved on {since} come back", "",
+            "4. Your saved choices", *previous.back_choices(*b.reach(), since), "",
             "5. Other changes (groups, camera, firewall)"]
     if b.rule_moves and any(i["kind"] == "firewall" for i in b.live.items):
         out.append(f"   Undoing what the update added: the firewall rule {FIREWALL_RULE}")
