@@ -247,11 +247,27 @@ def _rule_there() -> bool:
                quiet=True).returncode == 0
 
 
+PROFILES = {"DomainAuthenticated": "Domain", "Private": "Private"}  # every other network counts as a public one
+
+
+def _off() -> set[str]:
+    """The kinds of network in which Windows' firewall is off; none of them when Windows doesn't say."""
+    done = run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                "Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object { \"$($_.Enabled)\" -eq 'False' } | "
+                "ForEach-Object { $_.Name }"], check=False, quiet=True, timeout=30)
+    return set((done.stdout or "").split())
+
+
 def firewall_shut(port: int) -> list[tuple[str, str]]:
     """Why nobody reaches the hub from outside, each with what to do; the words are the product owner's."""
+    here = windows.networks("::")
+    off = _off() if here else set()
+    guarded = [(where, kind) for where, kind in here if PROFILES.get(kind, "Public") not in off]
+    if here and not guarded:
+        return []  # Windows' firewall is off in every network this computer is in
     shut = [] if _rule_there() else [
         ("The other devices can't reach this hub yet: Windows' firewall keeps them out, and no rule was made.", OPEN)]
-    public = [where for where, kind in windows.networks("::") if kind == "Public"]
+    public = [where for where, kind in guarded if kind == "Public"]
     return shut + [(f'The network "{where}" is a public one for Windows, so nobody reaches this hub now.',
                     "If it is your own network, set it to private in Windows' settings.") for where in public]
 
@@ -263,6 +279,8 @@ def firewall_words(port: int) -> list[str]:
         lines = [f"{shut[0][0]} To let them in:", f"    {OPEN}", "Or by hand, as administrator:",
                  *(f"    {subprocess.list2cmdline(command)}" for command in firewall(port))]
         shut = shut[1:]
+    elif not _rule_there():
+        return []
     else:
         lines = [f"Windows' firewall now lets other devices in to port {port}, UDP and TCP (rule {HUB})."]
     lines.append("This works in networks that Windows calls private or domain. In a public one the port stays closed.")
