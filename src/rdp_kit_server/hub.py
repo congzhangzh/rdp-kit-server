@@ -13,7 +13,7 @@ runs before one of these commands.
 
 The helper follows the server: beside the session manager it is a system unit (somebody may connect before
 anybody is logged in), beside a user-unit server a user unit, which needs no root. On Windows it is a
-service (hub_windows.py); the hub itself runs on Linux only for now.
+service (hub_windows.py), on macOS a LaunchDaemon (hub_macos.py); the hub itself runs on Linux only for now.
 """
 
 from __future__ import annotations
@@ -71,6 +71,10 @@ def _keeper():
         from rdp_kit_server import hub_windows
 
         return hub_windows
+    if sys.platform == "darwin":
+        from rdp_kit_server import hub_macos
+
+        return hub_macos
     return None
 
 
@@ -338,11 +342,13 @@ def _start(scope: str, info: dict, server: tuple[str, int]) -> None:
 
 def _call(scope: str, info: dict, what: str, *more: str) -> subprocess.CompletedProcess:
     """A command of the program for this computer's own line; its words go to the user."""
+    keeper = _keeper()
     done = subprocess.run([str(_installed(scope)), "--ours", OURS, what, str(_folder(scope)), info["hub"],
                            str(info["port"]), *more], stdout=subprocess.PIPE,
                           # an elevated process on Windows has no terminal: its words go through ours
                           stderr=subprocess.PIPE if sys.platform == "win32" else None,
-                          encoding="utf-8", errors="replace")
+                          encoding="utf-8", errors="replace",
+                          **(keeper.caller() if keeper else {}))
     for words in (done.stdout, done.stderr or ""):
         if words.strip():
             say(words.strip())
@@ -396,8 +402,10 @@ def _join(args) -> int:
     name = ["-"] if args.no_name else [args.name] if args.name else []
     done = _call(scope, info, "join", "computer", *name, args.code)
     if done.returncode != 0:
-        if fresh:
-            keeper.clear() if keeper else shutil.rmtree(folder, ignore_errors=True)
+        if keeper:
+            keeper.clear() if fresh else keeper.remove()
+        elif fresh:
+            shutil.rmtree(folder, ignore_errors=True)
         return done.returncode
     info["label"] = next(line for line in done.stdout.splitlines() if line.startswith("joined as "))[10:]
     info["id"] = "".join(re.findall(r"\d{3}", info["label"])[-3:])
