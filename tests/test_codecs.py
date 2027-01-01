@@ -98,8 +98,15 @@ def test_a_value_no_codec_takes_is_refused_with_the_form(text, codec, example):
                             f"444 (either may be left out or written default), for example --enable-{codec}={example}")
 
 
-@pytest.mark.parametrize("codec, text, use", [("av1", "10:444", "--enable-av1=8:444"), ("av2", "10", "--enable-av2=8"),
-                                              ("h264", "10:420", "--enable-h264=8:420")])
+@pytest.mark.parametrize("codec, text", [("av1", "10:444"), ("av2", "10")])
+def test_av1_and_av2_make_10_bit_by_name_and_their_switch_has_none(codec, text):
+    with pytest.raises(Stop) as e:
+        codecs.parse(codec, text)
+    assert str(e.value) == (f"--enable-{codec} takes no bit depth of 10: {codecs.NAMES[codec]} on this server is "
+                            "8-bit, or 10-bit when the app asks for it by name. Leave the bit depth out.")
+
+
+@pytest.mark.parametrize("codec, text, use", [("h264", "10:420", "--enable-h264=8:420")])
 def test_an_8_bit_only_codec_refuses_10_bit_in_the_product_owners_words(codec, text, use):
     name = codecs.NAMES[codec]
     with pytest.raises(Stop) as e:
@@ -167,14 +174,17 @@ def test_a_record_with_the_gone_switches_turns_into_per_codec_ceilings_once(tmp_
 def test_doctors_line_says_each_codec_in_words():
     # the product owner's example (codec switches v2)
     assert codecs.summary(V(av2=False), "windows", udp=True) == (
-        "Video: HEVC up to 4:4:4, 10-bit; AV1 up to 4:4:4 (8-bit only); AV2 off; H.264 4:2:0 only "
+        "Video: HEVC up to 4:4:4, 10-bit; AV1 up to 4:4:4 (8-bit, or 10-bit when the app asks for it by "
+        "name); AV2 off; H.264 4:2:0 only "
         "(Windows' encoder makes 4:4:4 blocky); UDP on")
     # the Mac's H.264 4:4:4 was never checked: it says so, it doesn't claim blocky
     assert codecs.summary(V(), "macos").endswith("; H.264 4:2:0 only (4:4:4 not checked on the Mac)")
     assert codecs.summary(V(hevc=False, av1_chroma=420, hevc_bits=8), "linux") == (
-        "Video: HEVC off; AV1 up to 4:2:0 (8-bit only); AV2 up to 4:4:4 (8-bit only)")
+        "Video: HEVC off; AV1 up to 4:2:0 (8-bit, or 10-bit when the app asks for it by name); "
+        "AV2 up to 4:4:4 (8-bit, or 10-bit when the app asks for it by name)")
     assert codecs.summary(V(h264_chroma=444, hevc_chroma=420, hevc_bits=8), "windows") == (
-        "Video: HEVC up to 4:2:0, 8-bit; AV1 up to 4:4:4 (8-bit only); AV2 up to 4:4:4 (8-bit only); "
+        "Video: HEVC up to 4:2:0, 8-bit; AV1 up to 4:4:4 (8-bit, or 10-bit when the app asks for it by name); "
+        "AV2 up to 4:4:4 (8-bit, or 10-bit when the app asks for it by name); "
         "H.264 up to 4:4:4 (8-bit only)")
 
 
@@ -195,7 +205,7 @@ def test_the_switches_parse_and_pass_through():
 @pytest.mark.parametrize("argv, said", [
     (["--max-chroma", "420"], "--max-chroma and --max-bit-depth are gone: use --enable-hevc=420"),
     (["--max-bit-depth", "8"], "--max-chroma and --max-bit-depth are gone: use --enable-hevc=8"),
-    (["--enable-av1=10"], "AV1 on this server is 8-bit only: use --enable-av1=8, or leave the bit depth out."),
+    (["--enable-av1=10"], "--enable-av1 takes no bit depth of 10: AV1 on this server is 8-bit, or 10-bit when the app"),
     (["--enable-hevc=420:10"], "the bit depth comes first, then the colour: --enable-hevc=10:420"),
     (["--enable-hevc=420:10", "--dry-run"], "the bit depth comes first, then the colour: --enable-hevc=10:420")])
 def test_install_stops_before_anything_for_a_value_or_a_gone_switch(argv, said, monkeypatch, capsys):
@@ -230,7 +240,8 @@ def test_install_writes_the_choice_and_an_update_keeps_it(box, capsys):
     record = linux.install("sesman", None, box.server, video={"av2": False, "hevc_chroma": 420, "av1_chroma": 420})
     line = exec_line(box.sesman_unit.read_text(encoding="utf-8"))
     assert line.endswith("-- /gfx-av1:profile:low /gfx-av2:off /gfx-hevc:i420 /gfx-avc420 -gfx-avc444")
-    assert ("== Video: HEVC up to 4:2:0, 10-bit; AV1 up to 4:2:0 (8-bit only); AV2 off now"
+    assert ("== Video: HEVC up to 4:2:0, 10-bit; AV1 up to 4:2:0 (8-bit, or 10-bit when the app asks for it by "
+            "name); AV2 off now"
             in capsys.readouterr().out)
 
     # an update with no switch keeps them, in the record and the unit

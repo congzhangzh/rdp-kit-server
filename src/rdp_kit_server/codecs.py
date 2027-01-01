@@ -14,7 +14,8 @@ What the shadow server does with its options (FreeRDP release-20261202.9, shadow
 - /gfx-hevc:on is plain /gfx-hevc: HEVC with 4:4:4 where the server can (its choice: hardware
   first, said in its log); :i444 names 4:4:4 (the server refuses to start without a 4:4:4
   encoder: never written here, a ceiling is not a demand); :i420; :off.
-- /gfx-av1 and /gfx-av2: :profile:high (4:4:4), :profile:low (4:2:0) or :off; 8-bit only.
+- /gfx-av1 and /gfx-av2: :profile:high (4:4:4), :profile:low (4:2:0) or :off; 8-bit, and
+  10-bit for a client that asks for it by name (/gfx:AV1:i444:10).
 - /gfx-avc420 and /gfx-avc444 (shadow.c): -gfx-avc444 keeps H.264 at 4:2:0; 8-bit only.
 - /codec:hevc:bit-depth:8 sends 8-bit HEVC to every client; /codec goes over the server's
   FREERDP_SHADOW_CODEC key by key, so the rest of an administrator's encoder settings stay.
@@ -35,8 +36,11 @@ CODECS = ("hevc", "av1", "av2", "h264")
 NAMES = {"hevc": "HEVC", "av1": "AV1", "av2": "AV2", "h264": "H.264"}
 CHROMAS = (444, 420)
 BIT_DEPTHS = (10, 8)
-# the codecs that have a bit depth to choose; the others are 8-bit only (av1.c, av2.c, H.264)
+# the codecs that have a bit depth to choose
 DEEP = ("hevc",)
+# 8-bit, and 10-bit only for a client that asks for it by name: no switch of the server's (av1.c, av2.c)
+BY_NAME = ("av1", "av2")
+BY_NAME_BITS = "8-bit, or 10-bit when the app asks for it by name"
 
 NONE_LEFT = "at least one of HEVC, AV1, AV2, H.264 stays enabled"
 # the product owner's words (codec switches v2): what --disable-h264 costs
@@ -154,7 +158,10 @@ def parse(codec: str, text: str) -> tuple[int, int]:
     bits_ = 0 if b == "default" else int(b)
     if bits_ == 10 and codec not in DEEP:
         keep = f"8:{chroma_}" if chroma_ else "8"
-        # the product owner's words (codec switches v2; codec-switch-words v1, 1), each 8-bit-only codec
+        if codec in BY_NAME:
+            raise Stop(f"--enable-{codec} takes no bit depth of 10: {NAMES[codec]} on this server is {BY_NAME_BITS}. "
+                       "Leave the bit depth out.")
+        # the product owner's words (codec switches v2; codec-switch-words v1, 1), the 8-bit-only codec
         raise Stop(f"{NAMES[codec]} on this server is 8-bit only: use --enable-{codec}={keep}, or leave the "
                    "bit depth out.")
     return chroma_, (bits_ if codec in DEEP else 0)
@@ -263,7 +270,8 @@ def _form(c: int) -> str:
 
 def summary(video: Video, system: str, udp: bool | None = None) -> str:
     """doctor's line, each codec in words (the product owner's example, codec switches v2):
-    "Video: HEVC up to 4:4:4, 10-bit; AV1 up to 4:4:4 (8-bit only); AV2 off; H.264 4:2:0 only
+    "Video: HEVC up to 4:4:4, 10-bit; AV1 up to 4:4:4 (8-bit, or 10-bit when the app asks for it by name);
+    AV2 off; H.264 4:2:0 only
     (Windows' encoder makes 4:4:4 blocky); UDP on". Linux leaves H.264 out: its only H.264 encoder is
     the GPU's (VA-API), and whether it has one, the encoder line's hint says."""
     parts = []
@@ -278,7 +286,8 @@ def summary(video: Video, system: str, udp: bool | None = None) -> str:
         elif codec == "h264" and not video.h264_chroma and default_chroma(codec, system) == 420:
             parts.append(H264_DEFAULT[system])
         else:
-            parts.append(f"{name} up to {_form(chroma(video, codec, system))} (8-bit only)")
+            depth = BY_NAME_BITS if codec in BY_NAME else "8-bit only"
+            parts.append(f"{name} up to {_form(chroma(video, codec, system))} ({depth})")
     text = "Video: " + "; ".join(parts)
     if not video.enabled():
         text = "Video: none"
