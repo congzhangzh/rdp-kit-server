@@ -1,5 +1,5 @@
 """The hub itself on Windows and macOS: `hub install`, `status`, `uninstall`, an update, a rollback, a start that
-fails. The systems are stand-ins that remember what they were told; the program is test_hub.py's. What
+fails, the firewall. The systems are stand-ins that remember what they were told; the program is test_hub.py's. What
 they can't show (accounts, rights, launchd, Windows' service manager) GitHub's machines do."""
 
 from __future__ import annotations
@@ -243,6 +243,27 @@ def test_somebody_elses_name_stays(box, capsys):
     assert cli.main(["hub", "install"]) == 2
     assert "already" in capsys.readouterr().out and not svc.OPT.exists()
     assert box.services if box.kind == "windows" else box.people["/Users/_rdpkitsessionhub"]
+
+
+def test_no_firewall_rule_without_a_yes(box, monkeypatch, capsys):
+    if box.kind == "mac":
+        box.firewall = "enabled"
+    cli.main(["hub", "install"])
+    out = capsys.readouterr().out
+    assert "--open-firewall" in out and "freerdp-session-hub" in out
+    assert not (box.rules if box.kind == "windows" else box.allowed)
+    if box.kind == "windows":
+        assert "stays closed" in out and "Cafe" in out and "Home" not in out and out.count("protocol=") == 2
+    assert cli.main(["hub", "install", "--open-firewall", "--port", "3400"]) == 0
+    if box.kind == "windows":
+        assert {w for rule in box.rules for w in rule if w[:5] in ("local", "proto")} == \
+            {"localport=3400", "protocol=UDP", "protocol=TCP"}
+    else:
+        assert box.allowed == ["--add", "--unblockapp"]
+    keyboard(monkeypatch, "y")
+    assert cli.main(["hub", "uninstall"]) == 0 and nothing_left(box)
+    if box.kind == "mac":
+        assert box.allowed[-1] == "--remove"
 
 
 def test_a_hub_from_the_terminal_comes_along(box):

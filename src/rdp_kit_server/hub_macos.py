@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import plistlib
+import shlex
 import shutil
 import stat
 import time
@@ -338,6 +339,37 @@ def _remove_hub() -> None:
     _drop_account(HUB)
     for path in (_root(HUB) / "made.json", _log(HUB), _log(HUB).with_suffix(".old")):
         path.unlink(missing_ok=True)
+
+
+def firewall(port: int) -> list[list[str]]:
+    """The Mac's own firewall blocks programs, not ports. Never run without the person's yes."""
+    from rdp_kit_server import macos
+
+    program = str(_root(HUB) / PROGRAM)
+    return [[macos.SOCKETFILTERFW, "--add", program], [macos.SOCKETFILTERFW, "--unblockapp", program]]
+
+
+def firewall_open(port: int) -> None:
+    for command in firewall(port):
+        run(command, check=False, quiet=True)
+
+
+def firewall_close() -> None:
+    from rdp_kit_server import macos
+
+    run([macos.SOCKETFILTERFW, "--remove", str(_root(HUB) / PROGRAM)], check=False, quiet=True)
+
+
+def firewall_words(port: int, opened: bool) -> list[str]:
+    from rdp_kit_server import macos
+
+    if opened:
+        return [f"The Mac's own firewall lets other computers in to the hub (port {port}, UDP and TCP)."]
+    if "enabled" not in run([macos.SOCKETFILTERFW, "--getglobalstate"], check=False, quiet=True).stdout.lower():
+        return ["The Mac's own firewall is off, so nothing has to be opened in it."]
+    return ["The Mac's own firewall is on, and nothing was opened in it. To let the other devices in to the hub:",
+            *("    sudo " + " ".join(shlex.quote(word) for word in command) for command in firewall(port)),
+            "or the same by: uvx rdp-kit-server hub install --open-firewall"]
 
 
 # --- and what goes again -----------------------------------------------------------------------------
