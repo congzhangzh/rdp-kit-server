@@ -6,6 +6,12 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20270101.6
+
+- The same server as 20270101.5, released together with the repaired manual. If you have that one, you don't need to update.
+- In the Japanese and Chinese manual a search finds every port and date now: https://congzhangzh.github.io/freerdp-web/manual.html
+- Tests: none changed.
+
 ## 20270101.5
 
 - The same server as 20270101.4, released together with the new manual. If you have that one, you don't need to update.
