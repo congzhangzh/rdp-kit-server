@@ -341,6 +341,9 @@ def _remove_hub() -> None:
         path.unlink(missing_ok=True)
 
 
+OPEN = "uvx rdp-kit-server hub install --open-firewall"
+
+
 def firewall(port: int) -> list[list[str]]:
     """The Mac's own firewall blocks programs, not ports. Never run without the person's yes."""
     from rdp_kit_server import macos
@@ -360,16 +363,33 @@ def firewall_close() -> None:
     run([macos.SOCKETFILTERFW, "--remove", str(_root(HUB) / PROGRAM)], check=False, quiet=True)
 
 
-def firewall_words(port: int, opened: bool) -> list[str]:
+def _firewall_on() -> bool:
     from rdp_kit_server import macos
 
-    if opened:
-        return [f"The Mac's own firewall lets other computers in to the hub (port {port}, UDP and TCP)."]
-    if "enabled" not in run([macos.SOCKETFILTERFW, "--getglobalstate"], check=False, quiet=True).stdout.lower():
-        return ["The Mac's own firewall is off, so nothing has to be opened in it."]
-    return ["The Mac's own firewall is on, and nothing was opened in it. To let the other devices in to the hub:",
-            *("    sudo " + " ".join(shlex.quote(word) for word in command) for command in firewall(port)),
-            "or the same by: uvx rdp-kit-server hub install --open-firewall"]
+    return "enabled" in run([macos.SOCKETFILTERFW, "--getglobalstate"], check=False, quiet=True).stdout.lower()
+
+
+def firewall_shut(port: int) -> list[tuple[str, str]]:
+    """Why nobody reaches the hub from outside, each with what to do; the words are the product owner's."""
+    from rdp_kit_server import macos
+
+    if not _firewall_on():
+        return []
+    said = run([macos.SOCKETFILTERFW, "--getappblocked", str(_root(HUB) / PROGRAM)], check=False, quiet=True)
+    if "permitted" in (said.stdout + said.stderr).lower():
+        return []
+    return [("The Mac's firewall is on, and nothing was opened in it.", OPEN)]
+
+
+def firewall_words(port: int) -> list[str]:
+    """What install says at its end."""
+    if not _firewall_on():
+        return ["The Mac's firewall is off, so there is nothing to open in it."]
+    shut = firewall_shut(port)
+    if not shut:
+        return ["The Mac's firewall now lets other devices in to the hub's program."]
+    return [f"{shut[0][0]} To let the other devices in:", f"    {OPEN}", "Or by hand:",
+            *("    sudo " + " ".join(shlex.quote(word) for word in command) for command in firewall(port))]
 
 
 # --- and what goes again -----------------------------------------------------------------------------

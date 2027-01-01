@@ -221,6 +221,9 @@ def restart(*service: str) -> str:
 # --- the hub's port in Windows' firewall -------------------------------------------------------------
 
 
+OPEN = "uvx rdp-kit-server hub install --open-firewall"
+
+
 def firewall(port: int) -> list[list[str]]:
     """It lets other computers reach the installed hub, and nothing else. Never run without the person's yes."""
     return [["netsh", "advfirewall", "firewall", "add", "rule", f"name={HUB}", "dir=in", "action=allow",
@@ -238,14 +241,29 @@ def firewall_close() -> None:
     run(["netsh", "advfirewall", "firewall", "delete", "rule", f"name={HUB}"], check=False, quiet=True)
 
 
-def firewall_words(port: int, opened: bool) -> list[str]:
-    lines = [f"Windows' firewall lets other computers in to port {port}, UDP and TCP (rule {HUB})."] if opened else [
-        "No firewall rule was made, and without one Windows keeps the other devices out. To let them in, as "
-        "administrator:", *(f"    {subprocess.list2cmdline(command)}" for command in firewall(port)),
-        "or the same by: uvx rdp-kit-server hub install --open-firewall"]
-    lines.append("That is for networks that Windows calls private or domain. On a public one the port stays closed.")
-    public = sorted({where for kind, where in windows.networks("::") if kind == "Public"})
-    if public:
-        lines.append(f"This computer is on a public one now ({', '.join(public)}). If that is your own network, "
-                     "make it a private one in Windows' settings.")
-    return lines
+def _rule_there() -> bool:
+    """--open-firewall's, or the one a person made with our lines: it has the same name."""
+    return run(["netsh", "advfirewall", "firewall", "show", "rule", f"name={HUB}"], check=False,
+               quiet=True).returncode == 0
+
+
+def firewall_shut(port: int) -> list[tuple[str, str]]:
+    """Why nobody reaches the hub from outside, each with what to do; the words are the product owner's."""
+    shut = [] if _rule_there() else [
+        ("The other devices can't reach this hub yet: Windows' firewall keeps them out, and no rule was made.", OPEN)]
+    public = [where for where, kind in windows.networks("::") if kind == "Public"]
+    return shut + [(f'The network "{where}" is a public one for Windows, so nobody reaches this hub now.',
+                    "If it is your own network, set it to private in Windows' settings.") for where in public]
+
+
+def firewall_words(port: int) -> list[str]:
+    """What install says at its end."""
+    shut = firewall_shut(port)
+    if shut and shut[0][1] == OPEN:
+        lines = [f"{shut[0][0]} To let them in:", f"    {OPEN}", "Or by hand, as administrator:",
+                 *(f"    {subprocess.list2cmdline(command)}" for command in firewall(port))]
+        shut = shut[1:]
+    else:
+        lines = [f"Windows' firewall now lets other devices in to port {port}, UDP and TCP (rule {HUB})."]
+    lines.append("This works in networks that Windows calls private or domain. In a public one the port stays closed.")
+    return lines + [f"{what} {fix}" for what, fix in shut]
