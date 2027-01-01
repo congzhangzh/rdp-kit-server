@@ -29,6 +29,36 @@ FreeRDP's server (AV1 video, sound, camera) the way each system expects, checks 
      ~/.config/freerdp/shadow/shadow.conf, which install doesn't touch), the server reads them again. It asks first
      if clients are connected; their sessions stay.
 
+## Where it runs
+
+Tested on 2027-01-01 (Windows and macOS on 2026-12-31) with the server and the app
+([RDP Kit Client](https://github.com/congzhangzh/rdp-kit-client)) of release 20261231.4:
+
+| System | x86_64 | arm64 | Remarks |
+|---|:-:|:-:|---|
+| Debian 13 | ✅ | – | GNOME and the session manager too |
+| Debian testing | ✅ | ✅ | Also the whole install with GNOME and the session manager |
+| Debian 12 | ✅ | – | Its own GNOME, 43, is too old: you would see the picture, but couldn't type or click. GNOME 45 or newer is needed |
+| Ubuntu 24.04, Ubuntu 26.04, Ubuntu 26.10 | ✅ | – | |
+| Ubuntu 22.04 | ✅ | – | Its own GNOME, 42, is too old: you would see the picture, but couldn't type or click. GNOME 45 or newer is needed |
+| Fedora 44, Fedora 45, Fedora Rawhide | ✅ | – | |
+| AlmaLinux 10, CentOS Stream 10 | ✅ | – | |
+| AlmaLinux 9 | ✅ | – | Its own GNOME, 40, is too old: you would see the picture, but couldn't type or click. GNOME 45 or newer is needed |
+| Arch Linux | ✅ | – | From 20270101.2: before it, `install` doesn't name the packages for Arch. Arch is made for x86_64 only |
+| openSUSE Leap 16.0, openSUSE Leap 16.1, openSUSE Tumbleweed | ⛔ | ⛔ | Unsupported, also with the package names that `install` knows from 20270101.2 on: the server starts, but nobody can connect. The OpenSSL inside it stops at a line in openSUSE's own settings |
+| Windows Server 2025 | ✅ | – | Install, login, a session and removal, on GitHub's machines. Not on a PC with a screen of its own |
+| Windows 11 | – | ✅ | Install, login, a session and removal, on GitHub's machines. Not on a PC with a screen of its own |
+| macOS 15 | ⛔ | ✅ | Apple silicon only: there is no server for Intel Macs. On GitHub's machines: install, removal, another user refused, and a session with the login off. Not tested: the owner's own login, and a Mac with a screen of its own |
+
+✅ tested · ⛔ unsupported, for the reason named · – not tested
+
+- **Linux** was tested in a container of each system, with a virtual screen (X11): the packages that `install` names, then
+  the server, the app's window, a login with the app's client, the picture and typing. Without a real screen, a graphics
+  card or sound.
+- **GNOME and the session manager** (a login starts a desktop of your own) were tested on Debian testing and Debian 13
+  only, in a container too. Which desktops each way needs: see "Notes".
+- **RISC-V:** unsupported, there is no server for it in our releases.
+
 ## Connect from another computer
 
 The server listens on this computer only (127.0.0.1, port 3388); clients come in over SSH:
@@ -330,6 +360,32 @@ It removes exactly what install added (it kept a record), nothing else.
    - `uvx rdp-kit-server status`：一眼看清服务器（是否在运行、监听在哪里、连着几个客户端），不需要管理员权限。`doctor` 仍是深入检查。
    - `uvx rdp-kit-server restart`：你改了服务器自己的设置后（比如 ~/.config/freerdp/shadow/shadow.conf，安装程序不会碰它），让服务器重新读取。如果有客户端连着，会先问你；它们的会话保留。
 
+## 支持的系统
+
+2027-01-01（Windows 和 macOS 是 2026-12-31）用 20261231.4 版的服务器和客户端应用（[RDP Kit Client](https://github.com/congzhangzh/rdp-kit-client)）测试：
+
+| 系统 | x86_64 | arm64 | 说明 |
+|---|:-:|:-:|---|
+| Debian 13 | ✅ | – | GNOME 和会话管理器也测试过 |
+| Debian testing | ✅ | ✅ | 还测试了带 GNOME 和会话管理器的完整安装 |
+| Debian 12 | ✅ | – | 系统自带的 GNOME 43 太旧：能看到画面，但不能打字和点击。需要 GNOME 45 或更新 |
+| Ubuntu 24.04, Ubuntu 26.04, Ubuntu 26.10 | ✅ | – | |
+| Ubuntu 22.04 | ✅ | – | 系统自带的 GNOME 42 太旧：能看到画面，但不能打字和点击。需要 GNOME 45 或更新 |
+| Fedora 44, Fedora 45, Fedora Rawhide | ✅ | – | |
+| AlmaLinux 10, CentOS Stream 10 | ✅ | – | |
+| AlmaLinux 9 | ✅ | – | 系统自带的 GNOME 40 太旧：能看到画面，但不能打字和点击。需要 GNOME 45 或更新 |
+| Arch Linux | ✅ | – | 从 20270101.2 起：更早的版本里，`install` 不会列出 Arch 的软件包。Arch 只有 x86_64 版 |
+| openSUSE Leap 16.0, openSUSE Leap 16.1, openSUSE Tumbleweed | ⛔ | ⛔ | 不支持，即使 `install` 从 20270101.2 起会列出软件包：服务器能启动，但没有人能连上。它自带的 OpenSSL 会卡在 openSUSE 自己的一行设置上 |
+| Windows Server 2025 | ✅ | – | 在 GitHub 的机器上测试了安装、登录、会话和卸载。没有在带显示器的真实电脑上测试 |
+| Windows 11 | – | ✅ | 在 GitHub 的机器上测试了安装、登录、会话和卸载。没有在带显示器的真实电脑上测试 |
+| macOS 15 | ⛔ | ✅ | 只支持 Apple 芯片：没有给 Intel Mac 的服务器。在 GitHub 的机器上测试了安装、卸载、拒绝其他用户，以及关闭登录验证的会话。没有测试：主人自己的登录，以及带显示器的真实 Mac |
+
+✅ 已测试 · ⛔ 不支持，原因见说明 · – 未测试
+
+- **Linux** 是在每个系统的容器里、用虚拟屏幕（X11）测试的：先装上 `install` 列出的软件包，然后测试服务器、应用的窗口、用应用的客户端登录、画面和打字。没有真实的屏幕、显卡和声音。
+- **GNOME 和会话管理器**（登录后为你启动自己的桌面）只在 Debian testing 和 Debian 13 上测试过，也是在容器里。每种方式需要什么桌面，见“说明”一节。
+- **RISC-V：** 不支持，我们的发布里没有给它的服务器。
+
 ## 从另一台电脑连接
 
 服务器只在本机监听（127.0.0.1，端口 3388）；客户端通过 SSH 连接：
@@ -469,6 +525,32 @@ uvx rdp-kit-server uninstall
 
    - `uvx rdp-kit-server status`：サーバーの状態がひと目でわかります（動いているか、どこで待ち受けているか、何台のクライアントが接続中か）。管理者権限は不要です。詳しい確認は引き続き `doctor` です。
    - `uvx rdp-kit-server restart`：サーバー自身の設定（インストーラーが触らない ~/.config/freerdp/shadow/shadow.conf など）を変えた後、サーバーに読み直させます。クライアントが接続中なら先に確認し、セッションは残ります。
+
+## 動作するシステム
+
+2027-01-01（Windows と macOS は 2026-12-31）に、リリース 20261231.4 のサーバーとアプリ（[RDP Kit Client](https://github.com/congzhangzh/rdp-kit-client)）でテストしました：
+
+| システム | x86_64 | arm64 | 備考 |
+|---|:-:|:-:|---|
+| Debian 13 | ✅ | – | GNOME とセッションマネージャーもテスト済み |
+| Debian testing | ✅ | ✅ | GNOME とセッションマネージャーを含むインストール全体もテスト済み |
+| Debian 12 | ✅ | – | 標準の GNOME 43 は古すぎます：画面は見えますが、入力もクリックもできません。GNOME 45 以降が必要です |
+| Ubuntu 24.04, Ubuntu 26.04, Ubuntu 26.10 | ✅ | – | |
+| Ubuntu 22.04 | ✅ | – | 標準の GNOME 42 は古すぎます：画面は見えますが、入力もクリックもできません。GNOME 45 以降が必要です |
+| Fedora 44, Fedora 45, Fedora Rawhide | ✅ | – | |
+| AlmaLinux 10, CentOS Stream 10 | ✅ | – | |
+| AlmaLinux 9 | ✅ | – | 標準の GNOME 40 は古すぎます：画面は見えますが、入力もクリックもできません。GNOME 45 以降が必要です |
+| Arch Linux | ✅ | – | 20270101.2 から：それより前の `install` は Arch のパッケージ名を示しません。Arch は x86_64 版だけです |
+| openSUSE Leap 16.0, openSUSE Leap 16.1, openSUSE Tumbleweed | ⛔ | ⛔ | 20270101.2 から `install` がパッケージ名を示しますが、それでも非対応：サーバーは起動しますが、だれも接続できません。内蔵の OpenSSL が openSUSE 独自の設定の一行で止まります |
+| Windows Server 2025 | ✅ | – | GitHub のマシンで、インストール、ログイン、セッション、削除をテスト。画面のある実際の PC では未テスト |
+| Windows 11 | – | ✅ | GitHub のマシンで、インストール、ログイン、セッション、削除をテスト。画面のある実際の PC では未テスト |
+| macOS 15 | ⛔ | ✅ | Apple シリコンのみ：Intel Mac 用のサーバーはありません。GitHub のマシンで、インストール、削除、ほかのユーザーの拒否と、ログインなしのセッションをテスト。未テスト：持ち主自身のログインと、画面のある実際の Mac |
+
+✅ テスト済み · ⛔ 非対応（理由は備考） · – 未テスト
+
+- **Linux** は、各システムのコンテナの中で、仮想画面（X11）を使ってテストしました。`install` が示すパッケージを入れ、サーバー、アプリのウィンドウ、アプリのクライアントでのログイン、画面、文字入力を確かめました。実際の画面、グラフィックカード、音声は使っていません。
+- **GNOME とセッションマネージャー**（ログインすると自分のデスクトップが始まります）は、Debian testing と Debian 13 だけで、これもコンテナの中でテストしました。それぞれの方法に必要なデスクトップは「注意」をご覧ください。
+- **RISC-V：** 非対応です。私たちのリリースには RISC-V 用のサーバーがありません。
 
 ## 別のコンピューターから接続
 
@@ -614,6 +696,36 @@ retire proprement.
    - `uvx rdp-kit-server restart` : après avoir changé les réglages propres du serveur (par ex.
      ~/.config/freerdp/shadow/shadow.conf, que l’installation ne touche pas), le serveur les relit. Il demande
      d’abord si des clients sont connectés ; leurs sessions restent.
+
+## Où il fonctionne
+
+Testé le 2027-01-01 (Windows et macOS le 2026-12-31) avec le serveur et l’application
+([RDP Kit Client](https://github.com/congzhangzh/rdp-kit-client)) de la version 20261231.4 :
+
+| Système | x86_64 | arm64 | Remarques |
+|---|:-:|:-:|---|
+| Debian 13 | ✅ | – | GNOME et le gestionnaire de sessions aussi |
+| Debian testing | ✅ | ✅ | Et toute l’installation avec GNOME et le gestionnaire de sessions |
+| Debian 12 | ✅ | – | Son propre GNOME, 43, est trop ancien : vous verriez l’image, sans pouvoir taper ni cliquer. Il faut GNOME 45 ou plus récent |
+| Ubuntu 24.04, Ubuntu 26.04, Ubuntu 26.10 | ✅ | – | |
+| Ubuntu 22.04 | ✅ | – | Son propre GNOME, 42, est trop ancien : vous verriez l’image, sans pouvoir taper ni cliquer. Il faut GNOME 45 ou plus récent |
+| Fedora 44, Fedora 45, Fedora Rawhide | ✅ | – | |
+| AlmaLinux 10, CentOS Stream 10 | ✅ | – | |
+| AlmaLinux 9 | ✅ | – | Son propre GNOME, 40, est trop ancien : vous verriez l’image, sans pouvoir taper ni cliquer. Il faut GNOME 45 ou plus récent |
+| Arch Linux | ✅ | – | À partir de 20270101.2 : avant, `install` ne nomme pas les paquets pour Arch. Arch n’existe que pour x86_64 |
+| openSUSE Leap 16.0, openSUSE Leap 16.1, openSUSE Tumbleweed | ⛔ | ⛔ | Non pris en charge, même avec les noms de paquets que `install` connaît à partir de 20270101.2 : le serveur démarre, mais personne ne peut se connecter. L’OpenSSL qu’il contient s’arrête sur une ligne des réglages propres à openSUSE |
+| Windows Server 2025 | ✅ | – | Installation, connexion, session et retrait, sur les machines de GitHub. Pas sur un PC avec son propre écran |
+| Windows 11 | – | ✅ | Installation, connexion, session et retrait, sur les machines de GitHub. Pas sur un PC avec son propre écran |
+| macOS 15 | ⛔ | ✅ | Puces Apple seulement : il n’y a pas de serveur pour les Mac Intel. Sur les machines de GitHub : installation, retrait, refus d’un autre utilisateur, et une session sans mot de passe. Non testé : la connexion du propriétaire lui-même, et un Mac avec son propre écran |
+
+✅ testé · ⛔ non pris en charge, pour la raison indiquée · – non testé
+
+- **Linux** a été testé dans un conteneur de chaque système, avec un écran virtuel (X11) : les paquets que `install`
+  nomme, puis le serveur, la fenêtre de l’application, une connexion avec le client de l’application, l’image et la
+  frappe. Sans vrai écran, ni carte graphique, ni son.
+- **GNOME et le gestionnaire de sessions** (une connexion démarre un bureau à vous) n’ont été testés que sur Debian
+  testing et Debian 13, dans un conteneur aussi. Les bureaux qu’il faut pour chaque manière : voir « Remarques ».
+- **RISC-V :** non pris en charge, nos versions n’ont pas de serveur pour lui.
 
 ## Se connecter depuis un autre ordinateur
 
