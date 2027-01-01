@@ -1,4 +1,4 @@
-"""The session hub: reach a computer by its ID or its name (Linux, a preview).
+"""The session hub: reach a computer by its ID or its name (a preview).
 
 `rdp-kit-server hub` runs a hub on this computer; `hub join` puts this computer into one. The work is
 freerdp-session-hub's, which the kit's archive carries beside the server: here are only the commands, the
@@ -12,7 +12,8 @@ runs before one of these commands.
 | what `join` put here      | hub.json beside install's record; everybody may read it (doctor)        |
 
 The helper follows the server: beside the session manager it is a system unit (somebody may connect before
-anybody is logged in), beside a user-unit server a user unit, which needs no root.
+anybody is logged in), beside a user-unit server a user unit, which needs no root. On Windows it is a
+service (hub_windows.py); the hub itself runs on Linux only for now.
 """
 
 from __future__ import annotations
@@ -40,7 +41,9 @@ UNIT = "rdp-kit-hub.service"
 PORT = 3395
 OURS = f"{TOOL} hub"
 STATE = Path("/var/lib/rdp-kit-hub")  # StateDirectory= of the system unit
-NONE_HERE = "this version of rdp-kit-server has no session hub for this computer (Linux only for now)."
+NONE_HERE = "this version of rdp-kit-server has no session hub for this computer."
+NO_HUB_HERE = ("the hub itself runs on a Linux computer for now. This computer can join one: "
+               f"{OURS} join <hub> <code>")
 TOO_OLD = "This server version has no session hub"  # after a rollback to one from before it
 TRUST = ("Whoever uses this code sees the names of all computers of this hub. Give it only to people you trust: "
          "they reach the login of every computer, and your password is the lock there.")
@@ -62,16 +65,33 @@ WantedBy={target}
 # --- where things are ------------------------------------------------------------------------
 
 
+def _keeper():
+    """What keeps the helper running where there is no systemd; None: systemd does."""
+    if sys.platform == "win32":
+        from rdp_kit_server import hub_windows
+
+        return hub_windows
+    return None
+
+
 def _bundled() -> Path:
     """The program in this package; never one from PATH."""
-    program = bundle.SERVER / "bin" / NAME
-    if not sys.platform.startswith("linux") or not program.exists():
+    keeper = _keeper()
+    program = keeper.bundled() if keeper else bundle.SERVER / "bin" / NAME
+    if not program.exists():
         raise Stop(NONE_HERE)
     return program
 
 
+def _hub_program() -> Path:
+    """The same, for a hub that runs here."""
+    if _keeper():
+        raise Stop(NO_HUB_HERE)
+    return _bundled()
+
+
 def _scope(mode: str) -> str:
-    return "system" if mode == "sesman" else "user"
+    return "system" if mode == "sesman" or _keeper() else "user"
 
 
 def _base(scope: str) -> Path:
@@ -79,6 +99,8 @@ def _base(scope: str) -> Path:
 
 
 def _folder(scope: str) -> Path:
+    if keeper := _keeper():
+        return keeper.folder()
     return STATE if scope == "system" else rec.user_dir() / "hub-computer"
 
 
@@ -92,7 +114,15 @@ def _unit(scope: str) -> Path:
     return (linux.SYSTEM_UNITS if scope == "system" else linux.user_units()) / UNIT
 
 
+def _kept_by(scope: str) -> str:
+    """What starts the helper, for people."""
+    keeper = _keeper()
+    return keeper.NAME if keeper else str(_unit(scope))
+
+
 def _installed(scope: str) -> Path:
+    if keeper := _keeper():
+        return keeper.installed()
     from rdp_kit_server import linux
 
     return (linux.OPT if scope == "system" else linux.user_opt()) / "bin" / NAME
@@ -114,7 +144,8 @@ def _write_down(scope: str, info: dict) -> None:
     path = _base(scope) / "hub.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(info, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    path.chmod(0o644)
+    if not _keeper():
+        path.chmod(0o644)
 
 
 def _here() -> tuple[str, dict] | None:
@@ -149,7 +180,7 @@ def _lock(folder: Path) -> int | None:
 
 
 def cmd_start(args) -> int:
-    program, folder = _bundled(), _register()
+    program, folder = _hub_program(), _register()
     folder.mkdir(parents=True, exist_ok=True)
     folder.chmod(0o700)
     if not (folder / "line.key").exists():
@@ -176,7 +207,7 @@ def _own_hub() -> Path:
 
 
 def cmd_invite(args) -> int:
-    program, folder = _bundled(), _own_hub()
+    program, folder = _hub_program(), _own_hub()
     if not args.kind:
         say("Is the code for a computer that is to be reached, or for an app that connects? No code was made.")
         say(f"    {OURS} invite computer")
@@ -223,12 +254,12 @@ def _invite_web(program: Path, folder: Path, args) -> int:
 
 
 def cmd_list(args) -> int:
-    return subprocess.call([str(_bundled()), "devices", str(_own_hub())])
+    return subprocess.call([str(_hub_program()), "devices", str(_own_hub())])
 
 
 def cmd_remove(args) -> int:
     what = " ".join(args.device)
-    code = subprocess.call([str(_bundled()), "remove", str(_own_hub()), what])
+    code = subprocess.call([str(_hub_program()), "remove", str(_own_hub()), what])
     if code == 0:
         say(f"Removed: {what}. Its sessions through this hub end now.")
     return code
@@ -276,9 +307,13 @@ def _open_words(args) -> tuple[int | None, list | None]:
     return args.own_port, [host, int(port)]
 
 
+def _helper_words(scope: str, info: dict, server: tuple[str, int]) -> list[str]:
+    return ["--ours", OURS, *_open(info), "computer", str(_folder(scope)), info["hub"], str(info["port"]),
+            server[0], str(server[1])]
+
+
 def unit_text(scope: str, info: dict, server: tuple[str, int]) -> str:
-    words = [str(_installed(scope)), "--ours", OURS, *_open(info), "computer", str(_folder(scope)), info["hub"],
-             str(info["port"]), server[0], str(server[1])]
+    words = [str(_installed(scope)), *_helper_words(scope, info, server)]
     # systemd's own quoting: % is a specifier, $ a variable
     command = " ".join('"' + w.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
                        for w in words)
@@ -290,6 +325,9 @@ def unit_text(scope: str, info: dict, server: tuple[str, int]) -> str:
 
 
 def _start(scope: str, info: dict, server: tuple[str, int]) -> None:
+    if keeper := _keeper():
+        keeper.start(_helper_words(scope, info, server))
+        return
     path = _unit(scope)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(unit_text(scope, info, server), encoding="utf-8")
@@ -301,9 +339,13 @@ def _start(scope: str, info: dict, server: tuple[str, int]) -> None:
 def _call(scope: str, info: dict, what: str, *more: str) -> subprocess.CompletedProcess:
     """A command of the program for this computer's own line; its words go to the user."""
     done = subprocess.run([str(_installed(scope)), "--ours", OURS, what, str(_folder(scope)), info["hub"],
-                           str(info["port"]), *more], stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
-    if done.stdout.strip():
-        say(done.stdout.strip())
+                           str(info["port"]), *more], stdout=subprocess.PIPE,
+                          # an elevated process on Windows has no terminal: its words go through ours
+                          stderr=subprocess.PIPE if sys.platform == "win32" else None,
+                          encoding="utf-8", errors="replace")
+    for words in (done.stdout, done.stderr or ""):
+        if words.strip():
+            say(words.strip())
     return done
 
 
@@ -328,11 +370,13 @@ def cmd_join(args) -> int:
     if not _installed(scope).exists():
         raise Stop(f"the server installed here is from before the hub. Update it first: {TOOL} install")
     _target(records[0])
+    if keeper := _keeper():
+        keeper.check()
     name = ["--no-name"] if args.no_name else [f"--name={args.name}"] if args.name else []
     name += [f"--port={args.own_port}"] if args.own_port else []
     name += [f"--known-as={args.known_as}"] if args.known_as else []
     return _as_owner(scope, ["join", args.hub, args.code, *name],
-                     f"join this computer to the hub and start its helper with the computer ({_unit(scope)})")
+                     f"join this computer to the hub and start its helper with the computer ({_kept_by(scope)})")
 
 
 def _join(args) -> int:
@@ -343,14 +387,17 @@ def _join(args) -> int:
     server = _target(_record(scope))
     folder = _folder(scope)
     fresh = not folder.exists()
-    folder.mkdir(parents=True, exist_ok=True)
-    if fresh:
-        folder.chmod(0o700)
+    if keeper := _keeper():
+        keeper.make_folder()
+    else:
+        folder.mkdir(parents=True, exist_ok=True)
+        if fresh:
+            folder.chmod(0o700)
     name = ["-"] if args.no_name else [args.name] if args.name else []
     done = _call(scope, info, "join", "computer", *name, args.code)
     if done.returncode != 0:
         if fresh:
-            shutil.rmtree(folder, ignore_errors=True)
+            keeper.clear() if keeper else shutil.rmtree(folder, ignore_errors=True)
         return done.returncode
     info["label"] = next(line for line in done.stdout.splitlines() if line.startswith("joined as "))[10:]
     info["id"] = "".join(re.findall(r"\d{3}", info["label"])[-3:])
@@ -360,7 +407,7 @@ def _join(args) -> int:
     say("The key above is this computer's own. The first time somebody connects, their terminal shows a key "
         "and asks: it must be this one. The app's window then asks about a certificate; its thumbprint is not "
         "this key.")
-    say(f"A helper ({UNIT}) keeps this computer's line to the hub; it starts "
+    say(f"A helper ({keeper.NAME if keeper else UNIT}) keeps this computer's line to the hub; it starts "
         + ("with the computer. " if scope == "system" else "when you log in. ")
         + "Nothing was opened on your router.")
     say("Where the network allows it, the other device and this computer talk straight to each other; else the hub "
@@ -398,7 +445,7 @@ def _name(args) -> int:
 
 def cmd_leave(args) -> int:
     scope, _ = _joined_here()
-    return _as_owner(scope, ["leave"], f"take this computer out of the hub and remove its helper ({_unit(scope)})")
+    return _as_owner(scope, ["leave"], f"take this computer out of the hub and remove its helper ({_kept_by(scope)})")
 
 
 def _leave(args) -> int:
@@ -411,10 +458,13 @@ def _leave(args) -> int:
     if info and (not there or _call(scope, info, "leave").returncode != 0):
         say("The hub was not told. Whoever runs it can take this computer off the list: "
             f"uvx rdp-kit-server hub remove {info['id']}")
-    _systemctl(scope, "disable", "--now", UNIT, check=False)
-    _unit(scope).unlink(missing_ok=True)
-    _systemctl(scope, "daemon-reload", check=False)
-    _systemctl(scope, "reset-failed", UNIT, check=False)
+    if keeper := _keeper():
+        keeper.remove()
+    else:
+        _systemctl(scope, "disable", "--now", UNIT, check=False)
+        _unit(scope).unlink(missing_ok=True)
+        _systemctl(scope, "daemon-reload", check=False)
+        _systemctl(scope, "reset-failed", UNIT, check=False)
     (_folder(scope) / "hub").unlink(missing_ok=True)
     (_base(scope) / "hub.json").unlink(missing_ok=True)
     if info:
@@ -424,6 +474,10 @@ def _leave(args) -> int:
 
 def _uninstall(args) -> int:
     code = _leave(args)
+    if keeper := _keeper():
+        keeper.clear()
+        _drop_empty(_base(args.scope))
+        return code
     folder = _folder(args.scope)
     for path in (folder.parent / "private" / folder.name, folder):  # DynamicUser= keeps it in private/
         if path.is_symlink():
@@ -446,11 +500,9 @@ def _drop_empty(folder: Path) -> None:
 
 def uninstall() -> tuple[int, bool]:
     """(exit code, there was something of the hub here): `rdp-kit-server uninstall` leaves nothing of it."""
-    if not sys.platform.startswith("linux"):
-        return 0, False
     worst, had = 0, False
     register = _register()
-    if register.exists():
+    if not _keeper() and register.exists():
         lock = _lock(register)
         if lock is None:
             raise Stop("your hub runs on this computer: close it first (Ctrl-C in its window)")
@@ -459,10 +511,10 @@ def uninstall() -> tuple[int, bool]:
         say(f"== removed {register} (your hub: its key and its list of devices)")
         _drop_empty(rec.user_dir())
         had = True
-    for scope in ("system", "user"):
+    for scope in ("system",) if _keeper() else ("system", "user"):
         if joined(scope) or os.path.lexists(_folder(scope)):  # not exists(): only root sees into it
             had = True
-            worst = max(worst, _as_owner(scope, ["uninstall"], f"remove the hub's helper ({_unit(scope)})"))
+            worst = max(worst, _as_owner(scope, ["uninstall"], f"remove the hub's helper ({_kept_by(scope)})"))
     return worst, had
 
 
@@ -470,11 +522,14 @@ def follow(mode: str) -> None:
     """After an install, update or rollback of the server: the helper runs the program that is there now
     and finds the server where it listens now."""
     scope = _scope(mode)
-    info = joined(scope) if sys.platform.startswith("linux") else None
+    info = joined(scope)
     if not info:
         return
     if not _installed(scope).exists():
-        _systemctl(scope, "disable", "--now", UNIT, check=False)
+        if keeper := _keeper():
+            keeper.pause()
+        else:
+            _systemctl(scope, "disable", "--now", UNIT, check=False)
         say(f"{TOO_OLD}: until an update, nobody reaches this computer as "
             f"{info['label']}.")
         return
@@ -485,7 +540,8 @@ def follow(mode: str) -> None:
 
 
 def checks() -> list[Check]:
-    if not sys.platform.startswith("linux") or not (bundle.SERVER / "bin" / NAME).exists():
+    keeper = _keeper()
+    if not (keeper.bundled() if keeper else bundle.SERVER / "bin" / NAME).exists():
         return []
     here = _here()
     if not here:
@@ -493,10 +549,14 @@ def checks() -> list[Check]:
     scope, info = here
     who = f"hub: this computer is {info['label']} at the hub {info['hub']}"
     sudo = "sudo systemctl" if scope == "system" else "systemctl --user"
-    if _systemctl(scope, "is-active", UNIT, check=False).stdout.strip() != "active":
-        return [Check("hub", FIX, f"{who}, but its helper ({UNIT}) does not run", f"{sudo} restart {UNIT}")]
-    log = run(["journalctl", *(["--user"] if scope == "user" else []), "-u", UNIT, "-n", "50", "-o", "cat"],
-              check=False, quiet=True).stdout
+    unit = keeper.NAME if keeper else UNIT
+    if not (keeper.active() if keeper else
+            _systemctl(scope, "is-active", UNIT, check=False).stdout.strip() == "active"):
+        return [Check("hub", FIX, f"{who}, but its helper ({unit}) does not run",
+                      keeper.RESTART if keeper else f"{sudo} restart {UNIT}")]
+    log = keeper.log() if keeper else \
+        run(["journalctl", *(["--user"] if scope == "user" else []), "-u", UNIT, "-n", "50", "-o", "cat"],
+            check=False, quiet=True).stdout
     said = [line for line in log.splitlines() if "the hub knows this device" in line
             or "no longer knows this device" in line or "the line has ended" in line]
     if said and "the hub knows this device" not in said[-1]:
@@ -506,14 +566,14 @@ def checks() -> list[Check]:
         return [Check("hub", FIX, f"{who}, but the hub does not answer its helper",
                       "check the network: the hub needs UDP or TCP to its port; if others can reach it, ask whoever "
                       "runs it")]
-    return [Check("hub", OK, f"{who}; its helper ({UNIT}) runs")]
+    return [Check("hub", OK, f"{who}; its helper ({unit}) runs")]
 
 
 # --- the commands --------------------------------------------------------------------------------------
 
 
 def add_parser(sub) -> None:
-    text = "reach your computers by an ID or a name, through a hub of your own (Linux, a preview)"
+    text = "reach your computers by an ID or a name, through a hub of your own (a preview)"
     h = sub.add_parser("hub", help=text, allow_abbrev=False,
                        description=f"{text}. Without a word after it, it runs a hub on this computer.")
     h.add_argument("--port", type=int, default=PORT, help=f"the hub's port, UDP and TCP ({PORT})")
@@ -560,5 +620,8 @@ def run_inner(argv: list[str]) -> int:
     p.add_argument("--no-name", action="store_true")
     p.add_argument("--port", type=int, dest="own_port")
     p.add_argument("--known-as")
+    p.add_argument("--log-to")
     args = p.parse_args(argv)
+    if args.log_to:  # Windows' elevated process: its output goes back through this file
+        sys.stdout = sys.stderr = open(args.log_to, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
     return {"join": _join, "name": _name, "leave": _leave, "uninstall": _uninstall}[args.action](args)
