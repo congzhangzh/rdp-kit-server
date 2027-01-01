@@ -224,7 +224,8 @@ def test_windows_asks_the_same(win, monkeypatch, capsys):  # noqa: F811
     args = ["rollback", "--mode", "service"]
     assert cli._do(cli._inner_parser().parse_args(args)) == 5
     assert win.state["ran"] == []
-    monkeypatch.setattr(cli, "_hub", lambda: type("Hub", (), {"follow": staticmethod(lambda mode: None)}))
+    no_hub = type("Hub", (), {name: staticmethod(lambda mode: None) for name in ("follow", "service_follows")})
+    monkeypatch.setattr(cli, "_hub", lambda: no_hub)
     assert cli._do(cli._inner_parser().parse_args([*args, "--wider"])) == 0
     assert w.options_of(win.state["command"])[0] == "/bind-address:192.0.2.10"
 

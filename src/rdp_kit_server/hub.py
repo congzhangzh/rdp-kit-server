@@ -1,6 +1,7 @@
 """The session hub: reach a computer by its ID or its name (a preview).
 
-`rdp-kit-server hub` runs a hub on this computer; `hub join` puts this computer into one. The work is
+`rdp-kit-server hub` runs a hub on this computer, `hub install` keeps one running (hub_service.py); `hub join`
+puts this computer into one. The work is
 freerdp-session-hub's, which the kit's archive carries beside the server: here are only the commands, the
 folders and the unit of the helper that keeps this computer's line to the hub. Nothing of it exists or
 runs before one of these commands.
@@ -156,12 +157,12 @@ def _here() -> tuple[str, dict] | None:
     return next(((s, info) for s in ("system", "user") if (info := joined(s))), None)
 
 
-def place(text: str) -> tuple[str, int]:
+def place(text: str, usual: int = PORT) -> tuple[str, int]:
     """`hub.example`, `192.0.2.7:3391`, `[2001:db8::7]:3395`, `2001:db8::7`: (host, port)."""
     match = re.fullmatch(r"\[([^\]]+)\](?::(\d+))?|([^:\s]+)(?::(\d+))?|([0-9a-fA-F:.%\w]+)", text)
     if not match or text.startswith("-"):
-        raise Stop(f"'{text}' is no address of a hub: a name or an address, with :<port> when it isn't {PORT}")
-    host, port = match[1] or match[3] or match[5], int(match[2] or match[4] or PORT)
+        raise Stop(f"'{text}' is no address of a hub: a name or an address, with :<port> when it isn't {usual}")
+    host, port = match[1] or match[3] or match[5], int(match[2] or match[4] or usual)
     if not 0 < port < 65536:
         raise Stop(f"'{text}': a port is a number up to 65535")
     return host, port
@@ -183,8 +184,30 @@ def _lock(folder: Path) -> int | None:
     return fd
 
 
+def _service():
+    from rdp_kit_server import hub_service
+
+    return hub_service
+
+
+def default_bind() -> str:
+    return "::" if Path("/proc/net/if_inet6").exists() else "0.0.0.0"
+
+
+def _runs_already() -> int | None:
+    """An installed hub is shown, and no second one starts beside it."""
+    service = _service()
+    if not service.info():
+        return None
+    say("The session hub is installed on this computer as a service, so no second one starts here.")
+    return 0 if service.head() else 3
+
+
 def cmd_start(args) -> int:
     program, folder = _hub_program(), _register()
+    if (code := _runs_already()) is not None:
+        return code
+    port = PORT if args.port is None else args.port
     folder.mkdir(parents=True, exist_ok=True)
     folder.chmod(0o700)
     if not (folder / "line.key").exists():
@@ -192,26 +215,45 @@ def cmd_start(args) -> int:
     lock = _lock(folder)
     if lock is None:
         raise Stop("your hub runs already on this computer")
+    if (code := _runs_already()) is not None:  # installed while this one waited
+        os.close(lock)
+        return code
     os.set_inheritable(lock, True)
-    say(f"The hub takes port {args.port}, and runs until you close it (Ctrl-C). The other computers must be able "
+    _service().kept_words()
+    say(f"The hub takes port {port}, and runs until you close it (Ctrl-C). The other computers must be able "
         "to reach that port: behind a router at home, open this one port there, for UDP and for TCP. (UDP alone "
         "works too, except for a device in a network that lets no UDP through.)")
+    say(f"To keep it running, also after a restart of this computer: {OURS} install")
     say(f"To let a device in, in another window: {OURS} invite computer")
     say(f"                                   or: {OURS} invite app")
     say(f"             or a browser, with a link: {OURS} invite web <this computer's address>")
     sys.stdout.flush()
-    os.execv(program, [str(program), "--ours", OURS, "hub", str(folder), args.bind, str(args.port)])
+    os.execv(program, [str(program), "--ours", OURS, "hub", str(folder), args.bind or default_bind(), str(port)])
     return 1  # not reached
+
+
+READS = "read the hub's key and list, which only its service and administrators may"
+
+
+def _at_hub(what: str, *more: str) -> subprocess.CompletedProcess:
+    """A command on the hub that is here: the installed one, or this user's own."""
+    if _service().info():
+        return _service().call(what, *more)
+    return run([str(_hub_program()), what, str(_own_hub()), *more], check=False)
 
 
 def _own_hub() -> Path:
     if not (_register() / "line.key").exists():
-        raise Stop(f"there is no hub of yours on this computer. To start one: {OURS}")
+        raise Stop(f"there is no hub of yours on this computer. To start one: {OURS}, or to keep it running: "
+                   f"{OURS} install")
     return _register()
 
 
 def cmd_invite(args) -> int:
-    program, folder = _hub_program(), _own_hub()
+    _hub_program()
+    installed = _service().info()
+    if not installed:
+        _own_hub()
     if not args.kind:
         say("Is the code for a computer that is to be reached, or for an app that connects? No code was made.")
         say(f"    {OURS} invite computer")
@@ -219,10 +261,12 @@ def cmd_invite(args) -> int:
         say(f"    {OURS} invite web <this computer's address>    (a link for a browser)")
         return 2
     if args.kind == "web":
-        return _invite_web(program, folder, args)
+        return _invite_web(args)
     if args.address:
         raise Stop(f"only a link for a browser needs the hub's address: {OURS} invite {args.kind}")
-    done = run([str(program), "invite", str(folder), args.kind], check=False)
+    if installed and (code := _service().as_root(["invite", args.kind], READS)) is not None:
+        return code
+    done = _at_hub("invite", args.kind)
     if done.returncode != 0:
         say(done.stderr.strip())
         return done.returncode
@@ -230,21 +274,30 @@ def cmd_invite(args) -> int:
     say(code)
     say()
     tool = "uvx rdp-kit-server" if args.kind == "computer" else "uvx rdp-kit-client"
-    say(f"This code lets one {args.kind} in, once, within 10 minutes. On that device, with this computer's "
-        "address for <hub>:")
-    say(f"    {tool} hub join <hub> {code}")
+    at = _service().address()
+    say(f"This code lets one {args.kind} in, once, within 10 minutes. On that device"
+        + (":" if at else ", with this computer's address for <hub>:"))
+    say(f"    {tool} hub join {at or '<hub>'} {code}")
+    if not at:
+        say(("To have the address in that line from now on" if installed else
+             "A hub that is installed knows its address, and that line is then whole")
+            + f": {OURS} install --address hub.example.org")
     say(TRUST)
     return 0
 
 
-def _invite_web(program: Path, folder: Path, args) -> int:
-    if not args.address:  # never a guess: a wrong one makes a link that leads nowhere
+def _invite_web(args) -> int:
+    address = args.address or _service().address()
+    if not address:  # never a guess: a wrong one makes a link that leads nowhere
         say("At which address do other devices reach this computer? The link must say it. No link was made.")
         say(f"    {OURS} invite web hub.example.org    (a name or an IP address; :<port> when it isn't {PORT})")
         return 2
-    host, port = place(args.address)
+    host, port = place(address)
+    if _service().info() and (code := _service().as_root(["invite", "web", address, "--page", args.page],
+                                                         READS)) is not None:
+        return code
     at = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
-    done = run([str(program), "invite", str(folder), "web", at, args.page], check=False)
+    done = _at_hub("invite", "web", at, args.page)
     if done.returncode != 0:
         old = "freerdp-session-hub key" in done.stderr  # its usage: it doesn't know the word
         say("The hub of this server version lets no browsers in yet." if old else done.stderr.strip())
@@ -258,12 +311,28 @@ def _invite_web(program: Path, folder: Path, args) -> int:
 
 
 def cmd_list(args) -> int:
-    return subprocess.call([str(_hub_program()), "devices", str(_own_hub())])
+    program = _hub_program()
+    if not _service().info():
+        return subprocess.call([str(program), "devices", str(_own_hub())])
+    if (code := _service().as_root(["list"], READS)) is not None:
+        return code
+    done = _at_hub("devices")
+    say((done.stdout + done.stderr).rstrip())
+    return done.returncode
 
 
 def cmd_remove(args) -> int:
     what = " ".join(args.device)
-    code = subprocess.call([str(_hub_program()), "remove", str(_own_hub()), what])
+    program = _hub_program()
+    if _service().info():
+        if (code := _service().as_root(["remove", *args.device], "take that device off the hub's list")) is not None:
+            return code
+        done = _at_hub("remove", what)
+        code = done.returncode
+        if code:
+            say(done.stderr.strip())
+    else:
+        code = subprocess.call([str(program), "remove", str(_own_hub()), what])
     if code == 0:
         say(f"Removed: {what}. Its sessions through this hub end now.")
     return code
@@ -486,14 +555,18 @@ def _uninstall(args) -> int:
         keeper.clear()
         _drop_empty(_base(args.scope))
         return code
-    folder = _folder(args.scope)
-    for path in (folder.parent / "private" / folder.name, folder):  # DynamicUser= keeps it in private/
+    drop_folder(_folder(args.scope))
+    _drop_empty(_base(args.scope))
+    return code
+
+
+def drop_folder(folder: Path) -> None:
+    """A service's StateDirectory=; DynamicUser= keeps it in private/, with a link to it."""
+    for path in (folder.parent / "private" / folder.name, folder):
         if path.is_symlink():
             path.unlink()
         elif path.exists():
             shutil.rmtree(path)
-    _drop_empty(_base(args.scope))
-    return code
 
 
 def _drop_empty(folder: Path) -> None:
@@ -507,10 +580,14 @@ def _drop_empty(folder: Path) -> None:
 
 
 def uninstall() -> tuple[int, bool]:
-    """(exit code, there was something of the hub here): `rdp-kit-server uninstall` leaves nothing of it."""
+    """(exit code, there was something of the hub here): `rdp-kit-server uninstall` leaves nothing of it, except a
+    hub that was installed for itself, and the folder that one came from."""
     worst, had = 0, False
     register = _register()
-    if not _keeper() and register.exists():
+    if _service().info():
+        say(f"The session hub on this computer stays, with its key and its list. To remove it too: {OURS} uninstall")
+        had = True
+    elif not _keeper() and register.exists():
         lock = _lock(register)
         if lock is None:
             raise Stop("your hub runs on this computer: close it first (Ctrl-C in its window)")
@@ -547,13 +624,30 @@ def follow(mode: str) -> None:
         say(f"The hub's helper: {e}")
 
 
+def service_follows(mode: str) -> None:
+    """After an update or a rollback, not after a plain install: an installed hub takes the version the server has."""
+    if _keeper() or not _service().info():
+        return
+    record = _record(_scope(mode))
+    _service().follow(_installed(_scope(mode)), record.tool_version if record else "?")
+
+
+def breaks(server: Path | None = None) -> str:
+    """What an update or a rollback (to this server) says before it: '' when no installed hub starts again."""
+    return _service().BREAKS if _service().starts_again(server / "bin" / NAME if server else None) else ""
+
+
 def checks() -> list[Check]:
+    return _service().checks() + _helper_checks()
+
+
+def _helper_checks() -> list[Check]:
     keeper = _keeper()
     if not (keeper.bundled() if keeper else bundle.SERVER / "bin" / NAME).exists():
         return []
     here = _here()
     if not here:
-        return [Check("hub", OFF, "hub: this computer is in no session hub")]
+        return [] if _service().info() else [Check("hub", OFF, "hub: this computer is in no session hub")]
     scope, info = here
     who = f"hub: this computer is {info['label']} at the hub {info['hub']}"
     sudo = "sudo systemctl" if scope == "system" else "systemctl --user"
@@ -584,11 +678,13 @@ def add_parser(sub) -> None:
     text = "reach your computers by an ID or a name, through a hub of your own (a preview)"
     h = sub.add_parser("hub", help=text, allow_abbrev=False,
                        description=f"{text}. Without a word after it, it runs a hub on this computer.")
-    h.add_argument("--port", type=int, default=PORT, help=f"the hub's port, UDP and TCP ({PORT})")
-    h.add_argument("--bind", default="::" if Path("/proc/net/if_inet6").exists() else "0.0.0.0", metavar="ADDRESS",
+    h.add_argument("--port", type=int, help=f"the hub's port, UDP and TCP ({PORT})")
+    h.add_argument("--bind", metavar="ADDRESS",
                    help="the address it listens on (default: every address of this computer)")
     h.set_defaults(run=cmd_start)
-    what = h.add_subparsers(dest="hub_command", metavar="invite | list | remove | join | name | leave")
+    what = h.add_subparsers(dest="hub_command",
+                             metavar="install | status | uninstall | invite | list | remove | join | name | leave")
+    _service().add_parser(what)
     i = what.add_parser("invite", help="at the hub: a code that lets one device in")
     i.add_argument("kind", nargs="?", choices=["computer", "app", "web"])
     i.add_argument("address", nargs="?", help="for web: where browsers reach this hub, a name or an address")
@@ -619,6 +715,8 @@ def add_parser(sub) -> None:
 
 def run_inner(argv: list[str]) -> int:
     """The part that may need root: the helper's folder and unit."""
+    if argv[:1] == ["service"]:
+        return _service().run_inner(argv[1:])
     p = argparse.ArgumentParser(prog="rdp-kit-server _hub", allow_abbrev=False)
     p.add_argument("action", choices=["join", "name", "leave", "uninstall"])
     p.add_argument("hub", nargs="?")
