@@ -19,7 +19,8 @@ from rdp_kit_server import hub_service as svc
 from rdp_kit_server import record as rec
 
 # a key is two files, as the real one's
-HOST_PROGRAM = MAC_PROGRAM.replace('echo k > "$2/line.key"; echo 5b3d', 'echo k | tee "$2/line.key" > "$2/line.crt"; echo 5b3d')
+HOST_PROGRAM = MAC_PROGRAM.replace('echo k > "$2/line.key"; echo 5b3d',
+                                   'echo k | tee "$2/line.key" > "$2/line.crt"; echo 5b3d')
 assert HOST_PROGRAM != MAC_PROGRAM
 
 
@@ -51,6 +52,8 @@ class Windows:
         elif cmd[:3] == ["netsh", "advfirewall", "firewall"]:
             if cmd[3] == "delete":
                 self.rules = []
+            elif cmd[3] == "show":
+                code = 0 if self.rules else 1
             else:
                 self.rules.append(cmd)
         else:
@@ -73,6 +76,9 @@ class AMac(Mac):
     def run(self, cmd, check=True, quiet=False):
         if cmd[0] != macos.SOCKETFILTERFW:
             return super().run(cmd, check, quiet)
+        if cmd[1] == "--getappblocked":
+            said = "permitted" if self.allowed[-1:] == ["--unblockapp"] else "not part of the firewall"
+            return subprocess.CompletedProcess(cmd, 0, f"The app is {said}", "")
         if cmd[1] != "--getglobalstate":
             self.allowed.append(cmd[1])
         return subprocess.CompletedProcess(cmd, 0, f"Firewall is {self.firewall}.", "")
@@ -97,7 +103,7 @@ def box(request, monkeypatch, tmp_path):
     monkeypatch.setattr(keeper, "run", box.run)
     if box.kind == "windows":
         monkeypatch.setattr(hub_windows, "_command", lambda name="": box.services.get(name, [""])[0])
-        monkeypatch.setattr(windows, "networks", lambda address: [("Public", "Cafe"), ("Private", "Home")])
+        monkeypatch.setattr(windows, "networks", lambda address: [("Cafe", "Public"), ("Home", "Private")])
     else:
         monkeypatch.setattr(hub_macos, "DAEMONS", tmp_path / "daemons")
         (tmp_path / "daemons").mkdir()
@@ -172,7 +178,7 @@ def test_status_and_doctor(box, capsys):
     assert cli.main(["hub", "status"]) == 0
     out = capsys.readouterr().out
     assert ": on\n" in out and out.rstrip().endswith(" connected") and "not connected" not in out
-    assert [(c.id, c.status) for c in svc.checks()] == [("session-hub", "ok")]
+    assert [(c.id, c.status) for c in svc.checks()[:1]] == [("session-hub", "ok")]
     box.keeper.stop(box.keeper.HUB)
     assert cli.main(["hub", "status"]) == 3
     assert "OFF" in capsys.readouterr().out
@@ -247,19 +253,30 @@ def test_somebody_elses_name_stays(box, capsys):
 
 def test_no_firewall_rule_without_a_yes(box, monkeypatch, capsys):
     if box.kind == "mac":
+        cli.main(["hub", "install"])
+        assert "firewall is off" in capsys.readouterr().out and not svc.checks()[1:]
         box.firewall = "enabled"
     cli.main(["hub", "install"])
     out = capsys.readouterr().out
-    assert "--open-firewall" in out and "freerdp-session-hub" in out
+    first, by_hand = out.index("hub install --open-firewall"), out.index("Or by hand")
+    assert first < by_hand < out.index("freerdp-session-hub", by_hand)
     assert not (box.rules if box.kind == "windows" else box.allowed)
+    cli.main(["hub", "status"])
+    shown = capsys.readouterr().out
+    told = [c.text for c in svc.checks() if c.id == "session-hub-firewall"]
+    shut = "can't reach this hub yet" if box.kind == "windows" else "nothing was opened in it"
+    assert shut in out and shut in shown and shut in told[0]
     if box.kind == "windows":
-        assert "stays closed" in out and "Cafe" in out and "Home" not in out and out.count("protocol=") == 2
+        assert "stays closed" in out and out.count("protocol=") == 2
+        assert all('"Cafe" is a public one' in said and "Home" not in said for said in (out, shown, told[1]))
     assert cli.main(["hub", "install", "--open-firewall", "--port", "3400"]) == 0
+    assert "firewall now lets other devices in" in capsys.readouterr().out
     if box.kind == "windows":
         assert {w for rule in box.rules for w in rule if w[:5] in ("local", "proto")} == \
             {"localport=3400", "protocol=UDP", "protocol=TCP"}
     else:
         assert box.allowed == ["--add", "--unblockapp"]
+    assert not any(shut in c.text for c in svc.checks())
     keyboard(monkeypatch, "y")
     assert cli.main(["hub", "uninstall"]) == 0 and nothing_left(box)
     if box.kind == "mac":

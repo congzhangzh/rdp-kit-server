@@ -32,7 +32,7 @@ import sys
 from pathlib import Path
 
 from rdp_kit_server import __version__, hub
-from rdp_kit_server.checks import FIX, OK, Check
+from rdp_kit_server.checks import FIX, OK, WARN, Check
 from rdp_kit_server.util import (NEW, Stop, is_admin, replace, run, run_as_admin, say, wait_listens, when_free,
                                  write_whole)
 
@@ -547,7 +547,7 @@ def _install(args) -> int:
     if host:
         say(f"The other devices must be able to reach its port {want['port']}, UDP and TCP: behind a router at home, "
             "open that one port on the router.")
-        for line in host.firewall_words(want["port"], bool(want.get("firewall"))):
+        for line in host.firewall_words(want["port"]):
             say(line)
     else:
         say(f"The other devices must be able to reach its port {want['port']}, UDP and TCP. No firewall rule was made: "
@@ -606,6 +606,11 @@ def _devices() -> int:
     return 0
 
 
+def _shut(had: dict) -> list[tuple[str, str]]:
+    """Why this computer's own firewall lets nobody in to the hub, as far as it says."""
+    return _host().firewall_shut(had["port"]) if _host() else []
+
+
 def head() -> bool:
     """What everybody may see. -> whether it runs."""
     had = info()
@@ -618,6 +623,8 @@ def head() -> bool:
         "on" + (f", since {since}" if since else "") if on else
         f"OFF. To start it: {_restart_words()}; its log: {_log_words()}"))
     say(_port_words(had))
+    for what, fix in _shut(had):
+        say(f"{what} {fix if fix.endswith('.') else f'To let them in: {fix}'}")
     say(f"address for the other devices: {address()}" if address() else
         f"address for the other devices: not known ({hub.OURS} install --address hub.example.org)")
     return on
@@ -743,7 +750,8 @@ def checks() -> list[Check]:
         return []
     text = f"session hub {had['version']} on this computer ({_service_name()}): "
     if active() and wait_listens(had["port"], 0, _probe(had["bind"])):
-        return [Check("session-hub", OK, f"{text}runs, {_port_words(had)}")]
+        return [Check("session-hub", OK, f"{text}runs, {_port_words(had)}"),
+                *(Check("session-hub-firewall", WARN, what, fix) for what, fix in _shut(had))]
     return [Check("session-hub", FIX, f"{text}does not run",
                   f"{_restart_words()}; its log: {_log_words()}")]
 
