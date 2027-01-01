@@ -391,6 +391,8 @@ def _put_back(had: dict | None, before: dict, made: bool, on: bool) -> None:
 def _away() -> None:
     if host := _host():
         host.remove(host.HUB)
+        if (info() or {}).get("firewall"):
+            host.firewall_close()
         for path in OPT.iterdir() if OPT.exists() else ():
             if path != STATE:  # the key and the list are in there too, and stay
                 when_free(lambda path=path: shutil.rmtree(path) if path.is_dir() else path.unlink())
@@ -445,7 +447,13 @@ def _wanted(args, had: dict | None) -> dict:
             raise Stop(f"'{args.address}' is no address of a hub: a name or an address, with :<port> when the other "
                        f"devices reach it on another one than {port}")
         at = [host, typed]
-    return {"version": __version__, "bind": bind, "port": port, "address": at}
+    want = {"version": __version__, "bind": bind, "port": port, "address": at}
+    if getattr(args, "open_firewall", False) or had.get("firewall"):
+        if not _host():
+            raise Stop("--open-firewall is for Windows and macOS. Here, open the port in the firewall yourself: "
+                       f"{port}, UDP and TCP")
+        want["firewall"] = True
+    return want
 
 
 def _same(had: dict | None, want: dict, program: Path) -> bool:
@@ -474,6 +482,8 @@ def _plan(had: dict | None, want: dict, source: Path | None, kept: bool, same: b
         lines.append(f"key and list: new, in {STATE}")
     lines.append(f"address in the lines for the other devices: {at}" if at else
                  f"address for the other devices: not known ({hub.OURS} install --address hub.example.org)")
+    if want.get("firewall"):
+        lines.append(f"firewall: this computer's own one lets other computers in to port {want['port']}, UDP and TCP")
     if had and had["port"] != want["port"]:
         lines.append(f"the port was {had['port']}: the devices that have joined look for the hub there and don't find "
                      "it any more, unless your router leads that port to the new one")
@@ -524,14 +534,23 @@ def _install(args) -> int:
     first = info() is None
     try:
         started = apply(Path(args.program), want, Path(args.source) if args.source else None, True)
+        host = _host()
+        if host and want.get("firewall"):
+            host.firewall_open(want["port"])
     except OSError as e:  # a full disk, a link in the old folder
         raise Stop(f"the hub was not installed: {e}\n" + ("Nothing of it stays here." if first else
                                                           "What was here before is back.")) from None
     say()
     say(f"The session hub {'runs now, and' if started else 'runs on, and it runs'} after every restart of this "
         f"computer ({_service_name()}).")
-    say(f"The other devices must be able to reach its port {want['port']}, UDP and TCP. No firewall rule was made: "
-        "if this computer has a firewall, open that one port there, and behind a router at home on the router too.")
+    if host:
+        say(f"The other devices must be able to reach its port {want['port']}, UDP and TCP: behind a router at home, "
+            "open that one port on the router.")
+        for line in host.firewall_words(want["port"], bool(want.get("firewall"))):
+            say(line)
+    else:
+        say(f"The other devices must be able to reach its port {want['port']}, UDP and TCP. No firewall rule was made: "
+            "if this computer has a firewall, open that one port there, and behind a router at home on the router too.")
     if args.source:
         say(f"Its key, its list and the IDs came from {args.source}. That folder stays as it was and isn't used any "
             "more; it still holds the key.")
@@ -740,6 +759,8 @@ def add_parser(what) -> None:
     i.add_argument("--port", type=int, default=argparse.SUPPRESS, help=f"the hub's port, UDP and TCP ({hub.PORT})")
     i.add_argument("--bind", default=argparse.SUPPRESS, metavar="ADDRESS",
                    help="the address it listens on (default: every address of this computer)")
+    i.add_argument("--open-firewall", action="store_true", help="Windows and macOS: let the other devices in through "
+                   "this computer's own firewall, to this one port (uninstall closes it again)")
     i.add_argument("--dry-run", action="store_true", help="show what install would do, and change nothing")
     i.set_defaults(run=cmd_install)
     what.add_parser("status", help="at the hub: whether the installed one runs, and which devices are connected"

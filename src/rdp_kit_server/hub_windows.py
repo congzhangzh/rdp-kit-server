@@ -216,3 +216,36 @@ def log(*service: str, lines: int = 50) -> str:
 def restart(*service: str) -> str:
     """What starts it again, for people."""
     return f"sc.exe start {service[0]} (as administrator)" if service else RESTART
+
+
+# --- the hub's port in Windows' firewall -------------------------------------------------------------
+
+
+def firewall(port: int) -> list[list[str]]:
+    """It lets other computers reach the installed hub, and nothing else. Never run without the person's yes."""
+    return [["netsh", "advfirewall", "firewall", "add", "rule", f"name={HUB}", "dir=in", "action=allow",
+             f"program={_root(HUB) / PROGRAM}", f"protocol={kind}", f"localport={port}", "profile=private,domain"]
+            for kind in ("UDP", "TCP")]
+
+
+def firewall_open(port: int) -> None:
+    firewall_close()
+    for command in firewall(port):
+        run(command, quiet=True)
+
+
+def firewall_close() -> None:
+    run(["netsh", "advfirewall", "firewall", "delete", "rule", f"name={HUB}"], check=False, quiet=True)
+
+
+def firewall_words(port: int, opened: bool) -> list[str]:
+    lines = [f"Windows' firewall lets other computers in to port {port}, UDP and TCP (rule {HUB})."] if opened else [
+        "No firewall rule was made, and without one Windows keeps the other devices out. To let them in, as "
+        "administrator:", *(f"    {subprocess.list2cmdline(command)}" for command in firewall(port)),
+        "or the same by: uvx rdp-kit-server hub install --open-firewall"]
+    lines.append("That is for networks that Windows calls private or domain. On a public one the port stays closed.")
+    public = sorted({where for kind, where in windows.networks("::") if kind == "Public"})
+    if public:
+        lines.append(f"This computer is on a public one now ({', '.join(public)}). If that is your own network, "
+                     "make it a private one in Windows' settings.")
+    return lines
