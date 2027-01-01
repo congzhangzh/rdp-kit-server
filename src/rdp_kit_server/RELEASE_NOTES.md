@@ -6,6 +6,13 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20270101.7
+
+- You can log in while a container runs a desktop. On Linux, when a container ran GNOME Shell, KWin, sway or Soul with your own user ID, the session manager took it for your desktop, and no login worked until the container stopped. Now it passes over programs in containers. <!-- on update linux: New: you can log in while a container runs a desktop. -->
+- Known limit: a container started with `--pid=host` is still taken for the computer itself.
+- Tests: none changed here; the session manager's own test has new cases.
+- How to update to this version: `uvx rdp-kit-server update`, or `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20270101.6
 
 - The same server as 20270101.5, released together with the repaired manual. If you have that one, you don't need to update.
