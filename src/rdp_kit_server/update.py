@@ -214,6 +214,10 @@ def update() -> int:
         folder = updates.new_folder(rec.user_dir())
         updates.get(newer, folder)
         say(f"{DROPS} {COMES_BACK}")
+        from rdp_kit_server import hub
+
+        if hub.breaks():
+            say(hub.breaks())
         say()
         worked = answering(record)
         with outlast():
@@ -343,7 +347,7 @@ def guarded(p, mode: str, install) -> int:
     before = rec.load(folder)
     if not before or not sys.platform.startswith("linux"):  # a first install: nothing to go back to
         return install()
-    from rdp_kit_server import goback
+    from rdp_kit_server import goback, hub
 
     worked = answering(before)
     streams = sys.stdout, sys.stderr
@@ -361,16 +365,20 @@ def guarded(p, mode: str, install) -> int:
             if not guard:  # the server was never stopped
                 if code:
                     say("Not updated: the server you had runs on as before.")
+                else:
+                    hub.service_follows(mode)
                 return code
             over = False
             try:
                 code, over = _judged(p, guard, before, worked, code)
-                return code
             finally:
                 if over:
                     guard.disarm()
                 else:
                     guard.let_go()
+            if code == 0:  # the server stays: now an installed hub too, which has no part in that answer
+                hub.service_follows(mode)
+            return code
     finally:
         sys.stdout, sys.stderr = streams
 

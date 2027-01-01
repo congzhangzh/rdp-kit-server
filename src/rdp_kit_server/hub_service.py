@@ -1,0 +1,628 @@
+"""The session hub as a service: `rdp-kit-server hub install`, `hub status`, `hub uninstall` (Linux only).
+
+It stands on its own: no desktop server is needed here, and neither one's install brings the other. It has its own
+copy of the program, so the server may be updated or removed beside it.
+
+| What                            | Where                                                                   |
+|---------------------------------|-------------------------------------------------------------------------|
+| the program, what was chosen    | /opt/rdp-kit-session-hub (everybody may read it: status, doctor)        |
+| the unit                        | rdp-kit-session-hub.service; rdp-kit-hub.service is `hub join`'s helper |
+| the hub's key and its list      | /var/lib/rdp-kit-session-hub, for the service and administrators only   |
+
+Other networks reach this service, so it runs under an account that exists for it alone (DynamicUser=) and may do
+next to nothing. Nothing of ours writes into its folder as root once it has run: invite, list and remove give up
+root's rights for the service's own account first.
+"""
+
+from __future__ import annotations
+
+import argparse
+import errno
+import json
+import os
+import re
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+from rdp_kit_server import __version__, hub
+from rdp_kit_server.checks import FIX, OK, Check
+from rdp_kit_server.util import NEW, Stop, is_admin, run, run_as_admin, say, wait_listens, write_whole
+
+UNIT = "rdp-kit-session-hub.service"
+OPT = Path("/opt/rdp-kit-session-hub")
+STATE = Path("/var/lib/rdp-kit-session-hub")
+UNITS = Path("/etc/systemd/system")
+LOG_LINES = 20000
+STARTS_IN = 10.0  # seconds
+NOTHING = "Nothing was changed."
+BREAKS = "Open desktops that go through your session hub break off for a moment: the hub starts again."
+EVERYWHERE = ("::", "0.0.0.0")
+
+SERVICE = """\
+[Unit]
+Description=Session hub: lets its devices reach each other by an ID (rdp-kit-server hub install)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart={command}
+Restart=always
+RestartSec=5
+DynamicUser=yes
+StateDirectory={state}
+StateDirectoryMode=0700
+UMask=0077
+CapabilityBoundingSet=
+LimitCORE=0
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+PrivateDevices=yes
+ProcSubset=pid
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+SystemCallErrorNumber=EPERM
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+# --- what is here ----------------------------------------------------------------------------
+
+
+def info() -> dict | None:
+    """What `hub install` wrote down; None: no hub is installed on this computer."""
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        return json.loads((OPT / "install.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _has_systemd() -> bool:
+    return Path("/run/systemd/system").is_dir()
+
+
+def _systemctl(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+    return run(["systemctl", *args], check=check, quiet=True)
+
+
+def active() -> bool:
+    return _systemctl("is-active", UNIT, check=False).stdout.strip() == "active"
+
+
+def _probe(bind: str) -> str:
+    return {"::": "::1", "0.0.0.0": "127.0.0.1"}.get(bind, bind)
+
+
+def _port_words(had: dict) -> str:
+    where = "every address of this computer" if had["bind"] in EVERYWHERE else had["bind"]
+    return f"port {had['port']}, UDP and TCP, on {where}"
+
+
+def written(host: str, port: int) -> str:
+    """An address as one types it after `join`: the port only when it isn't the usual one."""
+    host = f"[{host}]" if ":" in host and port != hub.PORT else host
+    return host if port == hub.PORT else f"{host}:{port}"
+
+
+def address() -> str | None:
+    """Where the other devices reach this hub, in the words of whoever installed it. Never a guess."""
+    had = info()
+    return written(*had["address"]) if had and had.get("address") else None
+
+
+# --- its own account -------------------------------------------------------------------------
+
+
+def _as_service() -> dict:
+    """The account that owns the hub's folder. The folder is entered as root, before root's rights are given up:
+    /var/lib/private lets nobody else through. No terminal of the person's goes along."""
+    owner = os.stat(STATE)
+    return {"user": owner.st_uid, "group": owner.st_gid, "extra_groups": []}
+
+
+def call(what: str, *more: str) -> subprocess.CompletedProcess:
+    """A command of the program on the installed hub's folder; the caller is root."""
+    return subprocess.run([str(OPT / hub.NAME), "--ours", hub.OURS, what, ".", *more], cwd=STATE,
+                          stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace",
+                          env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}, start_new_session=True, check=False,
+                          **_as_service())
+
+
+def as_root(words: list[str], why: str) -> int | None:
+    """invite, list and remove at an installed hub: the same command with root's rights. None: it has them."""
+    return None if is_admin() else run_as_admin(["hub", *words], [why])
+
+
+# --- putting it there ------------------------------------------------------------------------
+
+
+def _quoted(word: str) -> str:
+    return '"' + word.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
+
+
+def unit_text(had: dict) -> str:
+    words = [str(OPT / hub.NAME), "--ours", hub.OURS, "hub", str(STATE), had["bind"], str(had["port"])]
+    return SERVICE.format(command=" ".join(map(_quoted, words)), state=STATE.name)
+
+
+def _put_program(data: bytes) -> None:
+    OPT.mkdir(parents=True, exist_ok=True)
+    OPT.chmod(0o755)
+    fresh = OPT / (hub.NAME + NEW)
+    fresh.write_bytes(data)
+    fresh.chmod(0o755)
+    os.replace(fresh, OPT / hub.NAME)  # a running one keeps the file it has
+
+
+def _copy(source: Path, target: Path) -> None:
+    """A hub's folder, file by file, for root only. No link is followed: root reads here what somebody else owns."""
+    for name in sorted(os.listdir(source)):
+        if name in ("running", "lock") or name.endswith(".new"):
+            continue
+        if stat.S_ISDIR(os.lstat(source / name).st_mode):
+            (target / name).mkdir(mode=0o700)
+            _copy(source / name, target / name)
+            continue
+        fd = os.open(source / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise Stop(f"{source / name} is no ordinary file")
+            to = os.open(target / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
+            with os.fdopen(to, "wb") as out:
+                shutil.copyfileobj(f, out)
+                out.flush()
+                os.fsync(out.fileno())
+
+
+def _bring(source: Path | None) -> None:
+    """The hub's folder: a copy of the one that ran in the terminal, or a new key. Whole, or not there at all."""
+    fresh = STATE.with_name(STATE.name + NEW)
+    if os.path.lexists(fresh):  # of an install that was cut off
+        shutil.rmtree(fresh)
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    fresh.mkdir(mode=0o700)
+    try:
+        if source:
+            _copy(source, fresh)
+        else:
+            run([str(OPT / hub.NAME), "key", str(fresh)], quiet=True)
+        if not (fresh / "line.key").is_file():
+            raise Stop("the hub's key could not be made")
+        os.rename(fresh, STATE)
+    except BaseException:
+        shutil.rmtree(fresh, ignore_errors=True)
+        raise
+
+
+def _whole_state() -> bool:
+    if (STATE / "line.key").is_file():
+        return True
+    if os.path.lexists(STATE):
+        raise Stop(f"{STATE} is there and holds no hub's key. Look at it and move it away first.")
+    return False
+
+
+def drop_state() -> None:
+    hub.drop_folder(STATE)
+
+
+def _files() -> tuple[Path, ...]:
+    return OPT / hub.NAME, OPT / "install.json", UNITS / UNIT
+
+
+def apply(program: Path, want: dict, source: Path | None, start: bool) -> bool:
+    """The program, what was chosen, the folder and the unit; then the start. If the new one doesn't come up, what
+    was here before is back, and of a first install nothing stays. -> whether the service was started again."""
+    had, on = info(), active()
+    before = {p: p.read_bytes() if p.is_file() else None for p in _files()}
+    whole = _whole_state()
+    made = False
+    data = program.read_bytes()
+    try:
+        if before[OPT / hub.NAME] != data:
+            _put_program(data)
+        write_whole(OPT / "install.json", (json.dumps(want, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+        if not whole:
+            _bring(source)
+            made = True
+        unit = unit_text(want).encode("utf-8")
+        again = not on or before[OPT / hub.NAME] != data or before[UNITS / UNIT] != unit
+        if before[UNITS / UNIT] != unit:
+            write_whole(UNITS / UNIT, unit)
+            _systemctl("daemon-reload")
+        if not start:
+            return False
+        _systemctl("enable", UNIT)
+        if again:
+            _systemctl("restart", UNIT)
+            if not wait_listens(want["port"], STARTS_IN, _probe(want["bind"])) or not active():
+                raise Stop(f"the hub did not start. Its log: sudo journalctl -u {UNIT}\n"
+                           + ("What was here before is back." if had else "Nothing of it stays here."))
+        return again
+    except BaseException:
+        _put_back(had, before, made, on)
+        raise
+
+
+def _put_back(had: dict | None, before: dict, made: bool, on: bool) -> None:
+    if not had:
+        _away()
+        if made:
+            drop_state()
+        return
+    if before[OPT / hub.NAME] is not None:
+        _put_program(before[OPT / hub.NAME])
+    for path in (OPT / "install.json", UNITS / UNIT):
+        if before[path] is not None:
+            write_whole(path, before[path])
+    _systemctl("daemon-reload", check=False)
+    _systemctl("restart" if on else "stop", UNIT, check=False)
+
+
+def _away() -> None:
+    _systemctl("disable", "--now", UNIT, check=False)
+    (UNITS / UNIT).unlink(missing_ok=True)
+    _systemctl("daemon-reload", check=False)
+    _systemctl("reset-failed", UNIT, check=False)
+    if OPT.exists():
+        shutil.rmtree(OPT)
+
+
+# --- hub install -----------------------------------------------------------------------------
+
+
+def _taken(bind: str, port: int) -> None:
+    """Stops when something else has the port, or this computer doesn't have the address."""
+    family = socket.AF_INET6 if ":" in bind else socket.AF_INET
+    for kind, word in ((socket.SOCK_STREAM, "TCP"), (socket.SOCK_DGRAM, "UDP")):
+        with socket.socket(family, kind) as s:
+            if kind == socket.SOCK_STREAM:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if family == socket.AF_INET6:
+                s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            try:
+                s.bind((bind, port))
+            except OSError as e:
+                if e.errno == errno.EADDRINUSE:
+                    raise Stop(f"port {port} ({word}) is in use on this computer already. Another one: "
+                               f"{hub.OURS} install --port {port + 1}\n{NOTHING}") from None
+                raise Stop(f"the hub can't listen on {bind}: {e.strerror}.\n{NOTHING}") from None
+
+
+def _wanted(args, had: dict | None) -> dict:
+    """What was typed; what was not stays as it is."""
+    had = had or {}
+    port = args.port if args.port is not None else had.get("port", hub.PORT)
+    if not 1024 <= port < 65536:  # below that a service needs a right of root's
+        raise Stop(f"--port {port}: a port for the installed hub is a number from 1024 to 65535")
+    bind = args.bind or had.get("bind") or hub.default_bind()
+    try:
+        socket.inet_pton(socket.AF_INET6 if ":" in bind else socket.AF_INET, bind)
+    except OSError:
+        raise Stop(f"--bind {bind}: an IP address of this computer") from None
+    at = had.get("address")
+    if args.address:
+        host, typed = hub.place(args.address, port)
+        if not re.fullmatch(r"[\w.-]+|[0-9a-fA-F:.]+", host):  # it is printed to be pasted into a terminal
+            raise Stop(f"'{args.address}' is no address of a hub: a name or an address, with :<port> when the other "
+                       f"devices reach it on another one than {port}")
+        at = [host, typed]
+    return {"version": __version__, "bind": bind, "port": port, "address": at}
+
+
+def _same(had: dict | None, want: dict, program: Path) -> bool:
+    try:
+        return bool(had) and (UNITS / UNIT).read_text(encoding="utf-8") == unit_text(want) \
+            and (OPT / hub.NAME).read_bytes() == program.read_bytes() and active()
+    except OSError:
+        return False
+
+
+def _plan(had: dict | None, want: dict, source: Path | None, kept: bool, same: bool) -> list[str]:
+    at = written(*want["address"]) if want["address"] else None
+    lines = [f"the session hub, version {want['version']}: " + (
+        f"installed already (version {had['version']})" if had else "a service of its own on this computer, now and "
+        "after every restart"),
+        f"program: {OPT}", f"service: {UNITS / UNIT}, with an account of its own and no right to anybody's files",
+        f"listens on {_port_words(want)}"]
+    if source:
+        lines.append(f"key, list and IDs: copied from {source} to {STATE}; the old folder stays as it is, and no "
+                     "device has to join again")
+    elif kept:
+        lines.append(f"key, list and IDs: the ones in {STATE} stay")
+    else:
+        lines.append(f"key and list: new, in {STATE}")
+    lines.append(f"address in the lines for the other devices: {at}" if at else
+                 f"address for the other devices: not known ({hub.OURS} install --address hub.example.org)")
+    if had and had["port"] != want["port"]:
+        lines.append(f"the port was {had['port']}: the devices that have joined look for the hub there and don't find "
+                     "it any more, unless your router leads that port to the new one")
+    if had:
+        lines.append("nothing has to start again" if same else BREAKS)
+    return lines
+
+
+def cmd_install(args) -> int:
+    program = hub._hub_program()
+    if not _has_systemd():
+        raise Stop(f"the hub as a service needs systemd, which doesn't run here. In the terminal: {hub.OURS}")
+    had = info()
+    want = _wanted(args, had)
+    own, kept, lock, source = hub._register(), os.path.lexists(STATE), None, None
+    try:
+        if (own / "line.key").exists():
+            lock = hub._lock(own)  # held until the service runs: one key is never at work twice
+            if lock is None:
+                raise Stop("your hub runs in a terminal on this computer. Close it there first (Ctrl-C), then type "
+                           f"this again. {NOTHING}")
+            source = None if kept else own
+        if not had or (had["port"], had["bind"]) != (want["port"], want["bind"]):
+            if not had or had["port"] != want["port"]:  # else it is our own hub that has the port
+                _taken(want["bind"], want["port"])
+        for line in _plan(had, want, source, kept, _same(had, want, program)):
+            say(f"== {line}")
+        if kept and lock is not None:
+            say(f"== not used: {own}, the hub that ran in the terminal")
+        if args.dry_run:
+            say(f"That is all it would do. {NOTHING}")
+            return 0
+        inner = ["_hub", "service", "install", "--program", str(program), "--want", json.dumps(want)]
+        inner += ["--source", str(source)] if source else []
+        if not is_admin():
+            return run_as_admin(inner, ["put the session hub's program and service there and start it"])
+        return run_inner(inner[2:])
+    finally:
+        if lock is not None:
+            os.close(lock)
+
+
+def _install(args) -> int:
+    want = json.loads(args.want)
+    first = info() is None
+    try:
+        started = apply(Path(args.program), want, Path(args.source) if args.source else None, True)
+    except OSError as e:  # a full disk, a link in the old folder
+        raise Stop(f"the hub was not installed: {e}\n" + ("Nothing of it stays here." if first else
+                                                          "What was here before is back.")) from None
+    say()
+    say(f"The session hub {'runs now, and' if started else 'runs on, and it runs'} after every restart of this "
+        f"computer ({UNIT}).")
+    say(f"The other devices must be able to reach its port {want['port']}, UDP and TCP. No firewall rule was made: if "
+        "this computer has a firewall, open that one port there, and behind a router at home on the router too.")
+    if args.source:
+        say(f"Its key, its list and the IDs came from {args.source}. That folder stays as it was and isn't used any "
+            "more; it still holds the key.")
+    if not want["address"]:
+        say("At which address the other devices reach this computer, only you know. Say it once, and every line for "
+            f"them is ready to paste: {hub.OURS} install --address hub.example.org")
+    if first:
+        say(f"Next, a code for each device: {hub.OURS} invite computer")
+        say(f"                          or: {hub.OURS} invite app")
+        say(f"            or for a browser: {hub.OURS} invite web" + ("" if want["address"] else " <its address>"))
+    return 0
+
+
+# --- hub status ------------------------------------------------------------------------------
+
+
+def _here_now() -> tuple[set[str], bool]:
+    """The IDs that are connected, from the hub's own log since it started; and whether that log is whole."""
+    run_id = _systemctl("show", UNIT, "-p", "InvocationID", "--value", check=False).stdout.strip()
+    if not run_id:
+        return set(), True
+    lines = run(["journalctl", f"_SYSTEMD_INVOCATION_ID={run_id}", "-n", str(LOG_LINES), "-o", "cat"], check=False,
+                quiet=True).stdout.splitlines()
+    count: dict[str, int] = {}
+    for line in lines:
+        found = re.fullmatch(r"\S+Z (?:[\w.-]+ \()?(\d{3} \d{3} \d{3})\)?(?:, (?:app|computer), (is here).*"
+                             r"|: (?:gone|silent, a new line took its place|is not on the list any more))", line)
+        if found:
+            count[found[1]] = max(0, count.get(found[1], 0) + (1 if found[2] else -1))
+    return {i for i, n in count.items() if n}, bool(lines) and len(lines) < LOG_LINES
+
+
+def _devices() -> int:
+    done = call("devices")
+    if done.returncode != 0:
+        say(done.stderr.strip())
+        return done.returncode
+    on, whole = _here_now() if active() else (set(), True)
+    lines = done.stdout.splitlines()
+    say(f"{len(lines)} device{'' if len(lines) == 1 else 's'} on its list" + (":" if lines else ""))
+    for line in lines:
+        state = "connected" if line[:11] in on else "not connected" if whole else "no word of it in the newest log"
+        say(f"  {line}  {state}")
+    return 0
+
+
+def head() -> bool:
+    """What everybody may see. -> whether it runs."""
+    had = info()
+    shown = dict(line.partition("=")[::2] for line in _systemctl(
+        "show", UNIT, "-p", "ActiveState", "-p", "ActiveEnterTimestamp", check=False).stdout.splitlines())
+    on = shown.get("ActiveState") == "active"
+    since = shown.get("ActiveEnterTimestamp")
+    say(f"Session hub {had['version']}, installed as a service: " + (
+        "on" + (f", since {since}" if since else "") if on else
+        f"OFF. To start it: sudo systemctl restart {UNIT}; its log: sudo journalctl -u {UNIT}"))
+    say(_port_words(had))
+    say(f"address for the other devices: {address()}" if address() else
+        f"address for the other devices: not known ({hub.OURS} install --address hub.example.org)")
+    return on
+
+
+def _terminal() -> bool:
+    try:
+        return sys.stdin.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
+def cmd_status(args) -> int:
+    """0: it runs, 3: it doesn't, 4: none is installed (as systemctl status)."""
+    hub._hub_program()
+    if not info():
+        say(f"No session hub is installed on this computer. {hub.OURS} install keeps one running; {hub.OURS} alone "
+            "runs one until you close it.")
+        kept_words()
+        return 4
+    on = head()
+    if is_admin():
+        _devices()
+    elif _terminal():
+        run_as_admin(["_hub", "service", "devices"], ["read the hub's list, which only its service and "
+                                                      "administrators may"])
+    else:
+        say("its devices: only an administrator sees them, and there is no terminal here to ask for a password at")
+    return 0 if on else 3
+
+
+# --- hub uninstall ---------------------------------------------------------------------------
+
+
+def kept_words() -> None:
+    if not info() and os.path.lexists(STATE):
+        say(f"The key and the list of the hub that was installed here are still in {STATE}: {hub.OURS} install goes on "
+            f"with them, {hub.OURS} uninstall asks whether they go too.")
+
+
+def cmd_uninstall(args) -> int:
+    had, kept = info(), os.path.lexists(STATE)
+    if not had and not kept and not (UNITS / UNIT).exists():
+        say("No session hub is installed on this computer: nothing to remove.")
+        return 0
+    drop = False
+    if kept and _terminal():
+        try:
+            drop = input("Delete the hub's key and its list of devices too? Every device then has to join again. "
+                         "[y/N] ").strip().lower() in ("y", "yes")
+        except EOFError:
+            pass
+    if had or drop or (UNITS / UNIT).exists():
+        inner = ["_hub", "service", "uninstall", *(["--drop"] if drop else [])]
+        why = "remove the session hub's service and program" + (", its key and its list" if drop else "")
+        code = run_inner(inner[2:]) if is_admin() else run_as_admin(inner, [why])
+        if code:
+            return code
+    if kept and not drop:
+        say(f"Its key and its list stay in {STATE}: {hub.OURS} install goes on with them, and no device has to join "
+            "again.")
+    if drop and (hub._register() / "line.key").exists():
+        say(f"The folder of the hub that ran in the terminal is still there, with its key: {hub._register()}")
+    return 0
+
+
+def _uninstall(args) -> int:
+    had = info()
+    _away()
+    if args.drop:
+        drop_state()
+    if had:
+        say(f"Removed: the session hub's service and program. Port {had['port']} is closed here; a rule you made for "
+            "it in a firewall or on a router is still there.")
+    if args.drop:
+        say("Removed: the hub's key and its list.")
+    return 0
+
+
+# --- the server's update and rollback, uninstall and doctor ----------------------------------
+
+
+def starts_again(program: Path | None) -> bool:
+    """Would follow() start the hub again? None: the program isn't here yet, so say yes."""
+    if not info() or not active():
+        return False
+    return not program or (program.is_file() and (OPT / hub.NAME).read_bytes() != program.read_bytes())
+
+
+def follow(program: Path, version: str) -> None:
+    """After an update or a rollback of the server: the hub runs the same version. It never makes that one fail."""
+    had = info()
+    if not had:
+        return
+    later = f"The session hub here stays at version {had['version']}"
+    try:
+        if not program.is_file():
+            say(f"{later}: server version {version} has none.")
+            return
+        if (OPT / hub.NAME).read_bytes() == program.read_bytes():
+            return
+        if not is_admin():
+            if not _terminal():
+                say(f"{later}. To bring it along: {hub.OURS} install")
+            elif run_as_admin(["_hub", "service", "follow", "--program", str(program), "--version", version],
+                              [f"bring the session hub to version {version} too and start it again"]):
+                say(f"{later}. To bring it along: {hub.OURS} install")
+            return
+        on = active()
+        apply(program, had | {"version": version}, None, on)
+        say(f"== the session hub: version {version}" + (", started again" if on else "; it was off and stays off"))
+    except (Stop, OSError, subprocess.SubprocessError) as e:
+        say(f"{later}: {e}")
+
+
+def checks() -> list[Check]:
+    had = info()
+    if not had:
+        return []
+    text = f"session hub {had['version']} on this computer ({UNIT}): "
+    if active() and wait_listens(had["port"], 0, _probe(had["bind"])):
+        return [Check("session-hub", OK, f"{text}runs, {_port_words(had)}")]
+    return [Check("session-hub", FIX, f"{text}does not run",
+                  f"sudo systemctl restart {UNIT}; its log: sudo journalctl -u {UNIT}")]
+
+
+# --- the commands ----------------------------------------------------------------------------
+
+
+def add_parser(what) -> None:
+    """Into `hub`'s own commands. --port and --bind stand before or after the word: a default here would win."""
+    i = what.add_parser("install", help="at the hub: keep it running as a service, also after a restart",
+                        allow_abbrev=False)
+    i.add_argument("--address", metavar="ADDRESS", help="where the other devices reach this computer, a name or an IP "
+                   "address (:<port> when it is another one there): the lines for them are then ready to paste")
+    i.add_argument("--port", type=int, default=argparse.SUPPRESS, help=f"the hub's port, UDP and TCP ({hub.PORT})")
+    i.add_argument("--bind", default=argparse.SUPPRESS, metavar="ADDRESS",
+                   help="the address it listens on (default: every address of this computer)")
+    i.add_argument("--dry-run", action="store_true", help="show what install would do, and change nothing")
+    i.set_defaults(run=cmd_install)
+    what.add_parser("status", help="at the hub: whether the installed one runs, and which devices are connected"
+                    ).set_defaults(run=cmd_status)
+    what.add_parser("uninstall", help="at the hub: take the service away (asks whether key and list go too)"
+                    ).set_defaults(run=cmd_uninstall)
+
+
+def run_inner(argv: list[str]) -> int:
+    """The part that needs root."""
+    p = argparse.ArgumentParser(prog="rdp-kit-server _hub service", allow_abbrev=False)
+    p.add_argument("action", choices=["install", "uninstall", "devices", "follow"])
+    p.add_argument("--program")
+    p.add_argument("--want")
+    p.add_argument("--source")
+    p.add_argument("--version")
+    p.add_argument("--drop", action="store_true")
+    args = p.parse_args(argv)
+    if args.action == "devices":
+        return _devices()
+    if args.action == "follow":
+        follow(Path(args.program), args.version)
+        return 0
+    return (_install if args.action == "install" else _uninstall)(args)

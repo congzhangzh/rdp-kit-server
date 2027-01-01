@@ -791,12 +791,16 @@ def cmd_rollback(args) -> int:
             say(line)
         if getattr(back, "warning", ""):
             say(back.warning)
+        if _hub().breaks(back.kept.server):
+            say(_hub().breaks(back.kept.server))
         return 0
     from rdp_kit_server import previous
 
     inner = ["_do", "rollback", "--mode", record.mode]
     if previous.settings_back_ok(*back.reach(), args.wider):
         inner.append(previous.WIDER_SWITCH)
+    if _hub().breaks(back.kept.server):
+        say(_hub().breaks(back.kept.server))
     system = bool(record.path) and rec.system_dir() in (record.path.parent, *record.path.parent.parents)
     if p.needs_admin(record.mode) and system and not is_admin():
         kept = back.kept.record
@@ -1052,6 +1056,7 @@ def _do(args) -> int:
                 previous.settings_back_ok(*back.reach(), False)
             p.rollback(back)
             _hub().follow(args.mode)
+            _hub().service_follows(args.mode)
             return 0
         if args.action == "restart":
             record = rec.load(p.record_dir(args.mode))
@@ -1169,6 +1174,8 @@ def doctor_checks() -> tuple[list[Check], bundle.Server | None]:
     checks: list[Check] = []
     if not records:
         checks.append(Check("installed", OFF, "not installed", f"{TOOL} install"))
+        if sys.platform != "darwin":  # a hub may stand here alone
+            checks.extend(_hub()._service().checks())
         return checks, server
     from rdp_kit_server import previous, settings
 
