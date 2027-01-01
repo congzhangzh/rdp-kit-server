@@ -6,6 +6,12 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20270101.5
+
+- The same server as 20270101.4, released together with the new manual. If you have that one, you don't need to update.
+- The manual is one booklet now, in English, 中文, 日本語 and français: https://congzhangzh.github.io/freerdp-web/manual.html
+- Tests: none changed.
+
 ## 20270101.4
 
 - On Linux a browser on another computer needs one SSH line and nothing to install: the server brings a web gateway, on port 3390 of its own computer. `uvx rdp-kit-server link` prints the line, and a link that fills the web client in and names the server's certificate. It lets in the web client's page only (`--web-origins` names others) and leads to this server only. Every user and program on this computer can reach the login there, as on port 3388. With `--socket` there is none. <!-- on update linux: The web gateway is new and on: a browser on another computer reaches this server with one SSH line (`uvx rdp-kit-server link` prints it). Every user of this computer can reach the login on 127.0.0.1:3390 too. Off: `uvx rdp-kit-server install --disable-web-gateway`. -->
