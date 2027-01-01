@@ -1039,7 +1039,9 @@ def _prestart(p: Plan, record: rec.Record) -> None:
         added, created, made = pre.add(who)
         if added:  # the folders it made (/etc/freerdp, /etc/freerdp/sesman) in the same item: undone with it
             record.add(pre.KIND, path=str(pre.FILE), user=who, created=created, folders=[str(f) for f in made])
-        say(f"== {pre.FILE}: {who} is pre-started (QUIC from the first connect after a reboot)")
+        say(f"== {pre.FILE}: {who} is pre-started (QUIC from the first connect after a reboot)" if p.udp else
+            f"== {pre.FILE}: {who} is on the list; the pre-start begins once RDP's own UDP is on "
+            f"({TOOL} install --enable-udp)")
     elif p.prestart_change == "remove" and who:
         for item in [i for i in record.items if i["kind"] == pre.KIND and i.get("user") == who]:
             pre.undo(item)

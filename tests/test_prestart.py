@@ -86,7 +86,8 @@ def test_install_puts_the_installer_on_and_uninstall_takes_only_that_line(box, c
     assert items == [{"kind": pre.KIND, "path": str(pre.FILE), "user": "alice", "created": True,
                       "folders": [str(pre.FILE.parent.parent), str(pre.FILE.parent)]}]
     assert not any(i["kind"] == "emptydir" and "sesman" in i["path"] for i in record.items)
-    assert f"== {pre.FILE}: alice is pre-started" in capsys.readouterr().out
+    # a plain install leaves RDP's own UDP off, and without it nobody is pre-started: the words don't promise it
+    assert f"== {pre.FILE}: alice is on the list; the pre-start begins once" in capsys.readouterr().out
     # the kit's unit names no --prestart-file: the session manager's default is the file here
     assert "--prestart" not in box.sesman_unit.read_text(encoding="utf-8")
     # someone else's line, added by hand meanwhile, stays through the uninstall, and the file with it
@@ -95,6 +96,12 @@ def test_install_puts_the_installer_on_and_uninstall_takes_only_that_line(box, c
         linux.undo(item, record, False)
     assert text() == "bob\n"
     assert "== alice taken off the pre-start list" in capsys.readouterr().out
+
+
+@linux_only
+def test_with_udp_the_installer_is_pre_started_at_once(box, capsys):  # noqa: F811
+    box.linux.install("sesman", None, box.server, for_user="alice", udp=True)
+    assert f"== {pre.FILE}: alice is pre-started (QUIC from the first connect" in capsys.readouterr().out
 
 
 @linux_only

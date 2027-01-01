@@ -386,8 +386,8 @@ def cmd_install(args) -> int:
 
         wants = args.prestart if args.prestart is not None else not getattr(before, "prestart_off", False)
         if mode == "sesman" and wants and who != "root" and not prestart.listed(who):
-            why.insert(-1, f"put you on the session manager's pre-start list {prestart.FILE} (QUIC from the "
-                           "first connect after a reboot; --disable-prestart leaves it)")
+            why.insert(-1, f"put you on the session manager's pre-start list {prestart.FILE} (with "
+                           "--enable-udp, QUIC from the first connect after a reboot; --disable-prestart leaves it)")
         gateway_off = args.web_gateway is False or args.web_gateway is None \
             and getattr(before, "web_gateway_off", False)
         where = asked or (lis.of(before) if before else lis.Listen())
