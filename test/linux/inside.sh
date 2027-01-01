@@ -200,7 +200,7 @@ check "switches: the old --udp is refused, nothing done (renamed --enable-udp)" 
     "exit $code"
 as "$TOOL doctor" > "$OUT/doctor-switches.txt" 2>&1
 check "switches: doctor's Video line, each codec in words" \
-    'grep -q "Video: HEVC up to 4:4:4, 8-bit; AV1 up to 4:2:0 (8-bit only); AV2 up to 4:2:0 (8-bit only)" "$OUT/doctor-switches.txt"' \
+    'grep -q "Video: HEVC up to 4:4:4, 8-bit; AV1 up to 4:2:0 (8-bit, or 10-bit when the app asks for it by name); AV2 up to 4:2:0 (8-bit, or 10-bit when the app asks for it by name)" "$OUT/doctor-switches.txt"' \
     "$(grep 'Video:' "$OUT/doctor-switches.txt")"
 
 # a drop-in that sets ExecStart= pins the arguments: install names it with the retire command,
@@ -767,7 +767,14 @@ if ls /wheels-old/*.whl > /dev/null 2>&1; then
         as "$OLD install --mode sesman --bind $IP --open-firewall" > "$OUT/safe-install-old-ufw.log" 2>&1
         as "$TOOL install --mode sesman --bind 127.0.0.1" > "$OUT/safe-update-ufw.log" 2>&1
         ufw status > "$OUT/safe-ufw-updated.txt" 2>&1
-        as "$TOOL rollback" > "$OUT/safe-rollback-ufw.log" 2>&1
+        # more computers reach the old address: without a terminal to ask at, rollback stops and names --wider
+        as "$TOOL rollback" > "$OUT/safe-rollback-asks.log" 2>&1
+        code=$?
+        ufw status > "$OUT/safe-ufw-asks.txt" 2>&1
+        check "safe update: rollback to an address more computers reach stops without a yes (exit 5), and changes nothing" \
+            '[ $code = 5 ] && grep -q -e "--wider" "$OUT/safe-rollback-asks.log" && cmp -s "$OUT/safe-ufw-updated.txt" "$OUT/safe-ufw-asks.txt"' \
+            "exit $code"
+        as "$TOOL rollback --wider" > "$OUT/safe-rollback-ufw.log" 2>&1
         code=$?
         ufw status > "$OUT/safe-ufw-back.txt" 2>&1
         check "safe update: the firewall rule the update closed is open again after rollback ($IP)" \

@@ -385,7 +385,13 @@ if ($OldWheels -and (Get-ChildItem "$OldWheels\*.whl" -ErrorAction SilentlyConti
     & $old install --bind $ip --open-firewall 2>&1 | Out-File "$Out\safe-install-old-fw.log"
     & $tool install --bind 127.0.0.1 2>&1 | Out-File "$Out\safe-update-fw.log"
     $closed = @(Get-NetFirewallRule -DisplayName "rdp-kit-server FreeRDPShadow" -ErrorAction SilentlyContinue).Count
-    & $tool rollback 2>&1 | Tee-Object "$Out\safe-rollback-fw.log"
+    # more computers reach the old address: without a terminal to ask at, rollback stops and names --wider
+    & $tool rollback 2>&1 | Tee-Object "$Out\safe-rollback-asks.log"
+    $code = $LASTEXITCODE
+    $still = @(Get-NetFirewallRule -DisplayName "rdp-kit-server FreeRDPShadow" -ErrorAction SilentlyContinue).Count
+    Check "safe update: rollback to an address more computers reach stops without a yes (exit 5), and changes nothing" `
+        ($code -eq 5 -and $still -eq $closed -and (Select-String -Quiet -Path "$Out\safe-rollback-asks.log" -Pattern "--wider")) "exit $code; $still rules"
+    & $tool rollback --wider 2>&1 | Tee-Object "$Out\safe-rollback-fw.log"
     $code = $LASTEXITCODE
     $addrs = @(Get-NetFirewallRule -DisplayName "rdp-kit-server FreeRDPShadow" -ErrorAction SilentlyContinue | Get-NetFirewallAddressFilter)
     Check "safe update: the firewall rule the update closed is open again after rollback ($ip)" `

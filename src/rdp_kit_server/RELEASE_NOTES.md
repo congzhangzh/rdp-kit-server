@@ -15,7 +15,7 @@ release page doesn't show it.
 - On openSUSE Leap 16.0, Leap 16.1 and Tumbleweed people can connect. Before, the server started there, but nobody could log in.
 - On Linux the session manager waits at most 10 seconds for a client's whole first message.
 - `status` and the help no longer say that AV1 and AV2 are 8-bit only: they make 10 bits when the app asks for it by name.
-- Tests changed, none made weaker: `conftest` keeps the tests away from a real hub; `test_codecs` and `test_safe_update` expect the new sentence about 10 bits. The test on other Linux systems installs fontconfig and a font for the app's window. New: `test_hub_service`, `test_hub_windows`, `test_hub_macos`, `test_narrow`.
+- Tests changed, none made weaker: `conftest` keeps the tests away from a real hub; `test_codecs` and `test_safe_update` expect the new sentence about 10 bits. The test on other Linux systems installs fontconfig and a font for the app's window. In the container and on Windows (`test/linux/inside.sh`, `test/windows.ps1`) `rollback` to a more open address must first stop without a yes, then work with the yes; the container's `doctor` line names 10 bits. New: `test_hub_service`, `test_hub_windows`, `test_hub_macos`, `test_narrow`.
 - How to update to this version: `uvx rdp-kit-server update`, or `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
 
 ## 20270101.2
