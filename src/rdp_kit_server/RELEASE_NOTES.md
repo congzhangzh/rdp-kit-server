@@ -6,6 +6,18 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20270101.3
+
+- `hub join` works on Windows and on a Mac too (a preview): you reach that computer by its ID or a name. It calls the hub itself, and no firewall rule is made for it. Not tried: two computers over a real network, Windows 10 and 11, Windows on ARM.
+- `hub install` keeps the hub running on Linux, also after a restart; `hub status` shows who is connected, `hub uninstall` takes it away and keeps its key and list unless you say otherwise. A hub that ran in the terminal keeps its IDs. The hub itself needs Linux for now.
+- `install --port` keeps the address you chose, and `install --bind` keeps the port. Before, each put the other one back to its default.
+- On Linux and Windows `rollback` says which of address, port, UDP and QUIC change, and asks first when more computers could reach the server than now. Without a terminal it stops and changes nothing; `rollback --wider` says yes on purpose. <!-- on update linux: New: rollback asks first when the earlier version could be reached by more computers; in a script it stops and names the switch that says yes. --> <!-- on update windows: New: rollback asks first when the earlier version could be reached by more computers; in a script it stops and names the switch that says yes. -->
+- On openSUSE Leap 16.0, Leap 16.1 and Tumbleweed people can connect. Before, the server started there, but nobody could log in.
+- On Linux the session manager waits at most 10 seconds for a client's whole first message.
+- `status` and the help no longer say that AV1 and AV2 are 8-bit only: they make 10 bits when the app asks for it by name.
+- Tests changed, none made weaker: `conftest` keeps the tests away from a real hub; `test_codecs` and `test_safe_update` expect the new sentence about 10 bits. The test on other Linux systems installs fontconfig and a font for the app's window. New: `test_hub_service`, `test_hub_windows`, `test_hub_macos`, `test_narrow`.
+- How to update to this version: `uvx rdp-kit-server update`, or `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20270101.2
 
 - On Arch Linux and openSUSE, `install` and `doctor` give the command for missing libraries; before, they named only the libraries.
