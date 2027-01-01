@@ -174,7 +174,7 @@ is on, the same switch lets the server in. *On the Mac we haven't tried this yet
 
 ## Reach it by an ID, through a hub of your own (a preview)
 
-No VPN, no address to remember and no router settings at the computer you reach. One of your Linux
+No VPN, no address to remember and no router settings at the computer you reach. One of your
 computers runs the hub; the others must be able to reach its port 3395 (behind a router at home,
 open that one port there, for UDP and TCP). Where their networks allow it, the two computers then talk
 straight to each other; where not, the hub carries everything, sealed. A network that lets no UDP
@@ -205,14 +205,16 @@ names of all computers of the hub and reaches their login, and your password is 
 **Keep the hub running:** a hub must always be on: a computer that sleeps takes it away from everybody.
 On the hub's computer (Linux with systemd, Windows or macOS), `uvx rdp-kit-server hub install
 --address <hub>` makes it a service, now and after every restart; `--dry-run` only shows what it would
-do. It asks for administrator rights once and runs under an account of its own. It adds no firewall
-rule: open port 3395 yourself, for UDP and TCP. On Windows and a Mac, `--open-firewall` does that for you. With the address, every line that `hub invite` prints is
+do. It asks for administrator rights once and runs under an account of its own. It opens nothing
+in this computer's firewall by itself: on Windows and a Mac add `--open-firewall`, on Linux open port 3395
+yourself, for UDP and TCP. With the address, every line that `hub invite` prints is
 ready to paste. A hub that ran in the terminal keeps its key, its list and the IDs: close it first; they
 are copied, the old folder stays, and no device has to join again. `hub status` shows whether the hub
 runs and which devices are connected. `invite`, `list` and `remove` then need administrator rights.
 `update` and `rollback` of the server bring the hub along; open desktops that go through it break off for
 a moment. `hub uninstall` takes the service away and asks whether the key and the list go too (they stay
-unless you say yes); the server's own `uninstall` leaves this service alone.
+unless you say yes); the server's own `uninstall` leaves this service alone. A Mac that is both
+the hub and a computer behind it needs `--open-firewall` too, while its firewall is on.
 
 **In a browser:** `hub invite web <hub>` prints a link. Open it once in the browser you want to use,
 press Join, and pick your computer from the list; after that, [the
@@ -475,7 +477,7 @@ UDP 不能穿过 SSH 隧道，所以网页只在浏览器能通过 UDP 到达的
 
 ## 用 ID 连接，通过你自己的 hub（预览版）
 
-不需要 VPN，不用记地址，被连接的电脑也不用改路由器设置。你的一台 Linux 电脑运行 hub（中转站），其他设备必须能访问它的端口 3395（如果它在家用路由器后面，请在那里开放这一个端口，UDP 和 TCP 都要）。网络允许时，两台电脑直接相连；不允许时，由 hub 转发，内容全程加密。不允许 UDP 的网络也可以用，走 TCP。
+不需要 VPN，不用记地址，被连接的电脑也不用改路由器设置。你的一台电脑运行 hub（中转站），其他设备必须能访问它的端口 3395（如果它在家用路由器后面，请在那里开放这一个端口，UDP 和 TCP 都要）。网络允许时，两台电脑直接相连；不允许时，由 hub 转发，内容全程加密。不允许 UDP 的网络也可以用，走 TCP。
 
 ```
 uvx rdp-kit-server hub                         # 在 hub 电脑上：运行 hub，直到你关闭它
@@ -491,7 +493,7 @@ uvx rdp-kit-client hub connect <ID or name>
 
 `<hub>` 是 hub 电脑的地址。每个邀请码只能让一台设备加入一次，10 分钟内有效。每台设备得到一个固定不变的九位数字 ID；名称可有可无（`hub name`）。在 hub 电脑上，`hub list` 列出所有设备，`hub remove <ID or name>` 取消一台设备的访问权。在被连接的电脑上，`join` 会添加一个服务 `rdp-kit-hub`，由它保持与 hub 的连接；`hub leave` 会把它删除，`uninstall` 也会。邀请码只给你信任的人：加入的人能看到这个 hub 里所有电脑的名称，也能到达它们的登录界面，那里的锁就是你的密码。
 
-**让 hub 一直运行：** hub 必须一直开着：运行它的电脑一休眠，大家就都用不了它。在 hub 电脑上（使用 systemd 的 Linux、Windows 或 macOS），`uvx rdp-kit-server hub install --address <hub>` 把它装成一个服务，现在就运行，以后每次重启也会运行；加 `--dry-run` 只显示它会做什么。它只要求一次管理员权限，并用一个专用的账户运行。它不添加防火墙规则：请自己开放端口 3395，UDP 和 TCP 都要。在 Windows 和 Mac 上，`--open-firewall` 会替你开放。给了地址之后，`hub invite` 显示的每一行都可以直接粘贴使用。在终端里运行过的 hub 会保留它的密钥、设备列表和 ID：先把它关闭；这些内容会被复制过去，旧文件夹保持原样，任何设备都不用重新加入。`hub status` 显示 hub 是否在运行、哪些设备已连接。之后 `invite`、`list` 和 `remove` 需要管理员权限。服务器的 `update` 和 `rollback` 会让 hub 一起换版本；经过它的已打开的桌面会断开片刻。`hub uninstall` 删除这个服务，并询问是否连密钥和列表一起删除（除非你回答是，否则保留）；服务器自己的 `uninstall` 不会动这个服务。
+**让 hub 一直运行：** hub 必须一直开着：运行它的电脑一休眠，大家就都用不了它。在 hub 电脑上（使用 systemd 的 Linux、Windows 或 macOS），`uvx rdp-kit-server hub install --address <hub>` 把它装成一个服务，现在就运行，以后每次重启也会运行；加 `--dry-run` 只显示它会做什么。它只要求一次管理员权限，并用一个专用的账户运行。它不会自己在这台电脑的防火墙里开放任何东西：在 Windows 和 Mac 上请加上 `--open-firewall`；在 Linux 上请自己开放端口 3395，UDP 和 TCP 都要。给了地址之后，`hub invite` 显示的每一行都可以直接粘贴使用。在终端里运行过的 hub 会保留它的密钥、设备列表和 ID：先把它关闭；这些内容会被复制过去，旧文件夹保持原样，任何设备都不用重新加入。`hub status` 显示 hub 是否在运行、哪些设备已连接。之后 `invite`、`list` 和 `remove` 需要管理员权限。服务器的 `update` 和 `rollback` 会让 hub 一起换版本；经过它的已打开的桌面会断开片刻。`hub uninstall` 删除这个服务，并询问是否连密钥和列表一起删除（除非你回答是，否则保留）；服务器自己的 `uninstall` 不会动这个服务。如果一台 Mac 既是 hub 又是 hub 后面的电脑，那么它的防火墙打开时也需要 `--open-firewall`。
 
 **在浏览器里：** `hub invite web <hub>` 会显示一个链接。在你想用的浏览器里打开一次，点“加入”，再从列表中选择你的电脑；以后[这个网页](https://congzhangzh.github.io/freerdp-web/)就认识你的 hub 了。浏览器必须能通过 UDP 访问 hub；所有内容都经过 hub，一直加密到那台电脑。密钥保存在浏览器里：使用同一个浏览器配置文件的人能看到你的电脑名称，那里的锁就是你的密码。已在 Chromium 中试过。Firefox 153 只通过了较短的测试，没有连接真实桌面；Safari 还没有试过。这个密钥属于整个网站地址 `congzhangzh.github.io`：我们在那里的其他网页也能读取它，控制了其中某个网页的人也能读取。只有本项目的 GitHub 账号能在那里发布网页。如果你不想依赖这一点，请运行你自己的网页副本（通过 https），并用 `--page` 指定它。只有列表中至少有一个浏览器时，以及最后一个链接生成后的一天之内，hub 才会回应浏览器；其他时候这扇门是关着的。
 
@@ -653,7 +655,7 @@ UDPはSSHトンネルを通らないので、ページがWebTransportを使う�
 
 ## ID で接続する：自分のハブを通して（プレビュー版）
 
-VPN も、アドレスを覚えることも、接続先のコンピューター側でのルーター設定も要りません。Linux コンピューターの 1 台でハブを動かします。ほかの機器から、そのポート 3395 に届く必要があります（家庭用ルーターの内側にある場合は、そこでこのポートを 1 つだけ、UDP と TCP の両方で開けます）。ネットワークが許せば 2 台は直接つながり、許さなければハブが中継します。中身はずっと暗号化されたままです。UDP を通さないネットワークでも、TCP で使えます。
+VPN も、アドレスを覚えることも、接続先のコンピューター側でのルーター設定も要りません。自分のコンピューターの 1 台でハブを動かします。ほかの機器から、そのポート 3395 に届く必要があります（家庭用ルーターの内側にある場合は、そこでこのポートを 1 つだけ、UDP と TCP の両方で開けます）。ネットワークが許せば 2 台は直接つながり、許さなければハブが中継します。中身はずっと暗号化されたままです。UDP を通さないネットワークでも、TCP で使えます。
 
 ```
 uvx rdp-kit-server hub                         # ハブのコンピューターで：閉じるまでハブを動かす
@@ -669,7 +671,7 @@ uvx rdp-kit-client hub connect <ID or name>
 
 `<hub>` はハブのコンピューターのアドレスです。招待コード 1 つで参加できるのは 1 台、1 回だけで、有効時間は 10 分です。各機器には変わらない 9 桁の ID が付きます。名前は任意です（`hub name`）。ハブのコンピューターでは、`hub list` で機器の一覧を表示し、`hub remove <ID or name>` で 1 台のアクセスを終わらせます。接続先のコンピューターでは、`join` がサービス `rdp-kit-hub` を 1 つ追加し、ハブとの接続を保ちます。`hub leave` で取り除かれ、`uninstall` でも取り除かれます。招待コードは信頼できる人にだけ渡してください。参加した人には、このハブのすべてのコンピューターの名前が見え、そのログイン画面まで届きます。そこを守るのはあなたのパスワードです。
 
-**ハブを動かし続ける：** ハブはいつも動いている必要があります。そのコンピューターがスリープすると、誰もハブを使えなくなります。ハブのコンピューター（systemd を使う Linux、Windows、macOS）で `uvx rdp-kit-server hub install --address <hub>` を実行すると、ハブがサービスになり、すぐに、そして再起動のたびに動きます。`--dry-run` を付けると、何をするかを表示するだけです。管理者権限は一度だけ求められ、専用のアカウントで動きます。ファイアウォールの規則は追加しません。ポート 3395 は UDP と TCP の両方を自分で開けてください。Windows と Mac では、`--open-firewall` を付けると代わりに開けます。アドレスを指定しておくと、`hub invite` が表示する行はどれもそのまま貼り付けて使えます。ターミナルで動かしていたハブの鍵、一覧、ID は引き継がれます。先にそのハブを閉じてください。中身はコピーされ、元のフォルダーはそのまま残り、どの機器も参加し直す必要はありません。`hub status` は、ハブが動いているか、どの機器がつながっているかを表示します。その後、`invite`、`list`、`remove` には管理者権限が必要です。サーバーの `update` と `rollback` では、ハブも同じバージョンになります。ハブを通して開いているデスクトップは一瞬切れます。`hub uninstall` はサービスを取り除き、鍵と一覧も消すかを尋ねます（「はい」と答えないかぎり残ります）。サーバー自体の `uninstall` は、このサービスには触れません。
+**ハブを動かし続ける：** ハブはいつも動いている必要があります。そのコンピューターがスリープすると、誰もハブを使えなくなります。ハブのコンピューター（systemd を使う Linux、Windows、macOS）で `uvx rdp-kit-server hub install --address <hub>` を実行すると、ハブがサービスになり、すぐに、そして再起動のたびに動きます。`--dry-run` を付けると、何をするかを表示するだけです。管理者権限は一度だけ求められ、専用のアカウントで動きます。このコンピューターのファイアウォールは、指示しないかぎり何も開けません。Windows と Mac では `--open-firewall` を付けてください。Linux では、ポート 3395 を UDP と TCP の両方で自分で開けてください。アドレスを指定しておくと、`hub invite` が表示する行はどれもそのまま貼り付けて使えます。ターミナルで動かしていたハブの鍵、一覧、ID は引き継がれます。先にそのハブを閉じてください。中身はコピーされ、元のフォルダーはそのまま残り、どの機器も参加し直す必要はありません。`hub status` は、ハブが動いているか、どの機器がつながっているかを表示します。その後、`invite`、`list`、`remove` には管理者権限が必要です。サーバーの `update` と `rollback` では、ハブも同じバージョンになります。ハブを通して開いているデスクトップは一瞬切れます。`hub uninstall` はサービスを取り除き、鍵と一覧も消すかを尋ねます（「はい」と答えないかぎり残ります）。サーバー自体の `uninstall` は、このサービスには触れません。ハブであり、同時にハブの先のコンピューターでもある Mac では、ファイアウォールがオンなら `--open-firewall` が必要です。
 
 **ブラウザーで：** `hub invite web <hub>` を実行するとリンクが表示されます。使いたいブラウザーで一度だけ開き、「参加する」を押して、一覧からコンピューターを選びます。その後は[このページ](https://congzhangzh.github.io/freerdp-web/)があなたのハブを覚えています。ブラウザーからハブへ UDP で届く必要があります。通信はすべてハブを通り、接続先のコンピューターまで暗号化されたままです。鍵はブラウザーに保存されます。同じブラウザー プロファイルを使う人にはコンピューターの名前が見えますが、そこを守るのはあなたのパスワードです。Chromium で試しました。Firefox 153 は、実際のデスクトップを使わない短いテストだけです。Safari ではまだ試していません。この鍵はサイトのアドレス `congzhangzh.github.io` 全体に属します。そこにある私たちのほかのページからも読み取れます。そのどれかを乗っ取った人にも読み取れます。そこに公開できるのは、このプロジェクトの GitHub アカウントだけです。それに頼りたくない場合は、ページのコピーを自分で（https で）動かし、`--page` で指定してください。ハブがブラウザーに応答するのは、一覧にブラウザーが 1 つ以上ある間と、最後のリンクを作ってから最長 1 日の間だけです。それ以外のとき、この入口は閉じています。
 
@@ -899,7 +901,7 @@ laisse entrer le serveur. *Sur Mac, nous ne l'avons pas encore essayé.*
 
 ## S'y connecter par un ID, à travers votre propre hub (version préliminaire)
 
-Pas de VPN, pas d'adresse à retenir, aucun réglage de routeur du côté de l'ordinateur à joindre. Un de vos ordinateurs Linux fait tourner le hub ; les autres doivent pouvoir atteindre son port 3395 (derrière un routeur à la maison, ouvrez-y ce seul port, en UDP et en TCP). Quand leurs réseaux le permettent, les deux ordinateurs se parlent directement ; sinon le hub transporte tout, chiffré de bout en bout. Un réseau qui bloque l'UDP convient aussi, en TCP.
+Pas de VPN, pas d'adresse à retenir, aucun réglage de routeur du côté de l'ordinateur à joindre. Un de vos ordinateurs fait tourner le hub ; les autres doivent pouvoir atteindre son port 3395 (derrière un routeur à la maison, ouvrez-y ce seul port, en UDP et en TCP). Quand leurs réseaux le permettent, les deux ordinateurs se parlent directement ; sinon le hub transporte tout, chiffré de bout en bout. Un réseau qui bloque l'UDP convient aussi, en TCP.
 
 ```
 uvx rdp-kit-server hub                         # sur l'ordinateur du hub : le hub tourne jusqu'à ce que vous le fermiez
@@ -915,7 +917,7 @@ L'ordinateur à joindre peut être sous Linux, Windows ou macOS. `join` n'ajoute
 
 `<hub>` est l'adresse de l'ordinateur du hub. Chaque code fait entrer un seul appareil, une seule fois, dans les 10 minutes. Chaque appareil reçoit un ID de neuf chiffres qui ne change pas ; le nom est facultatif (`hub name`). Sur l'ordinateur du hub, `hub list` montre les appareils et `hub remove <ID or name>` met fin à l'accès de l'un d'eux. Sur l'ordinateur à joindre, `join` ajoute un seul service, `rdp-kit-hub`, qui garde la liaison avec le hub ; `hub leave` le retire, et `uninstall` aussi. Ne donnez un code qu'à des personnes de confiance : qui est entré voit les noms de tous les ordinateurs du hub et arrive jusqu'à leur écran de connexion, où votre mot de passe est le verrou.
 
-**Garder le hub en marche :** un hub doit toujours être allumé : un ordinateur qui se met en veille en prive tout le monde. Sur l'ordinateur du hub (Linux avec systemd, Windows ou macOS), `uvx rdp-kit-server hub install --address <hub>` en fait un service, dès maintenant et après chaque redémarrage ; `--dry-run` montre seulement ce qu'il ferait. Il demande les droits d'administrateur une seule fois et tourne sous un compte à lui. Il n'ajoute aucune règle de pare-feu : ouvrez vous-même le port 3395, en UDP et en TCP. Sous Windows et sur un Mac, `--open-firewall` le fait pour vous. Avec l'adresse, chaque ligne affichée par `hub invite` est prête à coller. Un hub qui tournait dans le terminal garde sa clé, sa liste et les ID : fermez-le d'abord ; ils sont copiés, l'ancien dossier reste, et aucun appareil n'a à rejoindre de nouveau. `hub status` montre si le hub tourne et quels appareils sont connectés. Ensuite, `invite`, `list` et `remove` demandent les droits d'administrateur. `update` et `rollback` du serveur emmènent le hub avec eux ; les bureaux ouverts qui passent par lui sont coupés un instant. `hub uninstall` retire le service et demande si la clé et la liste partent aussi (elles restent, sauf si vous dites oui) ; le `uninstall` du serveur lui-même ne touche pas à ce service.
+**Garder le hub en marche :** un hub doit toujours être allumé : un ordinateur qui se met en veille en prive tout le monde. Sur l'ordinateur du hub (Linux avec systemd, Windows ou macOS), `uvx rdp-kit-server hub install --address <hub>` en fait un service, dès maintenant et après chaque redémarrage ; `--dry-run` montre seulement ce qu'il ferait. Il demande les droits d'administrateur une seule fois et tourne sous un compte à lui. Il n'ouvre rien de lui-même dans le pare-feu de cet ordinateur : sous Windows et sur un Mac, ajoutez `--open-firewall` ; sous Linux, ouvrez vous-même le port 3395, en UDP et en TCP. Avec l'adresse, chaque ligne affichée par `hub invite` est prête à coller. Un hub qui tournait dans le terminal garde sa clé, sa liste et les ID : fermez-le d'abord ; ils sont copiés, l'ancien dossier reste, et aucun appareil n'a à rejoindre de nouveau. `hub status` montre si le hub tourne et quels appareils sont connectés. Ensuite, `invite`, `list` et `remove` demandent les droits d'administrateur. `update` et `rollback` du serveur emmènent le hub avec eux ; les bureaux ouverts qui passent par lui sont coupés un instant. `hub uninstall` retire le service et demande si la clé et la liste partent aussi (elles restent, sauf si vous dites oui) ; le `uninstall` du serveur lui-même ne touche pas à ce service. Un Mac qui est à la fois le hub et un ordinateur derrière lui a aussi besoin de `--open-firewall`, tant que son pare-feu est actif.
 
 **Dans un navigateur :** `hub invite web <hub>` affiche un lien. Ouvrez-le une fois dans le navigateur de votre choix, cliquez sur Rejoindre et choisissez votre ordinateur dans la liste ; ensuite, [la page](https://congzhangzh.github.io/freerdp-web/) connaît votre hub. Le navigateur doit pouvoir atteindre le hub en UDP, et tout passe par le hub, chiffré jusqu'à l'ordinateur. Le navigateur garde sa propre clé : qui utilise ce profil de navigateur voit les noms de vos ordinateurs, et votre mot de passe y est le verrou. Essayé dans Chromium. Firefox 153 a réussi un test plus court, sans vrai bureau ; Safari n'a pas encore été essayé. Cette clé appartient à toute l'adresse du site, `congzhangzh.github.io` : nos autres pages à cette adresse pourraient la lire aussi, de même que quiconque prendrait le contrôle de l'une d'elles. Seul le compte GitHub de ce projet y publie. Si vous ne voulez pas dépendre de cela, utilisez votre propre copie de la page (en https) et indiquez-la avec `--page`. Le hub ne répond aux navigateurs que tant qu'il y en a au moins un dans sa liste, et jusqu'à un jour après la création du dernier lien ; sinon, cette porte est fermée.
 
