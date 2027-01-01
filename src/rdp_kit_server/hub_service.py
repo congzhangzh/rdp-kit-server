@@ -170,10 +170,10 @@ def address() -> str | None:
 
 
 def _as_service() -> dict:
-    if host := _host():
-        return host.caller(host.HUB)
     """The account that owns the hub's folder. The folder is entered as root, before root's rights are given up:
     /var/lib/private lets nobody else through. No terminal of the person's goes along."""
+    if host := _host():
+        return host.caller(host.HUB)
     owner = os.stat(STATE)
     return {"user": owner.st_uid, "group": owner.st_gid, "extra_groups": []}
 
@@ -483,7 +483,8 @@ def _plan(had: dict | None, want: dict, source: Path | None, kept: bool, same: b
     lines.append(f"address in the lines for the other devices: {at}" if at else
                  f"address for the other devices: not known ({hub.OURS} install --address hub.example.org)")
     if want.get("firewall"):
-        lines.append(f"firewall: this computer's own one lets other computers in to port {want['port']}, UDP and TCP")
+        lines.append(f"firewall: this computer's own one lets other computers in to port {want['port']}, UDP and TCP, "
+                     "until the hub is uninstalled")
     if had and had["port"] != want["port"]:
         lines.append(f"the port was {had['port']}: the devices that have joined look for the hub there and don't find "
                      "it any more, unless your router leads that port to the new one")
@@ -760,7 +761,8 @@ def add_parser(what) -> None:
     i.add_argument("--bind", default=argparse.SUPPRESS, metavar="ADDRESS",
                    help="the address it listens on (default: every address of this computer)")
     i.add_argument("--open-firewall", action="store_true", help="Windows and macOS: let the other devices in through "
-                   "this computer's own firewall, to this one port (uninstall closes it again)")
+                   "this computer's own firewall, to this one port; it stays so at later installs, and "
+                   "uninstall closes it")
     i.add_argument("--dry-run", action="store_true", help="show what install would do, and change nothing")
     i.set_defaults(run=cmd_install)
     what.add_parser("status", help="at the hub: whether the installed one runs, and which devices are connected"
