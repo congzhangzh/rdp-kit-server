@@ -766,8 +766,8 @@ def checks() -> list[Check]:
 
 def add_parser(what) -> None:
     """Into `hub`'s own commands. --port and --bind stand before or after the word: a default here would win."""
-    i = what.add_parser("install", help="at the hub: keep it running as a service, also after a restart",
-                        allow_abbrev=False)
+    i = hub.word(what, "install", "at the hub: keep it running as a service, also after a restart",
+                 "--address hub.example.org", allow_abbrev=False)
     i.add_argument("--address", metavar="ADDRESS", help="where the other devices reach this computer, a name or an IP "
                    "address (:<port> when it is another one there): the lines for them are then ready to paste")
     i.add_argument("--port", type=int, default=argparse.SUPPRESS, help=f"the hub's port, UDP and TCP ({hub.PORT})")
@@ -778,10 +778,10 @@ def add_parser(what) -> None:
                    "uninstall closes it")
     i.add_argument("--dry-run", action="store_true", help="show what install would do, and change nothing")
     i.set_defaults(run=cmd_install)
-    what.add_parser("status", help="at the hub: whether the installed one runs, and which devices are connected"
-                    ).set_defaults(run=cmd_status)
-    what.add_parser("uninstall", help="at the hub: take the service away (asks whether key and list go too)"
-                    ).set_defaults(run=cmd_uninstall)
+    hub.word(what, "status", "at the hub: whether the installed one runs, and which devices are connected"
+             ).set_defaults(run=cmd_status)
+    hub.word(what, "uninstall", "at the hub: take the service away (asks whether key and list go too)"
+             ).set_defaults(run=cmd_uninstall)
 
 
 def run_inner(argv: list[str]) -> int:

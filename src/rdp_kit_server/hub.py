@@ -686,6 +686,13 @@ def _helper_checks() -> list[Check]:
 # --- the commands --------------------------------------------------------------------------------------
 
 
+def word(what, name: str, does: str, example: str = "", **more) -> argparse.ArgumentParser:
+    """One of `hub`'s words, for --help: what it does, its arguments, an example."""
+    return what.add_parser(name, help=does, description=does[0].upper() + does[1:] + ".",
+                           epilog=f"Example: {OURS} {name} {example}".rstrip(),
+                           formatter_class=argparse.RawDescriptionHelpFormatter, **more)
+
+
 def add_parser(sub) -> None:
     text = "reach your computers by an ID or a name, through a hub of your own (a preview)"
     h = sub.add_parser("hub", help=text, allow_abbrev=False,
@@ -697,16 +704,17 @@ def add_parser(sub) -> None:
     what = h.add_subparsers(dest="hub_command",
                              metavar="install | status | uninstall | invite | list | remove | join | name | leave")
     _service().add_parser(what)
-    i = what.add_parser("invite", help="at the hub: a code that lets one device in")
-    i.add_argument("kind", nargs="?", choices=["computer", "app", "web"])
+    i = word(what, "invite", "at the hub: a code that lets one device in", "computer")
+    i.add_argument("kind", nargs="?", choices=["computer", "app", "web"],
+                   help="computer: one that is to be reached; app: one that connects; web: a link for a browser")
     i.add_argument("address", nargs="?", help="for web: where browsers reach this hub, a name or an address")
     i.add_argument("--page", default=web.PAGE, help="for web: the page the link opens (default: %(default)s)")
     i.set_defaults(run=cmd_invite)
-    what.add_parser("list", help="at the hub: every device that has joined").set_defaults(run=cmd_list)
-    r = what.add_parser("remove", help="at the hub: end a device's access")
-    r.add_argument("device", nargs="+", metavar="ID-or-name")
+    word(what, "list", "at the hub: every device that has joined").set_defaults(run=cmd_list)
+    r = word(what, "remove", "at the hub: end a device's access", "office")
+    r.add_argument("device", nargs="+", metavar="ID-or-name", help="as `list` shows them")
     r.set_defaults(run=cmd_remove)
-    j = what.add_parser("join", help="make this computer reachable through a hub", allow_abbrev=False)
+    j = word(what, "join", "make this computer reachable through a hub", "hub.example.org <code>", allow_abbrev=False)
     j.add_argument("hub", help=f"the hub's address, with :<port> when it isn't {PORT}")
     j.add_argument("code", help="from whoever runs the hub (hub invite computer)")
     names = j.add_mutually_exclusive_group()
@@ -718,11 +726,11 @@ def add_parser(sub) -> None:
     j.add_argument("--known-as", metavar="ADDRESS:PORT",
                    help="where the others reach that port, when the provider gave you another one")
     j.set_defaults(run=cmd_join)
-    n = what.add_parser("name", help="another name for this computer", allow_abbrev=False)
-    n.add_argument("name", nargs="?")
+    n = word(what, "name", "give this computer another name in the hub", "office", allow_abbrev=False)
+    n.add_argument("name", nargs="?", help="the new name")
     n.add_argument("--none", action="store_true", help="take the name away")
     n.set_defaults(run=cmd_name)
-    what.add_parser("leave", help="take this computer out of the hub").set_defaults(run=cmd_leave)
+    word(what, "leave", "take this computer out of the hub").set_defaults(run=cmd_leave)
 
 
 def run_inner(argv: list[str]) -> int:

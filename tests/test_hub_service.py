@@ -371,3 +371,14 @@ def test_what_install_wrote_down_everybody_may_read(box):
     cli.main(["hub", "install"])
     assert (svc.OPT / "install.json").stat().st_mode & 0o777 == 0o644 and svc.OPT.stat().st_mode & 0o777 == 0o755
     assert "key" not in json.loads((svc.OPT / "install.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("word", ["install", "status", "uninstall", "invite", "list", "remove", "join", "name", "leave"])
+def test_help_of_every_word(box, capsys, word):
+    """What it does, its arguments, an example; nothing is asked or changed."""
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["hub", word, "--help"])
+    said, wrong = capsys.readouterr()
+    assert stop.value.code == 0 and not wrong
+    assert said.startswith("usage: ") and f"\nExample: {hub.OURS} {word}" in said
+    assert not box.asked and not box.asked_root
