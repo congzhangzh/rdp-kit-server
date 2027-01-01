@@ -535,15 +535,18 @@ def served(record: rec.Record, argv: list[str]) -> rec.Record:
 
 
 def reach_changes(live: rec.Record, kept: rec.Record) -> list[str]:
-    """The address, port, UDP and QUIC a rollback changes, each "from … to …"; [] when they stay."""
+    """The address, port, UDP, QUIC and web gateway a rollback changes, each "from … to …"; [] when they stay."""
     from rdp_kit_server import listen as lis
+    from rdp_kit_server import webgateway as gw
 
     was, now = lis.of(live), lis.of(kept)
     on = {True: "on", False: "off"}
     pairs = [("address", *(f"the socket {at.socket}" if at.socket else at.addresses() for at in (was, now))),
              ("port", *("none" if at.socket else str(at.port) for at in (was, now))),
              ("UDP", on[live.udp], on[kept.udp]),
-             ("QUIC", *(f"on (UDP {r.quic})" if r.quic else "off" for r in (live, kept)))]
+             ("QUIC", *(f"on (UDP {r.quic})" if r.quic else "off" for r in (live, kept))),
+             ("web gateway", *(f"on (port {gw.PORT}, for the users of this computer)" if gw.present(r) else "off"
+                               for r in (live, kept)))]
     return [f"   {name}: from {a} to {b}" for name, a, b in pairs if a != b]
 
 

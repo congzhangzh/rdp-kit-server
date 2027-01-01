@@ -383,6 +383,19 @@ def guarded(p, mode: str, install) -> int:
         sys.stdout, sys.stderr = streams
 
 
+def _gateway_as_before(before: rec.Record) -> None:
+    """The script that brought the old server back knows nothing of the web gateway: its units go with the version
+    that put them there."""
+    if not sys.platform.startswith("linux"):
+        return
+    from rdp_kit_server import webgateway
+
+    try:
+        webgateway.follow(rec.load(before.path.parent) or before)
+    except Exception as e:  # noqa: BLE001 (the server is back; doctor says what is left)
+        say(f"rdp-kit-server: the web gateway: {e}")
+
+
 def _judged(p, guard, before: rec.Record, worked: set[str], code: int) -> tuple[int, bool]:
     """The new server answers: 0. It doesn't, or never got as far as its start: the old one back. And whether
     that is over: a server has answered, or the script that brings the old one back has ended well."""
@@ -415,6 +428,8 @@ def _judged(p, guard, before: rec.Record, worked: set[str], code: int) -> tuple[
         say(f"rdp-kit-server: {e}")
     if not over:  # the way that needs no room on the disk and nothing of the new version
         over = guard.restore()
+        if over:
+            _gateway_as_before(before)
         answers = over and accepted(before, worked, WITHIN / 2)
     if not over:  # what answers now may be the server that is just being stopped
         say(f"The server you had is not back yet. That goes on by itself, also without this command: {TOOL} doctor")

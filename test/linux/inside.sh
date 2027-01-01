@@ -112,6 +112,27 @@ check "doctor: installed, running, port, version all ok, nothing to fix" \
     '[ "$(status installed)" = ok ] && [ "$(status running)" = ok ] && [ "$(status port)" = ok ] && [ "$(status version)" = ok ] && [ $doctor_code = 0 ]' \
     "exit $doctor_code"
 
+# the web gateway: on this computer's own addresses only, as a user of its own, for the web client's page only
+web_ports() { awk '$4 == "0A" && $2 ~ /:0D3E$/ { print $2 }' /proc/net/tcp /proc/net/tcp6 | sort | tr '\n' ' '; }
+WEB_PORTS="00000000000000000000000001000000:0D3E 0100007F:0D3E "
+web_answer() {  # web_answer <origin>: the status the gateway gives a page
+    python3 - "$1" << 'EOF'
+import socket, sys
+with socket.create_connection(("127.0.0.1", 3390), 10) as s:
+    s.sendall(("GET / HTTP/1.1\r\nHost: 127.0.0.1:3390\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+               "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n"
+               f"Sec-WebSocket-Protocol: binary\r\nOrigin: {sys.argv[1]}\r\n\r\n").encode("ascii"))
+    print(s.recv(100).split()[1].decode("ascii"))
+EOF
+}
+check "web gateway: on 127.0.0.1:3390 and [::1]:3390 only" '[ "$(web_ports)" = "$WEB_PORTS" ]' "$(web_ports)"
+own=$(web_answer https://congzhangzh.github.io)
+foreign=$(web_answer https://page.example)
+check "web gateway: the web client's page is let in, another page isn't" '[ "$own" = 101 ] && [ "$foreign" = 403 ]' "$own, $foreign"
+gateway_user=$(ps -C freerdp-web-gate -o uid= | tr -d ' ')
+check "web gateway: it runs as a user of its own" '[ "${gateway_user:-0}" -ge 61184 ]' "uid $gateway_user"
+check "web gateway: doctor ok" '[ "$(status web-gateway)" = ok ]'
+
 # a client session through it, as the kit's own tests do: its Linux client on an Xvfb of its own
 tar -xJf /client.tar.xz -C /tmp
 CLIENT=$(ls /tmp/sdl3-freerdp-*/bin/sdl-freerdp)
@@ -605,6 +626,11 @@ frames=$(grep -c "Got GFX RDPGFX_CODECID_HEVC" "$OUT/session-user.wlog" 2> /dev/
 check "user unit: the client holds and gets at least 20 HEVC frames" 'kill -0 $CPID && [ "${frames:-0}" -ge 20 ]' "$frames frames"
 kill $CPID 2> /dev/null
 sleep 2
+own=$(web_answer https://congzhangzh.github.io)
+foreign=$(web_answer https://page.example)
+check "user unit: the web gateway runs as tester, for the web client's page only" \
+    '[ "$(ps -C freerdp-web-gate -o uid= | tr -d " ")" = 1000 ] && [ "$(web_ports)" = "$WEB_PORTS" ] && [ "$own" = 101 ] && [ "$foreign" = 403 ]' \
+    "$own, $foreign"
 # --enable-camera with this no-root install: one sudo for the camera's system part, first (C3);
 # the container has no v4l2loopback, so it stops there and nothing changes
 asd "$TOOL install --mode user-unit --enable-camera" > "$OUT/install-user-camera.log" 2>&1

@@ -2,6 +2,7 @@
 stubbed) lives in test_udp.py, where the units it installs are."""
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -61,6 +62,18 @@ def no_real_session_hub(monkeypatch, tmp_path_factory):
     if sys.platform == "darwin":
         monkeypatch.setattr(hub_macos, "top", lambda: root / "program")
     monkeypatch.setattr(hub, "_base", lambda scope: root / "system" if scope == "system" else rec.user_dir())
+
+
+@pytest.fixture(autouse=True)
+def no_real_web_gateway(monkeypatch, tmp_path_factory):
+    """No test asks this computer's port 3390, or its systemd for the gateway's units (webgateway.py): the port is
+    free and no unit runs here. test_webgateway.py has a systemd of its own."""
+    from rdp_kit_server import webgateway
+
+    monkeypatch.setattr(webgateway, "taken", lambda: False)
+    monkeypatch.setattr(webgateway, "answers", lambda seconds=5.0: True)
+    monkeypatch.setattr(webgateway, "_systemctl", lambda scope, *args, check=False: subprocess.CompletedProcess(
+        args, 3, "inactive\n", ""))
 
 
 # The developer's real home, read once when the tests start (before any fixture moves HOME).

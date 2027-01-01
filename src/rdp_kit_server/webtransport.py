@@ -52,8 +52,8 @@ SECURE = ("only https pages, or a page on this computer (http://localhost), can 
 HOST_HELP = ("With --enable-quic: the address browsers reach this server at over UDP, for WebTransport (a name "
              "or an IP address), when no --bind address is that one (a NAT or a port forward); by default a --bind "
              f"address other computers reach. '{AUTO}' goes back to that; an update without it keeps what it has")
-HELP = ("With --enable-quic: the web pages whose browsers may connect over WebTransport, on "
-        "QUIC's UDP port (comma separated, https://host[:port]); the web client's own page "
+HELP = ("The web pages whose browsers may connect (comma separated, https://host[:port]): with --enable-quic over "
+        "WebTransport, on QUIC's UDP port, and on Linux through the web gateway; the web client's own page "
         f"({DEFAULT_ORIGINS}) unless named. An update without it keeps what it has")
 
 

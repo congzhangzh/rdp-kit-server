@@ -39,7 +39,7 @@ from rdp_kit_server.util import Stop, is_admin, run, run_as_admin, say
 
 NAME = "freerdp-session-hub"
 UNIT = "rdp-kit-hub.service"
-# UDP and TCP; 3390 is the web gateway in our READMEs, 3388 is the server's and 3389 the system's own RDP server's
+# UDP and TCP; 3390 is the web gateway's (webgateway.py), 3388 is the server's and 3389 the system's own RDP server's
 PORT = 3395
 OURS = f"{TOOL} hub"
 STATE = Path("/var/lib/rdp-kit-hub")  # StateDirectory= of the system unit

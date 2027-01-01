@@ -38,6 +38,7 @@ from rdp_kit_server import prestart as pre
 from rdp_kit_server import quic as qc
 from rdp_kit_server import record as rec
 from rdp_kit_server import usb as usbhost
+from rdp_kit_server import webgateway as gw
 from rdp_kit_server import webtransport as wt
 from rdp_kit_server.bundle import Server, manifest_version
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, WARN, Check
@@ -839,11 +840,13 @@ class Plan:
     udp_off: bool | None = False
     udp_with_quic: bool = False
     free_memory: int = 0  # the session manager's --free-memory-after, in minutes; 0: off (freememory.py)
+    gateway: gw.Want = field(default_factory=lambda: gw.Want(False, ""))
+    gateway_pending: bool = False  # its units or its choice change: the server isn't started again for that
 
     @property
     def choice_pending(self) -> bool:
-        """Only the record or the pre-start list changes: no restart for it."""
-        return self.prestart_pending or bool(self.old and self.old.udp_off != self.udp_off)
+        """Only the record, the pre-start list or the web gateway changes: no restart for it."""
+        return self.prestart_pending or self.gateway_pending or bool(self.old and self.old.udp_off != self.udp_off)
 
 
 def plan(mode: str, port: int | None, server: Server, headless_user: str | None = None,
@@ -851,7 +854,8 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
          udp: bool | None = None, video: dict | None = None, camera: bool | None = None,
          firewall: bool | None = None, tcp_congestion: str | None = None,
          usb: list[str] | None = None, quic: int | None = None, web_origins: str | None = None,
-         web_host: str | None = None, prestart: bool | None = None, free_memory: int | None = None) -> Plan:
+         web_host: str | None = None, prestart: bool | None = None, free_memory: int | None = None,
+         web_gateway: bool | None = None) -> Plan:
     """Every check install makes before it changes anything, and what it would write. Read-only.
     listen: what install was asked for; None keeps an update's listener (a first install:
     127.0.0.1:3388); port is the platforms' shared signature, listen says it here.
@@ -869,7 +873,9 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
     prestart: --enable-prestart (True) / --disable-prestart (False), None keeps (a first install: on); the
     session manager only (prestart_plan).
     free_memory: --free-memory-after's minutes, 0 for off; None keeps what an update has (a first install:
-    off); the session manager only (freememory.py)."""
+    off); the session manager only (freememory.py).
+    web_gateway: --enable-web-gateway (True) / --disable-web-gateway (False), None keeps (a first install: on);
+    web_origins is its list too (webgateway.py)."""
     if not _has_systemd():
         raise Stop("this computer does not run systemd; the kit's server needs it on Linux")
     folder = record_dir(mode)
@@ -934,18 +940,22 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
         and udp_asked is None and sesman_has_udp(server.path) and shadow_has_udp(server.path)
     if udp_with_quic:
         udp, udp_off = True, False
-    if web_origins is not None and not quic_on:
-        raise Stop("--web-origins: WebTransport rides on QUIC: add --enable-quic")
     if web_host is not None and not quic_on:
         raise Stop("--web-host: WebTransport rides on QUIC: add --enable-quic")
     try:
         unit_had = (units / unit).read_text(encoding="utf-8")
     except OSError:
         unit_had = None
+    gateway = gw.want(mode, listens_at(listen, mode), server.path, old, web_gateway, web_origins,
+                      wt.origins_of(unit_had))
+    gateway_on = gateway.on and bool(gateway.server)
+    if web_origins is not None and not quic_on and not gateway_on:
+        raise Stop("--web-origins: WebTransport rides on QUIC: add --enable-quic"
+                   + (" (or --enable-web-gateway)" if gw.program_of(server.path).exists() else ""))
     web_on = (web_origins or wt.origins_of(unit_had) or wt.DEFAULT_ORIGINS) if quic_on else ""
     if web_on and not shadow_has_web(server.path):
-        if web_origins is not None or web_host is not None:  # asked for: honoured or refused
-            flag = "--web-origins" if web_origins is not None else "--web-host"
+        if web_origins is not None and not gateway_on or web_host is not None:  # asked for: honoured or refused
+            flag = "--web-host" if web_host is not None else "--web-origins"
             raise Stop(f"{flag}: this host's server has no WebTransport (/quic-web): install a newer "
                        f"kit host, or leave {flag} out")
         web_on = ""  # an older server: QUIC without it, as before
@@ -996,7 +1006,7 @@ def plan(mode: str, port: int | None, server: Server, headless_user: str | None 
                 text, dropins, connected_count(lis.of(old)) if drops and not unchanged else 0,
                 keeps_previous, unchanged, cc_fallback, doomed_dropins(dropins, opt, server.path, keeps_previous),
                 render_group, render_users, prestart_on, prestart_change, prestart_pending, udp_off, udp_with_quic,
-                free_after)
+                free_after, gateway, gw.pending(mode, gateway, old))
 
 
 def prestart_who(for_user: str | None) -> str | None:
@@ -1045,10 +1055,11 @@ def install(mode: str, port: int | None, server: Server, headless_user: str | No
             firewall: bool | None = None, tcp_congestion: str | None = None,
             usb: list[str] | None = None, quic: int | None = None,
             web_origins: str | None = None, web_host: str | None = None,
-            prestart: bool | None = None, free_memory: int | None = None) -> rec.Record:
+            prestart: bool | None = None, free_memory: int | None = None,
+            web_gateway: bool | None = None) -> rec.Record:
     """Runs as root for sesman, as the user for user-unit. for_user: who asked (sudo's user)."""
     return apply(plan(mode, port, server, headless_user, for_user, listen, udp, video, camera, firewall,
-                      tcp_congestion, usb, quic, web_origins, web_host, prestart, free_memory))
+                      tcp_congestion, usb, quic, web_origins, web_host, prestart, free_memory, web_gateway))
 
 
 def udp_with_quic_lines(p: Plan, unrecorded: bool) -> list[str]:
@@ -1099,6 +1110,8 @@ def _apply(p: Plan) -> rec.Record:
             p.old.udp_off = p.udp_off
             p.old.save()
         say(previous.nothing_to_change(p.old))
+        if p.gateway_pending:
+            _gateway(p, p.old)
         return p.old
     mode, scope, opt, units, unit, server, old = p.mode, p.scope, p.opt, p.units, p.unit, p.server, p.old
     listen, udp, chosen = p.listen, p.udp, p.chosen
@@ -1259,7 +1272,19 @@ def _apply(p: Plan) -> rec.Record:
         with _started_after(scope, unit):
             stop_idle_shadows(clients=clients)
     _start(scope, unit, mode, listen)
+    _gateway(p, record)
     return record
+
+
+def _gateway(p: Plan, record: rec.Record) -> None:
+    """The web gateway, once the server runs; it never undoes the server's own install."""
+    if (record.web_gateway_off, record.web_gateway_origins) != (not p.gateway.on, p.gateway.origins):
+        record.web_gateway_off, record.web_gateway_origins = not p.gateway.on, p.gateway.origins
+        record.save()
+    try:
+        gw.put(record, p.gateway, not p.unchanged, update=bool(p.old))
+    except (OSError, Stop) as e:
+        say(f"== The web gateway could not be put there: {e}. The server itself runs.")
 
 
 @contextmanager
@@ -1430,6 +1455,7 @@ def other_changes(p: Plan) -> list[str]:
             elif not had_rule or (old and (lis.of(old) != p.listen or old.udp != p.udp)):
                 out.append(f"   firewall: port {p.listen.port} let in ({'TCP and UDP' if p.udp else 'TCP'})"
                            + (", the earlier rule closed" if had_rule else ""))
+    out += gw.dry_lines(p.mode, p.gateway, old)
     return out or ["   none"]
 
 
@@ -1453,6 +1479,7 @@ def status(record: rec.Record) -> tuple[bool, list[str]]:
         extra.append("camera: on")
     if record.usb:
         extra.append(f"USB from clients: {', '.join(record.usb)}")
+    extra += gw.status_line(record)
     if running:
         extra[:0] = [waiting_line(a, why) for a, why in sesman_waiting(record).items()]
     return running, previous.status_lines(record, running, running and _wait_listen(where, 0),
@@ -1714,6 +1741,10 @@ def rollback(b: Back) -> rec.Record:
         say(f"USB from clients is on again; check it with `{TOOL} doctor`.")
     restored = rec.load(record_dir(b.mode))
     assert restored
+    try:
+        gw.follow(restored)
+    except (OSError, Stop) as e:
+        say(f"== The web gateway: {e}")
     return restored
 
 
@@ -1816,7 +1847,7 @@ def remove_previous(mode: str) -> list[str]:
         return []
     goback.alone(record_dir(mode) / "install.json")  # first: beside an update nothing is removed, its guard neither
     goback.sweep(record_dir(mode) / "install.json")
-    return previous.remove(record_dir(mode), OPT if mode == "sesman" else user_opt())
+    return [*gw.sweep(mode), *previous.remove(record_dir(mode), OPT if mode == "sesman" else user_opt())]
 
 
 def kept_check(record: rec.Record) -> Check | None:
@@ -2482,7 +2513,12 @@ def link(record: rec.Record, user: str) -> tuple[list[str], int]:
         bind = where.bind if where.reachable() else "<an address browsers reach>"
         return ["No link yet. No desktop is running on this computer, and none is installed. Let the server start one "
                 "for you:", f"  {TOOL} uninstall", f"  {TOOL} install --mode headless --bind {bind} --enable-quic"], 1
-    return _link(web_of(record, me), user)[:2]
+    web = web_of(record, me)
+    if lis.of(record).local() and not (web.port and web.host) and gw.usable(record):  # the browser's way is SSH
+        if record.mode != "sesman":  # its server makes the certificate at its start
+            wt.wait_for(web.cert.exists)
+        return gw.link_lines(record, web.cert, user)
+    return _link(web, user)[:2]
 
 
 def no_desktop_here(user: str) -> bool:
@@ -2543,6 +2579,7 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
                                    prestarted=prestarted_here(record, unit_text) if sesman else None))
     checks.extend(wt.doctor_checks(quic_port, wt.origins_of(unit_text), wt.stores(web_config_dirs(sesman)),
                                    host=wt.host_of(unit_text)))
+    checks.extend(gw.checks(record))
     if sesman:
         checks.append(prestart_check(record, unit_text))
         checks.append(cc.doctor_check(cc.asked(unit_text) if unit_text is not None else cc.had(record),
@@ -2787,7 +2824,9 @@ def connect_lines(record: rec.Record) -> list[str]:
     from rdp_kit_server import CLIENT_HINT
     where = lis.of(record)
     lines = [f"To connect from another computer: ssh -L 13388:{where.ssh_target()} <user>@<this computer>,",
-             f"then open 127.0.0.1:13388 in a client (e.g. {CLIENT_HINT})."]
+             f"then open 127.0.0.1:13388 in a client (e.g. {CLIENT_HINT}).",
+             # where a browser comes in directly, link prints that way instead
+             *(gw.connect_lines(record) if where.local() else [])]
     if where.socket:
         lines.append(f"Another user: {TOOL} allow <user> (then that user logs out and in again).")
     return lines

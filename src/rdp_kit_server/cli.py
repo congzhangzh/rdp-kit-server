@@ -18,6 +18,7 @@ from rdp_kit_server import freememory as fm
 from rdp_kit_server import listen as lis
 from rdp_kit_server import quic as qc
 from rdp_kit_server import record as rec
+from rdp_kit_server import webgateway as gw
 from rdp_kit_server import webtransport as wt
 from rdp_kit_server.checks import FIX, INFO, OFF, OK, WARN, Check
 from rdp_kit_server.util import Stop, is_admin, listens, run_as_admin, say
@@ -246,6 +247,11 @@ def cmd_install(args) -> int:
             raise Stop(fm.ELSEWHERE)
         say(fm.NOTHING_ELSEWHERE)
         args.free_memory_after = None
+    if getattr(args, "web_gateway", None) is not None and not sys.platform.startswith("linux"):
+        if args.web_gateway:
+            raise Stop(gw.ELSEWHERE)
+        say(gw.NOTHING_ELSEWHERE)
+        args.web_gateway = None
     if args.camera is not None and sys.platform == "darwin":
         if args.camera:
             raise Stop(MAC_NO_CAMERA)
@@ -305,6 +311,8 @@ def cmd_install(args) -> int:
         inner.append(f"--web-origins={web_asked(args)}")
     if getattr(args, "web_host", None) is not None:  # none: an update keeps what it has
         inner.append(f"--web-host={web_host_asked(args)}")
+    if getattr(args, "web_gateway", None) is not None:  # neither: an update keeps what it has (a first install: on)
+        inner.append("--enable-web-gateway" if args.web_gateway else "--disable-web-gateway")
     inner += video_inner_args(args)
     if args.camera is not None:
         inner.append("--enable-camera" if args.camera else "--disable-camera")
@@ -380,6 +388,12 @@ def cmd_install(args) -> int:
         if mode == "sesman" and wants and who != "root" and not prestart.listed(who):
             why.insert(-1, f"put you on the session manager's pre-start list {prestart.FILE} (QUIC from the "
                            "first connect after a reboot; --disable-prestart leaves it)")
+        gateway_off = args.web_gateway is False or args.web_gateway is None \
+            and getattr(before, "web_gateway_off", False)
+        where = asked or (lis.of(before) if before else lis.Listen())
+        if mode == "sesman" and gw.program_of(server.path).exists() and not gateway_off and gw.reaches(where, mode):
+            why.insert(-1, f"let a browser in through SSH: the web gateway on 127.0.0.1:{gw.PORT}, for this computer only "
+                           "(--disable-web-gateway leaves it out)")
         if getattr(args, "go_back", False):
             from rdp_kit_server import update
 
@@ -485,7 +499,8 @@ def plan_of(p, args, mode: str, server: bundle.Server, asked: lis.Listen | None,
                       udp=args.udp, video=video, camera=args.camera, firewall=args.open_firewall,
                       tcp_congestion=args.tcp_congestion, usb=usb_asked(args), quic=quic_asked(args),
                       web_origins=web_asked(args), web_host=web_host_asked(args), prestart=args.prestart,
-                      free_memory=getattr(args, "free_memory_after", None))
+                      free_memory=getattr(args, "free_memory_after", None),
+                      web_gateway=getattr(args, "web_gateway", None))
     had = rec.load(p.record_dir(mode))
     port = asked.port if asked else (had.port if had else DEFAULT_PORT)
     return p.plan(mode, port, server, headless_user, who, video=video, listen=asked, udp=args.udp,
@@ -641,6 +656,11 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
                         help=h(wt.HELP))
     parser.add_argument("--web-host", dest="web_host", default=None, metavar=f"NAME|{wt.AUTO}",
                         help=h(wt.HOST_HELP))
+    pair = parser.add_mutually_exclusive_group()
+    pair.add_argument("--enable-web-gateway", dest="web_gateway", action="store_const", const=True, default=None,
+                      help=h(gw.ENABLE_HELP))
+    pair.add_argument("--disable-web-gateway", dest="web_gateway", action="store_const", const=False,
+                      help=h(gw.DISABLE_HELP))
 
 
 # a --disable- switch that is already true on this system (the product owner's words, 17)
@@ -1085,7 +1105,8 @@ def _do(args) -> int:
                           args.for_user, listen=asked, udp=args.udp, video=video, camera=args.camera,
                           firewall=args.open_firewall, tcp_congestion=args.tcp_congestion, usb=usb_asked(args),
                           quic=quic_asked(args), web_origins=web_asked(args), web_host=web_host_asked(args),
-                          prestart=args.prestart, free_memory=args.free_memory_after)
+                          prestart=args.prestart, free_memory=args.free_memory_after,
+                          web_gateway=args.web_gateway)
                 _hub().follow(args.mode)
             else:  # an update without --port keeps the port it has, as on Linux
                 had = rec.load(p.record_dir(args.mode))

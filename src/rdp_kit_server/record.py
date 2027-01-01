@@ -87,6 +87,10 @@ class Record:
     # Linux session manager: install --free-memory-after's minutes (freememory.py); 0 = off, by default and in
     # older records
     free_memory_after: int = 0
+    # Linux: install --disable-web-gateway (webgateway.py), and the pages the gateway lets in ("": not chosen yet).
+    # On by default, also at the first update of an older record
+    web_gateway_off: bool = False
+    web_gateway_origins: str = ""
     tool_version: str = __version__
     # the rdp-kit-server whose install this one updated (rollback's "the earlier version" where none
     # is kept); "" for a first install and in older records

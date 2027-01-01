@@ -31,7 +31,9 @@ NAME=rdp-kit-server-linux-$$
 echo "== test bed (test/linux/Dockerfile)"
 $PODMAN build -q -t "$IMAGE" "${BUILD[@]}" "$HERE/linux" > "$OUT/image-build.log" 2>&1 ||
     { tail -20 "$OUT/image-build.log"; exit 1; }
-$PODMAN run -d --name "$NAME" --hostname rdp-kit-server-test --systemd=always "${RUN_OPTS[@]}" \
+# SYS_ADMIN, in the container's own namespaces: systemd gives the web gateway a user of its own (DynamicUser), which
+# a container may not do without it ("Failed at step NAMESPACE"); a real computer may
+$PODMAN run -d --name "$NAME" --hostname rdp-kit-server-test --systemd=always --cap-add SYS_ADMIN "${RUN_OPTS[@]}" \
     -v "$WHEELS":/wheels:ro -v "$CLIENT":/client.tar.xz:ro -v "$OUT":/out -v "$HERE/linux":/t:ro \
     "${OLD[@]}" "$IMAGE" > /dev/null || exit 1
 $PODMAN exec "$NAME" bash /t/inside.sh
