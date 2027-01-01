@@ -38,6 +38,7 @@ RESTART = (f"sudo launchctl bootstrap system /Library/LaunchDaemons/{LABEL}.plis
            f"sudo launchctl kickstart -k system/{LABEL}")
 ADDRESSES = [f"127.77.0.{n}" for n in range(1, 9)]  # freerdp-session-hub.c, own_address()
 NUMBERS = range(450, 500)  # macOS: for role accounts (sysadminctl -roleAccount)
+KEY = ("line.key", "line.crt")  # the key and its certificate: one without the other is no key
 
 
 def bundled() -> Path:
@@ -142,9 +143,9 @@ def _make_account() -> int:
 
 
 def _give(number: int) -> None:
-    """The folder and the key are the account's. Only these two: nothing else is there before the helper's first
+    """The folder and the key are the account's. Only these: nothing else is there before the helper's first
     start (remove() leaves nothing but the key), so no file the helper could have put there is given away."""
-    for path in (folder(), folder() / "line.key"):
+    for path in (folder(), *(folder() / name for name in KEY)):
         if os.path.lexists(path):
             os.chown(path, number, number, follow_symlinks=False)
 
@@ -233,10 +234,10 @@ def pause() -> None:
     _plist(LABEL).unlink(missing_ok=True)
 
 
-def _key() -> bytes:
-    """The key, and only if it is a plain file of its own: root reads it where the helper could write."""
+def _read_plain(path: Path) -> bytes:
+    """A file of the key, and only if it is a plain file of its own: root reads it where the helper could write."""
     try:
-        fd = os.open(folder() / "line.key", os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
         return b""
     with os.fdopen(fd, "rb") as f:
@@ -256,13 +257,13 @@ def remove() -> None:
         _dscl("-delete", f"/Users/{ACCOUNT}", check=False)
         _dscl("-delete", f"/Groups/{ACCOUNT}", check=False)
     if folder().is_dir():
-        key = _key()
+        key = {name: _read_plain(folder() / name) for name in KEY}
         shutil.rmtree(folder())
         folder().mkdir(mode=0o700)
-        if key:
-            fd = os.open(folder() / "line.key", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        for name in KEY if all(key.values()) else ():
+            fd = os.open(folder() / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "wb") as f:
-                f.write(key)
+                f.write(key[name])
     for path in (top() / "made.json", _log(), _log().with_suffix(".old")):
         path.unlink(missing_ok=True)
 

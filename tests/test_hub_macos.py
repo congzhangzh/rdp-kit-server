@@ -18,6 +18,13 @@ from rdp_kit_server import bundle, cli, hub, hub_macos
 from rdp_kit_server import record as rec
 
 
+# as the real one: a key is two files, and one without the other is none (a GitHub Mac showed it, run 53076406671)
+MAC_PROGRAM = PROGRAM.replace('    echo k > "$2/line.key"; printf', """\
+    [ -e "$2/line.key" ] && [ ! -e "$2/line.crt" ] && { echo "$2: no key could be made there" >&2; exit 1; }
+    echo k > "$2/line.key"; echo c > "$2/line.crt"; printf""")
+assert MAC_PROGRAM != PROGRAM
+
+
 class Mac:
     """The parts of a Mac that join touches."""
 
@@ -94,7 +101,7 @@ def mac(monkeypatch, tmp_path):
     (tmp_path / "daemons").mkdir()
     for program in (hub_macos.bundled(), hub_macos.installed()):
         program.parent.mkdir(parents=True)
-        program.write_text(PROGRAM, encoding="utf-8")
+        program.write_text(MAC_PROGRAM, encoding="utf-8")
         program.chmod(0o755)
     rec.new(rec.system_dir(), mode="daemon", port=3388, server_version="1", kit_release="k").save()
     return box
@@ -132,9 +139,9 @@ def test_leave_keeps_the_key_and_uninstall_nothing(mac):
     assert cli.main(["hub", "join", "hub.example", "c0de"]) == 0
     assert sorted(mac.addresses) == ["127.0.0.1", *hub_macos.ADDRESSES]
     assert cli.main(["hub", "leave"]) == 0
-    assert left(mac) == (["line.key"], [], ["127.0.0.1", "127.77.0.3"], [], [])
+    assert left(mac) == (["line.crt", "line.key"], [], ["127.0.0.1", "127.77.0.3"], [], [])
     assert cli.main(["hub", "join", "hub.example", "c0de"]) == 0
-    assert mac.given[-3:] == [("data", 452), ("line.key", 452), ("log.txt", 452)]
+    assert mac.given[-4:] == [("data", 452), ("line.key", 452), ("line.crt", 452), ("log.txt", 452)]
     assert hub.uninstall() == (0, True)
     assert not hub_macos.top().exists() and left(mac)[1:] == ([], ["127.0.0.1", "127.77.0.3"], [], [])
     assert hub.uninstall() == (0, False)
@@ -146,7 +153,7 @@ def test_a_hub_that_says_no_leaves_nothing(mac):
     assert cli.main(["hub", "join", "hub.example", "c0de"]) == 0
     assert cli.main(["hub", "leave"]) == 0
     assert cli.main(["hub", "join", "hub.example:3399", "c0de"]) == 1
-    assert left(mac) == (["line.key"], [], ["127.0.0.1"], [], [])
+    assert left(mac) == (["line.crt", "line.key"], [], ["127.0.0.1"], [], [])
 
 
 @pytest.mark.parametrize("what", ["/Users/_rdpkithub", "/Groups/_rdpkithub"])
