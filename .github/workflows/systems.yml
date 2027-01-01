@@ -1,0 +1,142 @@
+# On which Linux systems do our server and our app run? It only reports: test.yml is the one test that a release waits
+# for, and nothing waits for this file. Three levels, over system and processor together:
+#   1  must have    Linux x64
+#   2  wanted       Linux arm64
+#   3  if possible  nothing yet
+# Each job is a bare container of that system (test/system-run.sh): the packages our own hint names and no others, then
+# the server on a virtual screen, the app's window, the app's client with a login, a picture and typing. Not here: a real
+# screen, a graphics card, sound, GNOME and the session manager (test.yml tries those two on Debian testing; by hand,
+# BASE=debian:13 test/linux.sh does on Debian 13).
+# Unsupported systems stay in this file with the reason in their name, and nothing runs them: "if: false". When one brings
+# what was missing, take that line out and see. README's table "Where it runs" names the same systems:
+# tests/test_systems.py holds the two together.
+# Not here for arm64: Arch Linux (it is made for x64 only).
+name: systems
+
+on:
+  push:
+    tags: ["[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].[0-9]+"]     # once for each release, beside it
+  workflow_dispatch:
+
+concurrency:
+  group: systems-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: "the two packages"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0      # the version is the git tag
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - run: uv build --wheel
+      - name: The server's wheel for each processor
+        run: >
+          uv run --no-project python -X warn_default_encoding scripts/bundle_server.py
+          --only manylinux_2_34_x86_64 --only manylinux_2_34_aarch64 dist/*-any.whl
+      - name: The app's, of the same release, or its newest when that one isn't out yet
+        run: |
+          release=$(awk '/^# release /{print $3}' server.lock)
+          for arch in x86_64 aarch64; do
+            get() { uvx --from pip pip download -q --no-deps --only-binary=:all: --python-version 3.12 \
+                      --platform "manylinux_2_34_$arch" -d dist "$1"; }
+            get "rdp-kit-client==$release" || get rdp-kit-client
+          done
+          ls -l dist
+      - uses: actions/upload-artifact@v6
+        with:
+          name: packages
+          path: dist/*manylinux*.whl
+          retention-days: 7
+
+  linux-x64:
+    name: "1 · Linux x64 · ${{ matrix.system }}"
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - &debian12 {system: Debian 12, image: "docker.io/library/debian:12"}
+          - &debian13 {system: Debian 13, image: "docker.io/library/debian:13"}
+          - &testing {system: Debian testing, image: "docker.io/library/debian:testing"}
+          - &ubuntu2204 {system: Ubuntu 22.04, image: "docker.io/library/ubuntu:22.04"}
+          - &ubuntu2404 {system: Ubuntu 24.04, image: "docker.io/library/ubuntu:24.04"}
+          - &ubuntu2604 {system: Ubuntu 26.04, image: "docker.io/library/ubuntu:26.04"}
+          - &ubuntu2610 {system: Ubuntu 26.10, image: "docker.io/library/ubuntu:26.10"}
+          - &fedora44 {system: Fedora 44, image: "registry.fedoraproject.org/fedora:44"}
+          - &fedora45 {system: Fedora 45, image: "registry.fedoraproject.org/fedora:45"}
+          - &rawhide {system: Fedora Rawhide, image: "registry.fedoraproject.org/fedora:rawhide"}
+          - &alma9 {system: AlmaLinux 9, image: "docker.io/library/almalinux:9"}
+          - &alma10 {system: AlmaLinux 10, image: "docker.io/library/almalinux:10"}
+          - &stream10 {system: CentOS Stream 10, image: "quay.io/centos/centos:stream10"}
+          - {system: Arch Linux, image: "docker.io/library/archlinux:latest"}
+    steps: &try
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/download-artifact@v6
+        with:
+          name: packages
+          path: dist/
+      - name: Try our server and our app there
+        env:
+          IMAGE: ${{ matrix.image }}
+          WHEELS: dist
+        run: test/system-run.sh "$IMAGE" out
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ github.job }}-${{ strategy.job-index }}
+          path: out/
+          retention-days: 7
+
+  linux-arm64:
+    name: "2 · Linux arm64 · ${{ matrix.system }}"
+    needs: packages
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [*debian12, *debian13, *testing, *ubuntu2204, *ubuntu2404, *ubuntu2604, *ubuntu2610, *fedora44,
+                  *fedora45, *rawhide, *alma9, *alma10, *stream10]
+    steps: *try
+
+  # ---- unsupported: kept, with the reason, and not run ----
+
+  # The server starts there and its packages are all named, but every connection ends in "SSL_CTX_new failed". It carries its
+  # own OpenSSL, which reads /etc/ssl/openssl.cnf: openSUSE's has a line only the distributions' OpenSSL knows
+  # (rh-allow-sha1-signatures) and config_diagnostics = 1, which makes that an error. Behind it is a second stop, on X11
+  # desktops: the server looks for PAM's service in /etc/pam.d only, and openSUSE keeps login in /usr/lib/pam.d. With both
+  # out of the way the whole test was green on Tumbleweed (tried 2027-01-01).
+  opensuse:
+    name: "unsupported · ${{ matrix.system }}, x64 and arm64 · nobody can connect: our OpenSSL stops at openSUSE's settings"
+    if: false
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {system: openSUSE Leap 16.0, image: "docker.io/opensuse/leap:16.0"}
+          - {system: openSUSE Leap 16.1, image: "docker.io/opensuse/leap:16.1"}
+          - {system: openSUSE Tumbleweed, image: "docker.io/opensuse/tumbleweed:latest"}
+    steps: *try
+
+  linux-riscv64:
+    name: "unsupported · Linux riscv64 · our releases have no server and no app for this processor"
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - run: exit 1     # nothing to try yet
