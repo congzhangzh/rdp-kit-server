@@ -21,7 +21,6 @@ from __future__ import annotations
 import json
 import os
 import plistlib
-import re
 import shlex
 import shutil
 import stat
@@ -364,34 +363,27 @@ def firewall_close() -> None:
     run([macos.SOCKETFILTERFW, "--remove", str(_root(HUB) / PROGRAM)], check=False, quiet=True)
 
 
-def _firewall_on() -> bool:
-    from rdp_kit_server import macos
-
-    return "enabled" in run([macos.SOCKETFILTERFW, "--getglobalstate"], check=False, quiet=True).stdout.lower()
-
-
 def _let_in() -> bool:
-    """Is the hub's program in the firewall's list, and allowed? --getappblocked says "permitted" of every program
-    that isn't in it, and the firewall keeps the others out all the same."""
     from rdp_kit_server import hub_service, macos
 
-    said = run([macos.SOCKETFILTERFW, "--listapps"], check=False, quiet=True)
-    if said.returncode == 0 and "apps" in said.stdout.lower():
-        after = said.stdout.partition(str(_root(HUB) / PROGRAM))[2]
-        return bool(re.match(r"\s*\(\s*allow", after, re.IGNORECASE))
-    return bool((hub_service.info() or {}).get("firewall"))  # macOS doesn't say: what install wrote down
+    known = macos.in_app_firewall(_root(HUB) / PROGRAM)  # None: what install wrote down has to do
+    return bool((hub_service.info() or {}).get("firewall")) if known is None else known
 
 
 def firewall_shut(port: int) -> list[tuple[str, str]]:
     """Why nobody reaches the hub from outside, each with what to do; the words are the product owner's."""
-    if not _firewall_on() or _let_in():
+    from rdp_kit_server import macos
+
+    if not macos.app_firewall_on() or _let_in():
         return []
     return [("The Mac's firewall is on, and nothing was opened in it.", OPEN)]
 
 
 def firewall_words(port: int) -> list[str]:
     """What install says at its end."""
-    if not _firewall_on():
+    from rdp_kit_server import macos
+
+    if not macos.app_firewall_on():
         return ["The Mac's firewall is off, so there is nothing to open in it."]
     shut = firewall_shut(port)
     if not shut:

@@ -114,6 +114,7 @@ def box(request, monkeypatch, tmp_path):
         monkeypatch.setattr(hub_windows, "_command", lambda name="": box.services.get(name, [""])[0])
         monkeypatch.setattr(windows, "networks", lambda address: [("Cafe", "Public"), ("Home", "Private")])
     else:
+        monkeypatch.setattr(macos, "run", box.run)
         monkeypatch.setattr(hub_macos, "DAEMONS", tmp_path / "daemons")
         (tmp_path / "daemons").mkdir()
         monkeypatch.setattr(hub_macos, "caller", lambda *label: {"cwd": "/"})
@@ -346,3 +347,21 @@ def test_a_link_in_the_folder_is_not_kept_on_a_mac(box, monkeypatch, capsys):
     assert "is no ordinary file" in capsys.readouterr().out and not box.on()
     keyboard(monkeypatch, "y")  # and with the key and the list it goes
     assert cli.main(["hub", "uninstall"]) == 0 and nothing_left(box)
+
+
+@pytest.mark.parametrize("line, blocks", [
+    ("", True),
+    ("2 : /Applications/FreeRDP-Shadow.app/Contents/MacOS/freerdp-shadow-cli \n             (Allow", False),
+    ("2 : /Applications/FreeRDP-Shadow.app \n             (Allow", False),
+    ("2 : /Applications/FreeRDP-Shadow.app/Contents/MacOS/freerdp-shadow-cli \n             (Block", True),
+])
+def test_the_servers_own_check_reads_the_list_too(monkeypatch, line, blocks):
+    """As macOS 15 says it: a program that isn't in the list is "permitted", and kept out."""
+    said = {"--getglobalstate": "Firewall is enabled. (State = 1)",
+            "--getappblocked": "Incoming connection to x is permitted.",
+            "--listapps": "Total number of apps = 2 \n1 : /usr/bin/ssh \n             (Allow incoming connections)\n"
+            + (f"{line} incoming connections)\n" if line else "")}
+    monkeypatch.setattr(macos, "run", lambda cmd, **_: subprocess.CompletedProcess(cmd, 0, said[cmd[1]], ""))
+    assert macos.app_firewall_blocks() is blocks
+    said["--listapps"] = ""
+    assert not macos.app_firewall_blocks()  # it doesn't say

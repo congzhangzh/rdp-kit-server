@@ -532,13 +532,25 @@ def doctor(record: rec.Record | None, bundled: Server | None) -> list[Check]:
     return checks
 
 
+def app_firewall_on() -> bool:
+    return "enabled" in run([SOCKETFILTERFW, "--getglobalstate"], check=False, quiet=True).stdout.lower()
+
+
+def in_app_firewall(program: Path) -> bool | None:
+    """Is this program in the firewall's list, and allowed? None: macOS doesn't show the list.
+    --getappblocked says "permitted" of every program that isn't in it, and those are kept out."""
+    said = run([SOCKETFILTERFW, "--listapps"], check=False, quiet=True)
+    if said.returncode != 0 or "number of apps" not in said.stdout:
+        return None
+    # "1 : <path> \n             (Allow incoming connections)"; a program in an app may stand there as the app
+    listed = dict(re.findall(r"^\d+ : (.+?) *\n *\((\w+)", said.stdout, re.MULTILINE))
+    return any(listed.get(str(path)) == "Allow"
+               for path in (program, *(up for up in program.parents if up.suffix == ".app")))
+
+
 def app_firewall_blocks() -> bool:
     """The Application Firewall is on and the server isn't allowed through it."""
-    state = run([SOCKETFILTERFW, "--getglobalstate"], check=False, quiet=True).stdout
-    if "enabled" not in state.lower():
-        return False
-    out = run([SOCKETFILTERFW, "--getappblocked", str(SERVER_BINARY)], check=False, quiet=True)
-    return "permitted" not in (out.stdout + out.stderr).lower()
+    return app_firewall_on() and in_app_firewall(SERVER_BINARY) is False
 
 
 def _app_version() -> str | None:
