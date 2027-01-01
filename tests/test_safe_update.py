@@ -90,8 +90,9 @@ def test_a_dry_run_changes_nothing_and_says_what_an_update_would(box, mode):
     assert "The version you have now is kept: `" in text and "rollback` brings it back." in text
     assert "/gfx-av1:off" in text and ("+ExecStart=" in text)
     assert "listening on: 127.0.0.1:3388 -> 192.0.2.5:3388" in text and "UDP: off -> on" in text
-    assert ("video: HEVC up to 4:4:4, 10-bit; AV1 up to 4:4:4 (8-bit only); AV2 up to 4:4:4 (8-bit only) -> "
-            "HEVC up to 4:4:4, 10-bit; AV1 off; AV2 up to 4:4:4 (8-bit only)") in text
+    depth = "(8-bit, or 10-bit when the app asks for it by name)"
+    assert (f"video: HEVC up to 4:4:4, 10-bit; AV1 up to 4:4:4 {depth}; AV2 up to 4:4:4 {depth} -> "
+            f"HEVC up to 4:4:4, 10-bit; AV1 off; AV2 up to 4:4:4 {depth}") in text
     assert previous.UNTOUCHED in text and previous.DRY_NOW in text
     assert "would bring back FreeRDP 20261130.6 (kit k7), as it is now." in text
 

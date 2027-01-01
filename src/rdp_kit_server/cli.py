@@ -579,7 +579,8 @@ def add_switches(parser: argparse.ArgumentParser, with_help: bool) -> None:
         elif codec == "h264" and sys.platform.startswith("linux"):
             metavar, text = "COLOUR", f"offer {name} (on by default)"
         else:
-            metavar, text = "COLOUR", (f"offer {name} (on by default), up to COLOUR (420 or 444; 8-bit only); "
+            metavar, text = "COLOUR", (f"offer {name} (on by default), up to COLOUR (420 or 444; "
+                                       f"{codecs.BY_NAME_BITS if codec in codecs.BY_NAME else '8-bit only'}); "
                                        "without a value: " + ("4:2:0 (see the hint at 444)" if codec == "h264"
                                                               else "the most this server can do"))
         pair.add_argument(f"--enable-{codec}", dest=codec, nargs="?", const="", default=None,
