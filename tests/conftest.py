@@ -47,7 +47,7 @@ def no_real_session_manager_folders(monkeypatch, tmp_path_factory):
 def no_real_session_hub(monkeypatch, tmp_path_factory):
     """No test ever reaches a real hub or a real helper: uninstall removes both (hub.py), and a computer where
     these tests run may be in a hub itself."""
-    from rdp_kit_server import hub, hub_windows
+    from rdp_kit_server import hub, hub_macos, hub_windows
     from rdp_kit_server import record as rec
 
     root = tmp_path_factory.mktemp("hub")
@@ -55,6 +55,8 @@ def no_real_session_hub(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(hub, "STATE", root / "rdp-kit-hub")
     if sys.platform == "win32":
         monkeypatch.setattr(hub_windows, "top", lambda: root / "program")
+    if sys.platform == "darwin":
+        monkeypatch.setattr(hub_macos, "top", lambda: root / "program")
     monkeypatch.setattr(hub, "_base", lambda scope: root / "system" if scope == "system" else rec.user_dir())
 
 

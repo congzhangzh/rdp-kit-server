@@ -65,6 +65,11 @@ def make_folder() -> None:
         quiet=True)
 
 
+def caller() -> dict:
+    """For subprocess: the program's own commands run as the administrator who asks."""
+    return {}
+
+
 def _sc(*args: str, check: bool = True) -> subprocess.CompletedProcess:
     return run(["sc.exe", *args], check=check, quiet=True)
 
