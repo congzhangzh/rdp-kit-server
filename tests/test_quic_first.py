@@ -15,7 +15,7 @@ import pytest
 from test_udp import box, linux_only  # noqa: F401 - the fixture
 from test_webtransport import _link_store
 
-from rdp_kit_server import cli
+from rdp_kit_server import cli, desktop
 from rdp_kit_server import listen as lis
 from rdp_kit_server import prestart as pre
 from rdp_kit_server import quic as qc
@@ -41,6 +41,7 @@ def host(box, monkeypatch):  # noqa: F811
     monkeypatch.setattr(linux, "PROC_NET_UNIX", box.tmp / "net-unix")
     box.me, box.desktop = getpass.getuser(), [True]
     monkeypatch.setattr(pre, "desktop_runs", lambda uid: box.desktop[0])
+    monkeypatch.setattr(desktop, "to_install", lambda tool: [])  # one is installed, whatever this computer has
 
     def install(**what):
         what.setdefault("listen", None)
@@ -292,8 +293,6 @@ def test_link_says_nothing_of_a_desktop_while_its_server_is_up(host):
 
 
 def test_link_without_any_desktop_names_the_headless_install(host, monkeypatch):
-    from rdp_kit_server import desktop
-
     record = host.linux.install("user-unit", None, host.server, listen=MESH)
     host.desktop[0] = False
     monkeypatch.setattr(desktop, "none_installed", lambda: True)
