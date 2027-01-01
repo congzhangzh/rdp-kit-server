@@ -45,7 +45,7 @@ Tested on 2027-01-01 (Windows and macOS on 2026-12-31) with the server and the a
 | AlmaLinux 10, CentOS Stream 10 | ✅ | – | |
 | AlmaLinux 9 | ✅ | – | Its own GNOME, 40, is too old: you would see the picture, but couldn't type or click. GNOME 45 or newer is needed |
 | Arch Linux | ✅ | – | From 20270101.2: before it, `install` doesn't name the packages for Arch. Arch is made for x86_64 only |
-| openSUSE Leap 16.0, openSUSE Leap 16.1, openSUSE Tumbleweed | ✅ | – | Needs a release newer than 20270101.2: with an older server nobody can connect |
+| openSUSE Leap 16.0, openSUSE Leap 16.1, openSUSE Tumbleweed | ✅ | – | From 20270101.3: with an older server nobody can connect |
 | Windows Server 2025 | ✅ | – | Install, login, a session and removal, on GitHub's machines. Not on a PC with a screen of its own |
 | Windows 11 | – | ✅ | Install, login, a session and removal, on GitHub's machines. Not on a PC with a screen of its own |
 | macOS 15 | ⛔ | ✅ | Apple silicon only: there is no server for Intel Macs. On GitHub's machines: install, removal, another user refused, and a session with the login off. Not tested: the owner's own login, and a Mac with a screen of its own |
@@ -389,7 +389,7 @@ It removes exactly what install added (it kept a record), nothing else.
 | AlmaLinux 10, CentOS Stream 10 | ✅ | – | |
 | AlmaLinux 9 | ✅ | – | 系统自带的 GNOME 40 太旧：能看到画面，但不能打字和点击。需要 GNOME 45 或更新 |
 | Arch Linux | ✅ | – | 从 20270101.2 起：更早的版本里，`install` 不会列出 Arch 的软件包。Arch 只有 x86_64 版 |
-| openSUSE Leap 16.0, openSUSE Leap 16.1, openSUSE Tumbleweed | ✅ | – | 需要比 20270101.2 更新的版本：用更早的服务器，没有人能连上 |
+| openSUSE Leap 16.0, openSUSE Leap 16.1, openSUSE Tumbleweed | ✅ | – | 从 20270101.3 起：用更早的服务器，没有人能连上 |
 | Windows Server 2025 | ✅ | – | 在 GitHub 的机器上测试了安装、登录、会话和卸载。没有在带显示器的真实电脑上测试 |
 | Windows 11 | – | ✅ | 在 GitHub 的机器上测试了安装、登录、会话和卸载。没有在带显示器的真实电脑上测试 |
 | macOS 15 | ⛔ | ✅ | 只支持 Apple 芯片：没有给 Intel Mac 的服务器。在 GitHub 的机器上测试了安装、卸载、拒绝其他用户，以及关闭登录验证的会话。没有测试：主人自己的登录，以及带显示器的真实 Mac |
@@ -557,7 +557,7 @@ uvx rdp-kit-server uninstall
 | AlmaLinux 10, CentOS Stream 10 | ✅ | – | |
 | AlmaLinux 9 | ✅ | – | 標準の GNOME 40 は古すぎます：画面は見えますが、入力もクリックもできません。GNOME 45 以降が必要です |
 | Arch Linux | ✅ | – | 20270101.2 から：それより前の `install` は Arch のパッケージ名を示しません。Arch は x86_64 版だけです |
-| openSUSE Leap 16.0, openSUSE Leap 16.1, openSUSE Tumbleweed | ✅ | – | 20270101.2 より新しいリリースが必要です：それより前のサーバーには、だれも接続できません |
+| openSUSE Leap 16.0, openSUSE Leap 16.1, openSUSE Tumbleweed | ✅ | – | 20270101.3 から：それより前のサーバーには、だれも接続できません |
 | Windows Server 2025 | ✅ | – | GitHub のマシンで、インストール、ログイン、セッション、削除をテスト。画面のある実際の PC では未テスト |
 | Windows 11 | – | ✅ | GitHub のマシンで、インストール、ログイン、セッション、削除をテスト。画面のある実際の PC では未テスト |
 | macOS 15 | ⛔ | ✅ | Apple シリコンのみ：Intel Mac 用のサーバーはありません。GitHub のマシンで、インストール、削除、ほかのユーザーの拒否と、ログインなしのセッションをテスト。未テスト：持ち主自身のログインと、画面のある実際の Mac |
@@ -731,7 +731,7 @@ Testé le 2027-01-01 (Windows et macOS le 2026-12-31) avec le serveur et l’app
 | AlmaLinux 10, CentOS Stream 10 | ✅ | – | |
 | AlmaLinux 9 | ✅ | – | Son propre GNOME, 40, est trop ancien : vous verriez l’image, sans pouvoir taper ni cliquer. Il faut GNOME 45 ou plus récent |
 | Arch Linux | ✅ | – | À partir de 20270101.2 : avant, `install` ne nomme pas les paquets pour Arch. Arch n’existe que pour x86_64 |
-| openSUSE Leap 16.0, openSUSE Leap 16.1, openSUSE Tumbleweed | ✅ | – | Il faut une version plus récente que 20270101.2 : avec un serveur plus ancien, personne ne peut se connecter |
+| openSUSE Leap 16.0, openSUSE Leap 16.1, openSUSE Tumbleweed | ✅ | – | À partir de 20270101.3 : avec un serveur plus ancien, personne ne peut se connecter |
 | Windows Server 2025 | ✅ | – | Installation, connexion, session et retrait, sur les machines de GitHub. Pas sur un PC avec son propre écran |
 | Windows 11 | – | ✅ | Installation, connexion, session et retrait, sur les machines de GitHub. Pas sur un PC avec son propre écran |
 | macOS 15 | ⛔ | ✅ | Puces Apple seulement : il n’y a pas de serveur pour les Mac Intel. Sur les machines de GitHub : installation, retrait, refus d’un autre utilisateur, et une session sans mot de passe. Non testé : la connexion du propriétaire lui-même, et un Mac avec son propre écran |
