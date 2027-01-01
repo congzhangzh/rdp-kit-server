@@ -120,7 +120,7 @@ administrators can read the server's certificates. Windows Firewall usually keep
 Windows treats your network as public, install and `doctor` say so, and how to change it. If the Mac's own firewall
 is on, the same switch lets the server in. *On the Mac we haven't tried this yet.*
 
-## Reach it by an ID, through a hub of your own (Linux, a preview)
+## Reach it by an ID, through a hub of your own (a preview)
 
 No VPN, no address to remember and no router settings at the computer you reach. One of your Linux
 computers runs the hub; the others must be able to reach its port 3395 (behind a router at home,
@@ -137,6 +137,10 @@ uvx rdp-kit-server hub join <hub> <code>       # on the computer to be reached, 
 uvx rdp-kit-client hub join <hub> <code>       # where you sit, once
 uvx rdp-kit-client hub connect <ID or name>
 ```
+
+The hub and the computer you reach need Linux for now. Where you sit, it can be Linux, a Mac or
+Windows. On Windows, type the commands with `uvx` as they stand here, in Windows Terminal or
+PowerShell.
 
 `<hub>` is the address of the hub's computer. Each code lets one device in, once, within 10 minutes.
 Every device gets an ID of nine digits that stays the same; a name is optional (`hub name`). `hub list`
@@ -366,7 +370,7 @@ UDP 不能穿过 SSH 隧道，所以网页只在浏览器能通过 UDP 到达的
 
 在 **Windows 和 macOS** 上，用同一条命令打开 QUIC，浏览器从第一次起就能直接连接。上面说的会话管理器、预启动名单，以及第一次连接要走 TCP 或网关，都只适用于 Linux。install 快结束时会打印一个现成的链接：在另一台电脑的浏览器里打开它就行。想再看一次：Windows 上在管理员 PowerShell 里运行 `uvx rdp-kit-server link`，Mac 上运行 `sudo uvx rdp-kit-server link`，因为只有管理员能读取服务器的证书。Windows 防火墙通常会挡住其他电脑：在 install 命令后加上 `--open-firewall`，它就会在那个端口上放行 TCP 和 UDP，只限专用网络和域网络。如果 Windows 把你的网络当作公用网络，install 和 `doctor` 会指出来，并说明怎样更改。如果 Mac 自带的防火墙开着，同一个开关会让它放行服务器。*在 Mac 上我们还没有试过。*
 
-## 用 ID 连接，通过你自己的 hub（Linux，预览版）
+## 用 ID 连接，通过你自己的 hub（预览版）
 
 不需要 VPN，不用记地址，被连接的电脑也不用改路由器设置。你的一台 Linux 电脑运行 hub（中转站），其他设备必须能访问它的端口 3395（如果它在家用路由器后面，请在那里开放这一个端口，UDP 和 TCP 都要）。网络允许时，两台电脑直接相连；不允许时，由 hub 转发，内容全程加密。不允许 UDP 的网络也可以用，走 TCP。
 
@@ -379,6 +383,8 @@ uvx rdp-kit-server hub join <hub> <code>       # 在被连接的电脑上，先�
 uvx rdp-kit-client hub join <hub> <code>       # 在你使用的电脑上，只需一次
 uvx rdp-kit-client hub connect <ID or name>
 ```
+
+hub 和被连接的电脑目前需要 Linux。你使用的电脑可以是 Linux、Mac 或 Windows。在 Windows 上，请在 Windows Terminal 或 PowerShell 中照这里的写法输入命令，带上 `uvx`。
 
 `<hub>` 是 hub 电脑的地址。每个邀请码只能让一台设备加入一次，10 分钟内有效。每台设备得到一个固定不变的九位数字 ID；名称可有可无（`hub name`）。在 hub 电脑上，`hub list` 列出所有设备，`hub remove <ID or name>` 取消一台设备的访问权。在被连接的电脑上，`join` 会添加一个服务 `rdp-kit-hub`，由它保持与 hub 的连接；`hub leave` 会把它删除，`uninstall` 也会。邀请码只给你信任的人：加入的人能看到这个 hub 里所有电脑的名称，也能到达它们的登录界面，那里的锁就是你的密码。
 
@@ -504,7 +510,7 @@ UDPはSSHトンネルを通らないので、ページがWebTransportを使う�
 
 **WindowsとmacOS**でも同じコマンドでQUICが有効になり、ブラウザーは最初から直接つながります。上で説明したセッションマネージャー、事前起動の一覧、最初の接続がTCPやゲートウェイを通ることは、Linuxだけの話です。installは終わり近くに、そのまま使えるリンクを表示します。別のコンピューターのブラウザーで開いてください。もう一度見るには、Windowsでは管理者のPowerShellで`uvx rdp-kit-server link`を、Macでは`sudo uvx rdp-kit-server link`を実行します。サーバーの証明書を読めるのは管理者だけだからです。Windowsファイアウォールは、ふつうほかのコンピューターからの接続を止めます。installのコマンドに`--open-firewall`を付けると、そのポートのTCPとUDPを、プライベートネットワークとドメインネットワークに限って通します。Windowsがネットワークをパブリックとして扱っている場合は、installと`doctor`がそれを知らせ、変更のしかたを示します。Mac自身のファイアウォールがオンのときは、同じスイッチでサーバーが許可されます。*Macではまだ試していません。*
 
-## ID で接続する：自分のハブを通して（Linux、プレビュー版）
+## ID で接続する：自分のハブを通して（プレビュー版）
 
 VPN も、アドレスを覚えることも、接続先のコンピューター側でのルーター設定も要りません。Linux コンピューターの 1 台でハブを動かします。ほかの機器から、そのポート 3395 に届く必要があります（家庭用ルーターの内側にある場合は、そこでこのポートを 1 つだけ、UDP と TCP の両方で開けます）。ネットワークが許せば 2 台は直接つながり、許さなければハブが中継します。中身はずっと暗号化されたままです。UDP を通さないネットワークでも、TCP で使えます。
 
@@ -517,6 +523,8 @@ uvx rdp-kit-server hub join <hub> <code>       # 接続先のコンピュータ�
 uvx rdp-kit-client hub join <hub> <code>       # 手元のコンピューターで、1 回だけ
 uvx rdp-kit-client hub connect <ID or name>
 ```
+
+ハブと接続先のコンピューターには、今のところ Linux が必要です。手元のコンピューターは Linux、Mac、Windows のどれでもかまいません。Windows では、Windows Terminal か PowerShell で、ここに書かれているとおり `uvx` を付けて入力してください。
 
 `<hub>` はハブのコンピューターのアドレスです。招待コード 1 つで参加できるのは 1 台、1 回だけで、有効時間は 10 分です。各機器には変わらない 9 桁の ID が付きます。名前は任意です（`hub name`）。ハブのコンピューターでは、`hub list` で機器の一覧を表示し、`hub remove <ID or name>` で 1 台のアクセスを終わらせます。接続先のコンピューターでは、`join` がサービス `rdp-kit-hub` を 1 つ追加し、ハブとの接続を保ちます。`hub leave` で取り除かれ、`uninstall` でも取り除かれます。招待コードは信頼できる人にだけ渡してください。参加した人には、このハブのすべてのコンピューターの名前が見え、そのログイン画面まで届きます。そこを守るのはあなたのパスワードです。
 
@@ -696,7 +704,7 @@ il laisse entrer TCP et UDP sur ce port, sur les réseaux privés et de domaine 
 comme public, install et `doctor` le signalent et disent comment le changer. Si le pare-feu du Mac est actif, la même option
 laisse entrer le serveur. *Sur Mac, nous ne l'avons pas encore essayé.*
 
-## S'y connecter par un ID, à travers votre propre hub (Linux, version préliminaire)
+## S'y connecter par un ID, à travers votre propre hub (version préliminaire)
 
 Pas de VPN, pas d'adresse à retenir, aucun réglage de routeur du côté de l'ordinateur à joindre. Un de vos ordinateurs Linux fait tourner le hub ; les autres doivent pouvoir atteindre son port 3395 (derrière un routeur à la maison, ouvrez-y ce seul port, en UDP et en TCP). Quand leurs réseaux le permettent, les deux ordinateurs se parlent directement ; sinon le hub transporte tout, chiffré de bout en bout. Un réseau qui bloque l'UDP convient aussi, en TCP.
 
@@ -709,6 +717,8 @@ uvx rdp-kit-server hub join <hub> <code>       # sur l'ordinateur à joindre, ap
 uvx rdp-kit-client hub join <hub> <code>       # là où vous êtes, une seule fois
 uvx rdp-kit-client hub connect <ID or name>
 ```
+
+Le hub et l'ordinateur à joindre doivent pour l'instant être sous Linux. Là où vous êtes, ce peut être Linux, un Mac ou Windows. Sous Windows, tapez les commandes telles quelles, avec `uvx`, dans Windows Terminal ou PowerShell.
 
 `<hub>` est l'adresse de l'ordinateur du hub. Chaque code fait entrer un seul appareil, une seule fois, dans les 10 minutes. Chaque appareil reçoit un ID de neuf chiffres qui ne change pas ; le nom est facultatif (`hub name`). Sur l'ordinateur du hub, `hub list` montre les appareils et `hub remove <ID or name>` met fin à l'accès de l'un d'eux. Sur l'ordinateur à joindre, `join` ajoute un seul service, `rdp-kit-hub`, qui garde la liaison avec le hub ; `hub leave` le retire, et `uninstall` aussi. Ne donnez un code qu'à des personnes de confiance : qui est entré voit les noms de tous les ordinateurs du hub et arrive jusqu'à leur écran de connexion, où votre mot de passe est le verrou.
 
