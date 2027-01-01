@@ -28,9 +28,10 @@ class Windows:
     def __init__(self):
         self.services = {}  # name: [command, state]
         self.rules = []
+        self.off = []
         self.closed = []
 
-    def run(self, cmd, check=True, quiet=False):
+    def run(self, cmd, check=True, quiet=False, timeout=None):
         code, out = 0, ""
         if cmd[0] == "sc.exe":
             its = self.services.get(cmd[2])
@@ -49,6 +50,8 @@ class Windows:
                 out = f"\nSERVICE_NAME: {cmd[2]}\n  TYPE : 10 OWN\n  STATE : {its[1]} X\n"
         elif cmd[0] == "icacls.exe":
             self.closed.append(cmd[1:])
+        elif cmd[0] == "powershell.exe":
+            out = "\n".join(self.off)
         elif cmd[:3] == ["netsh", "advfirewall", "firewall"]:
             if cmd[3] == "delete":
                 self.rules = []
@@ -281,6 +284,17 @@ def test_no_firewall_rule_without_a_yes(box, monkeypatch, capsys):
     assert cli.main(["hub", "uninstall"]) == 0 and nothing_left(box)
     if box.kind == "mac":
         assert box.allowed[-1] == "--remove"
+
+
+def test_windows_firewall_that_is_off_keeps_nobody_out(box, capsys):
+    if box.kind == "mac":
+        pytest.skip("Windows only")
+    box.off = ["Domain", "Private", "Public"]
+    cli.main(["hub", "install"])
+    assert "Windows' firewall" not in capsys.readouterr().out and not svc.checks()[1:]
+    box.off = ["Public"]  # the network at home is still guarded, the one of the cafe isn't
+    shut, = svc.checks()[1:]
+    assert "can't reach this hub yet" in shut.text
 
 
 def test_a_hub_from_the_terminal_comes_along(box):
