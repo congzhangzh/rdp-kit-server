@@ -78,6 +78,9 @@ jobs:
           - &alma9 {system: AlmaLinux 9, image: "docker.io/library/almalinux:9"}
           - &alma10 {system: AlmaLinux 10, image: "docker.io/library/almalinux:10"}
           - &stream10 {system: CentOS Stream 10, image: "quay.io/centos/centos:stream10"}
+          - &leap160 {system: openSUSE Leap 16.0, image: "docker.io/opensuse/leap:16.0"}
+          - &leap161 {system: openSUSE Leap 16.1, image: "docker.io/opensuse/leap:16.1"}
+          - &tumbleweed {system: openSUSE Tumbleweed, image: "docker.io/opensuse/tumbleweed:latest"}
           - {system: Arch Linux, image: "docker.io/library/archlinux:latest"}
     steps: &try
       - uses: actions/checkout@v5
@@ -109,30 +112,10 @@ jobs:
       fail-fast: false
       matrix:
         include: [*debian12, *debian13, *testing, *ubuntu2204, *ubuntu2404, *ubuntu2604, *ubuntu2610, *fedora44,
-                  *fedora45, *rawhide, *alma9, *alma10, *stream10]
+                  *fedora45, *rawhide, *alma9, *alma10, *stream10, *leap160, *leap161, *tumbleweed]
     steps: *try
 
   # ---- unsupported: kept, with the reason, and not run ----
-
-  # The server starts there and its packages are all named, but every connection ends in "SSL_CTX_new failed". It carries its
-  # own OpenSSL, which reads /etc/ssl/openssl.cnf: openSUSE's has a line only the distributions' OpenSSL knows
-  # (rh-allow-sha1-signatures) and config_diagnostics = 1, which makes that an error. Behind it is a second stop, on X11
-  # desktops: the server looks for PAM's service in /etc/pam.d only, and openSUSE keeps login in /usr/lib/pam.d. With both
-  # out of the way the whole test was green on Tumbleweed (tried 2027-01-01).
-  opensuse:
-    name: "unsupported · ${{ matrix.system }}, x64 and arm64 · nobody can connect: our OpenSSL stops at openSUSE's settings"
-    if: false
-    needs: packages
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {system: openSUSE Leap 16.0, image: "docker.io/opensuse/leap:16.0"}
-          - {system: openSUSE Leap 16.1, image: "docker.io/opensuse/leap:16.1"}
-          - {system: openSUSE Tumbleweed, image: "docker.io/opensuse/tumbleweed:latest"}
-    steps: *try
 
   linux-riscv64:
     name: "unsupported · Linux riscv64 · our releases have no server and no app for this processor"
