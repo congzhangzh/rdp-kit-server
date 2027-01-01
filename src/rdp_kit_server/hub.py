@@ -14,7 +14,7 @@ runs before one of these commands.
 
 The helper follows the server: beside the session manager it is a system unit (somebody may connect before
 anybody is logged in), beside a user-unit server a user unit, which needs no root. On Windows it is a
-service (hub_windows.py), on macOS a LaunchDaemon (hub_macos.py); the hub itself runs on Linux only for now.
+service (hub_windows.py), on macOS a LaunchDaemon (hub_macos.py).
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -43,8 +44,6 @@ PORT = 3395
 OURS = f"{TOOL} hub"
 STATE = Path("/var/lib/rdp-kit-hub")  # StateDirectory= of the system unit
 NONE_HERE = "this version of rdp-kit-server has no session hub for this computer."
-NO_HUB_HERE = ("the hub itself runs on a Linux computer for now. This computer can join one: "
-               f"{OURS} join <hub> <code>")
 TOO_OLD = "This server version has no session hub"  # after a rollback to one from before it
 TRUST = ("Whoever uses this code sees the names of all computers of this hub. Give it only to people you trust: "
          "they reach the login of every computer, and your password is the lock there.")
@@ -86,13 +85,6 @@ def _bundled() -> Path:
     if not program.exists():
         raise Stop(NONE_HERE)
     return program
-
-
-def _hub_program() -> Path:
-    """The same, for a hub that runs here."""
-    if _keeper():
-        raise Stop(NO_HUB_HERE)
-    return _bundled()
 
 
 def _scope(mode: str) -> str:
@@ -173,11 +165,16 @@ def place(text: str, usual: int = PORT) -> tuple[str, int]:
 
 def _lock(folder: Path) -> int | None:
     """Held by the running hub, also after it became the C program; None: one runs already."""
-    import fcntl  # not on Windows
-
-    fd = os.open(folder / "running", os.O_CREAT | os.O_RDWR | os.O_CLOEXEC, 0o600)
+    fd = os.open(folder / "running", os.O_CREAT | os.O_RDWR, 0o600)  # no child gets it unless told so
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if sys.platform == "win32":
+            import msvcrt
+
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         os.close(fd)
         return None
@@ -191,7 +188,9 @@ def _service():
 
 
 def default_bind() -> str:
-    return "::" if Path("/proc/net/if_inet6").exists() else "0.0.0.0"
+    if sys.platform.startswith("linux"):
+        return "::" if Path("/proc/net/if_inet6").exists() else "0.0.0.0"
+    return "::" if socket.has_dualstack_ipv6() else "0.0.0.0"
 
 
 def _runs_already() -> int | None:
@@ -204,12 +203,14 @@ def _runs_already() -> int | None:
 
 
 def cmd_start(args) -> int:
-    program, folder = _hub_program(), _register()
+    program, folder = _bundled(), _register()
     if (code := _runs_already()) is not None:
         return code
     port = PORT if args.port is None else args.port
     folder.mkdir(parents=True, exist_ok=True)
     folder.chmod(0o700)
+    if sys.platform == "win32":  # chmod says nothing there
+        _keeper().close(folder, _keeper().me())
     if not (folder / "line.key").exists():
         run([str(program), "key", str(folder)], quiet=True)
     lock = _lock(folder)
@@ -228,8 +229,16 @@ def cmd_start(args) -> int:
     say(f"                                   or: {OURS} invite app")
     say(f"             or a browser, with a link: {OURS} invite web <this computer's address>")
     sys.stdout.flush()
-    os.execv(program, [str(program), "--ours", OURS, "hub", str(folder), args.bind or default_bind(), str(port)])
-    return 1  # not reached
+    words = [str(program), "--ours", OURS, "hub", str(folder), args.bind or default_bind(), str(port)]
+    if sys.platform != "win32":
+        os.execv(program, words)
+        return 1  # not reached
+    child = subprocess.Popen(words)  # Windows has no exec: the terminal would take this hub for ended
+    while True:
+        try:
+            return child.wait()
+        except KeyboardInterrupt:  # the hub got the same Ctrl-C
+            pass
 
 
 READS = "read the hub's key and list, which only its service and administrators may"
@@ -239,7 +248,7 @@ def _at_hub(what: str, *more: str) -> subprocess.CompletedProcess:
     """A command on the hub that is here: the installed one, or this user's own."""
     if _service().info():
         return _service().call(what, *more)
-    return run([str(_hub_program()), what, str(_own_hub()), *more], check=False)
+    return run([str(_bundled()), what, str(_own_hub()), *more], check=False)
 
 
 def _own_hub() -> Path:
@@ -250,7 +259,7 @@ def _own_hub() -> Path:
 
 
 def cmd_invite(args) -> int:
-    _hub_program()
+    _bundled()
     installed = _service().info()
     if not installed:
         _own_hub()
@@ -311,7 +320,7 @@ def _invite_web(args) -> int:
 
 
 def cmd_list(args) -> int:
-    program = _hub_program()
+    program = _bundled()
     if not _service().info():
         return subprocess.call([str(program), "devices", str(_own_hub())])
     if (code := _service().as_root(["list"], READS)) is not None:
@@ -323,7 +332,7 @@ def cmd_list(args) -> int:
 
 def cmd_remove(args) -> int:
     what = " ".join(args.device)
-    program = _hub_program()
+    program = _bundled()
     if _service().info():
         if (code := _service().as_root(["remove", *args.device], "take that device off the hub's list")) is not None:
             return code
@@ -587,7 +596,7 @@ def uninstall() -> tuple[int, bool]:
     if _service().info():
         say(f"The session hub on this computer stays, with its key and its list. To remove it too: {OURS} uninstall")
         had = True
-    elif not _keeper() and register.exists():
+    elif register.exists():
         lock = _lock(register)
         if lock is None:
             raise Stop("your hub runs on this computer: close it first (Ctrl-C in its window)")
@@ -625,8 +634,9 @@ def follow(mode: str) -> None:
 
 
 def service_follows(mode: str) -> None:
-    """After an update or a rollback, not after a plain install: an installed hub takes the version the server has."""
-    if _keeper() or not _service().info():
+    """After an update or a rollback, on Linux not after a plain install: an installed hub takes the version the
+    server has."""
+    if not _service().info():
         return
     record = _record(_scope(mode))
     _service().follow(_installed(_scope(mode)), record.tool_version if record else "?")
@@ -634,7 +644,9 @@ def service_follows(mode: str) -> None:
 
 def breaks(server: Path | None = None) -> str:
     """What an update or a rollback (to this server) says before it: '' when no installed hub starts again."""
-    return _service().BREAKS if _service().starts_again(server / "bin" / NAME if server else None) else ""
+    keeper = _keeper()
+    program = server and (server / keeper.PROGRAM if keeper else server / "bin" / NAME)
+    return _service().BREAKS if _service().starts_again(program) else ""
 
 
 def checks() -> list[Check]:

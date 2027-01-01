@@ -1095,6 +1095,7 @@ def _do(args) -> int:
                                    quic=quic_asked(args), web_origins=web_asked(args), web_host=web_host_asked(args),
                                    **({"camera": args.camera} if sys.platform == "win32" else {}))
                 _hub().follow(args.mode)
+                _hub().service_follows(args.mode)  # an update is a plain install here
                 if quic_asked(args):  # with the rights to read the certificates: the link itself, now
                     lines, shown = p.link_after_install(record, args.for_user or "")
                     for line in lines:
