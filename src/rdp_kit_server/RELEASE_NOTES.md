@@ -6,6 +6,11 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20270101.1
+
+- With several users on one computer, the app can connect over QUIC from the first connection after a logout: after a login over QUIC it holds a random ticket for the next time. The app needs this version too. A user's very first connection still goes over TCP.
+- How to update to this version: `uvx rdp-kit-server update`, or `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20261231.4
 
 - `hub invite web <address>`: a link that lets one browser into your hub, once, within 10 minutes. After it, the web page shows your computers and connects to them through the hub. The hub needs this version, the computers you reach don't.
