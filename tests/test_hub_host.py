@@ -74,6 +74,7 @@ class Windows:
 
 class AMac(Mac):
     firewall = "disabled"
+    silent = 0
 
     def __init__(self, root):
         super().__init__(root)
@@ -82,9 +83,11 @@ class AMac(Mac):
     def run(self, cmd, check=True, quiet=False):
         if cmd[0] != macos.SOCKETFILTERFW:
             return super().run(cmd, check, quiet)
-        if cmd[1] == "--getappblocked":
-            said = "permitted" if self.allowed[-1:] == ["--unblockapp"] else "not part of the firewall"
-            return subprocess.CompletedProcess(cmd, 0, f"The app is {said}", "")
+        if cmd[1] == "--listapps":
+            own = f"2 : {svc.OPT}/freerdp-session-hub \n             (Allow incoming connections)\n"
+            return subprocess.CompletedProcess(cmd, self.silent, "" if self.silent else (
+                "Total number of apps = 2 \n1 : /Applications/Other.app \n             (Allow incoming connections)\n"
+                + (own if self.allowed[-1:] == ["--unblockapp"] else "")), "")
         if cmd[1] != "--getglobalstate":
             self.allowed.append(cmd[1])
         return subprocess.CompletedProcess(cmd, 0, f"Firewall is {self.firewall}.", "")
@@ -282,6 +285,8 @@ def test_no_firewall_rule_without_a_yes(box, monkeypatch, capsys):
             {"localport=3400", "protocol=UDP", "protocol=TCP"}
     else:
         assert box.allowed == ["--add", "--unblockapp"]
+    assert not any(shut in c.text for c in svc.checks())
+    box.silent = 1  # a Mac that doesn't show its list: what install wrote down counts
     assert not any(shut in c.text for c in svc.checks())
     keyboard(monkeypatch, "y")
     assert cli.main(["hub", "uninstall"]) == 0 and nothing_left(box)

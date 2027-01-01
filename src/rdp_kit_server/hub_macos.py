@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import plistlib
+import re
 import shlex
 import shutil
 import stat
@@ -369,14 +370,21 @@ def _firewall_on() -> bool:
     return "enabled" in run([macos.SOCKETFILTERFW, "--getglobalstate"], check=False, quiet=True).stdout.lower()
 
 
+def _let_in() -> bool:
+    """Is the hub's program in the firewall's list, and allowed? --getappblocked says "permitted" of every program
+    that isn't in it, and the firewall keeps the others out all the same."""
+    from rdp_kit_server import hub_service, macos
+
+    said = run([macos.SOCKETFILTERFW, "--listapps"], check=False, quiet=True)
+    if said.returncode == 0 and "apps" in said.stdout.lower():
+        after = said.stdout.partition(str(_root(HUB) / PROGRAM))[2]
+        return bool(re.match(r"\s*\(\s*allow", after, re.IGNORECASE))
+    return bool((hub_service.info() or {}).get("firewall"))  # macOS doesn't say: what install wrote down
+
+
 def firewall_shut(port: int) -> list[tuple[str, str]]:
     """Why nobody reaches the hub from outside, each with what to do; the words are the product owner's."""
-    from rdp_kit_server import macos
-
-    if not _firewall_on():
-        return []
-    said = run([macos.SOCKETFILTERFW, "--getappblocked", str(_root(HUB) / PROGRAM)], check=False, quiet=True)
-    if "permitted" in (said.stdout + said.stderr).lower():
+    if not _firewall_on() or _let_in():
         return []
     return [("The Mac's firewall is on, and nothing was opened in it.", OPEN)]
 
