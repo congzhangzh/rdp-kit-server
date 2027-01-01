@@ -116,7 +116,10 @@ def test_join(mac, capsys):
                                                "127.0.0.1", "3388"]
     assert mac.addresses == ["127.0.0.1", *hub_macos.ADDRESSES]
     assert "UserName" not in mac.loaded[hub_macos.ADDRESSES_LABEL]  # root adds the addresses, and only that
-    assert mac.given == [("data", 452)]
+    assert mac.given == [("data", 452), ("log.txt", 452)]
+    log = helper["StandardOutPath"]
+    assert log == helper["StandardErrorPath"] == str(hub_macos.folder().parent / "log.txt")  # not in the helper's folder
+    assert hub_macos._log().stat().st_mode & 0o777 == 0o600
     assert hub_macos.folder().stat().st_mode & 0o777 == 0o700
     assert hub.joined("system")["label"] == "office (482 913 007)"
     assert [c.status for c in hub.checks()] == ["ok"]
@@ -131,7 +134,7 @@ def test_leave_keeps_the_key_and_uninstall_nothing(mac):
     assert cli.main(["hub", "leave"]) == 0
     assert left(mac) == (["line.key"], [], ["127.0.0.1", "127.77.0.3"], [], [])
     assert cli.main(["hub", "join", "hub.example", "c0de"]) == 0
-    assert mac.given[-2:] == [("data", 452), ("line.key", 452)]
+    assert mac.given[-3:] == [("data", 452), ("line.key", 452), ("log.txt", 452)]
     assert hub.uninstall() == (0, True)
     assert not hub_macos.top().exists() and left(mac)[1:] == ([], ["127.0.0.1", "127.77.0.3"], [], [])
     assert hub.uninstall() == (0, False)
