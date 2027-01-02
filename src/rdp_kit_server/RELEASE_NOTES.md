@@ -6,6 +6,13 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20270102.1
+
+- KDE, sway and Soul sessions now answer what became of the screens. Before, the app said that the server was too old when you chose "Make new screens" or "Keep the screens", and "Keep the screens" kept nothing there. <!-- on update linux: New: the app no longer calls this server too old on KDE, sway and Soul. -->
+- Known limit: without a wish for the screens, the newest app still decides about their size on these desktops.
+- Tests: none changed here; the server's own test has new cases.
+- How to update to this version: `uvx rdp-kit-server update`, or `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20270101.7
 
 - You can log in while a container runs a desktop. On Linux, when a container ran GNOME Shell, KWin, sway or Soul with your own user ID, the session manager took it for your desktop, and no login worked until the container stopped. Now it passes over programs in containers. <!-- on update linux: New: you can log in while a container runs a desktop. -->
