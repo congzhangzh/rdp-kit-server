@@ -6,6 +6,12 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20270102.3
+
+- The same server as 20270102.2, released together with the repaired manual. If you have that one, you don't need to update.
+- The manual's cover shows the release it comes with: https://congzhangzh.github.io/freerdp-web/manual.html
+- Tests: none changed.
+
 ## 20270102.2
 
 - A login is not cut off any more when the app asks for another picture size than the server has. It could happen on a slow server. <!-- on update linux: New: a login with another picture size is not cut off any more. -->
