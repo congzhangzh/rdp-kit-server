@@ -6,6 +6,12 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20270102.6
+
+- The same server as 20270102.5, released together with a web page for Soul OS. If you have that one, you don't need to update.
+- New to see: Soul OS, our desktop on GNU Hurd, where our shadow server runs too: https://congzhangzh.github.io/freerdp-web/soul-os.html
+- Tests: none changed.
+
 ## 20270102.5
 
 - The same server as 20270102.4, released together with the whole solution book. If you have that one, you don't need to update.
