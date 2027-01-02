@@ -6,6 +6,12 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20270102.2
+
+- A login is not cut off any more when the app asks for another picture size than the server has. It could happen on a slow server. <!-- on update linux: New: a login with another picture size is not cut off any more. -->
+- Tests: none changed here.
+- How to update to this version: `uvx rdp-kit-server update`, or `uvx rdp-kit-server@latest install`. It keeps your settings, and `uvx rdp-kit-server rollback` brings the version before it back.
+
 ## 20270102.1
 
 - KDE, sway and Soul sessions now answer what became of the screens. Before, the app said that the server was too old when you chose "Make new screens" or "Keep the screens", and "Keep the screens" kept nothing there. <!-- on update linux: New: the app no longer calls this server too old on KDE, sway and Soul. -->
