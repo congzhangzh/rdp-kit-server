@@ -6,6 +6,12 @@ something for an existing install carries a short sentence for it, `<!-- on upda
 (or `<!-- on update linux: <text> -->`, windows, macos): an update prints it (notes.py), and the
 release page doesn't show it.
 
+## 20270102.4
+
+- The same server as 20270102.3, released together with the solution book. If you have that one, you don't need to update.
+- New to read: how to reach your own computer at home from a laptop or a phone, step by step: https://congzhangzh.github.io/freerdp-web/manual.html#solutions
+- Tests: none changed.
+
 ## 20270102.3
 
 - The same server as 20270102.2, released together with the repaired manual. If you have that one, you don't need to update.
