@@ -2,8 +2,8 @@
 # rdp-release-kit's builds, by file name and SHA-256. Bump it with
 # scripts/bundle_server.py --pin <kit release>.
 
-# release 20270102.4
-730efaa51d32b2ca7433615cc70e2d2c81451208dc6a1daf3f598c27995c3873  freerdp-host-20270102.4-linux-aarch64.tar.xz
-eaf002c6a7a387934c3f9d60298ea5c86c0685e5a10bf1a8c9d2d4e35e7b9650  freerdp-host-20270102.4-linux-x86_64.tar.xz
-09fec59313a931dff1c6a81e0ec98f67065dbc38664a01a2e86760d700fb0385  freerdp-host-20270102.4-windows-aarch64.zip
-361a1abc0e4bb32c9f0bcd47d090933596676a5599f928eb92fb3308f80a2f28  freerdp-host-20270102.4-windows-x86_64.zip
+# release 20270102.5
+535ff5d22c62763d05700e25f6bfa72bccc9c30875182f665b0ad2a52bb98d06  freerdp-host-20270102.5-linux-aarch64.tar.xz
+cfeba1e0c6bc670960be9bab73560081794d72c8f90266750280442386e3e975  freerdp-host-20270102.5-linux-x86_64.tar.xz
+6d7ebf00da7fda3bf37e1c1311810d1311b57336f684f27120e55d77b544ddc7  freerdp-host-20270102.5-windows-aarch64.zip
+d6f4c5ab14b6ccf5700872ded577c757e8243c3d94a2f277395b8c193f22c50a  freerdp-host-20270102.5-windows-x86_64.zip
